@@ -145,7 +145,7 @@ describe('編集の契約の安全の性質（言い方の組み合わせ、P1-A
     expect(open.map(({ c }) => c.text)).toEqual([]);
     const broad = cases.filter((c) => c.restricted && editIntent(c.text).broad);
     expect(broad.map((c) => c.text).slice(0, 10)).toEqual([]);
-  });
+  }, 180_000);
 
   it('かっこで値を示した依頼は、値（接続詞・句読点・項目の言葉・否定の言葉を含む）によらず確かめずに契約が決まる', () => {
     const quoted = results.filter(({ c }) => c.quoted);

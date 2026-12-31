@@ -655,6 +655,21 @@ const LAYOUT_GENERIC = /配置|レイアウト|\blayout\b|배치|레이아웃/i;
 const OTHERS =
   /ほか|他の|他は|他も|その他|それ以外|残り|\beverything\b|\banything\b|\bthe\s+rest\b|\bother\s+(?:parts?|fields?|sections?|elements?|content|text|things?)\b|다른|나머지|그\s*외/i;
 
+/** All of something, as what changes. "on all pages", ページ全体で and すべてのページで say where, and "all of them" what was named before */
+const EVERY = [
+  /(?<!\b(?:in|on|at|to|for|from|across|throughout|over)\s+)(?:\b(?:all|every)\b(?!\s+(?:of\s+)?(?:them|these|those)\b)|\uE000B\d+\uE001(?=\s*(?:$|[a-z,.])))/i,
+  /(?:\uE000B\d+\uE001|すべて|全て|全部|모든|모두)(?!\s*(?:の?\s*(?:ページ|画面|部品|セクション|페이지|화면|섹션|블록))?\s*(?:で|に|へ|から|에))/,
+];
+/** The end of a clause that keeps something, with another one right behind it ("…지 말고 모든 글을 짧게 해 주세요") */
+const KEPT_AND = /(?:ないで|まま(?:で)?|ずに|지\s*(?:말고|않고)|두고)(?=.)/;
+/** The clause changes everything, and names no field and no section */
+const changesAll = (u: Unit): boolean => {
+  if (u.pol !== 'change') return false;
+  const said =
+    u.only || u.except || u.excepted ? u.text.split(KEPT_AND).slice(1).join(' ') : u.text;
+  return !new RegExp(FS).test(said) && EVERY[u.lang === 'en' ? 0 : 1]!.test(said);
+};
+
 /** 新しい文言（置き換えの値）。候補が 2 つ以上のときは、区切りが決まらない（どれでもよい） */
 export interface Literal {
   /** 文言を入れる項目（決まらないときは null） */
@@ -2405,6 +2420,9 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     )
   )
     broadOther = true;
+  // "Change nothing but the heading, and make all the texts shorter", "제목 이외에는 그대로 두고 모든 글을 …": the second clause is about what
+  // the first one keeps. "Shorten only the headings on all pages" says where
+  if (units.some((u) => u.pol === 'change' && u.only) && units.some(changesAll)) broadOther = true;
   // 足し先の項目（「メニューに製品のページの項目を追加」「양식에 항목을 추가」）：足す節の一般の「項目」は、前の節で
   // 名指しした持ち主（メニュー・フォーム）の項目（一覧を持つ部品の項目にしない。P1-A-004 の 7 回目の行列）
   if (modify.has('items') && structure.has('add') && !sections.size) {
@@ -3692,7 +3710,9 @@ function isTarget(u: Unit, at: number, end: number): boolean {
 /** "メニューによくある質問を追加して", "Add the features to the menu": the sections that go into the menu */
 const SOV_IN_MENU = `(?<menu>${F})\\s*(?:(?:の|의)?\\s*(?:中|なか|内|안|속)\\s*)?(?:に|へ|에)(?:は|も|는|도)?`;
 const SOV_TYPED = `(?:${S_MARK}|${F})(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?`;
-const SOV_TYPED_LIST = `(?<list>(?:${SOV_TYPED}\\s*(?:と|や|・|、|および|와|과|하고|및)\\s*)*${SOV_TYPED})\\s*(?:を|も|을|를|도)`;
+const SOV_TYPED_NEXT = `${SOV_TYPED}\\s*(?:と|や|・|、|および|와|과|하고|및)\\s*`;
+// Read from its first part only. From every part again, a list of hundreds would take seconds
+const SOV_TYPED_LIST = `(?=\uE000)(?<!${SOV_TYPED_NEXT})(?<list>(?:${SOV_TYPED_NEXT})*${SOV_TYPED})\\s*(?:を|も|을|를|도)`;
 const SOV_MENU_ITEMS = [
   `${SOV_IN_MENU}\\s*${SOV_FILL}${SOV_TYPED_LIST}`,
   `${SOV_TYPED_LIST}\\s*${SOV_FILL}${SOV_IN_MENU}`,
@@ -5317,7 +5337,13 @@ function doubtNextToAll(units: Unit[], pieces: Piece[]): Unit[] {
   const changed = units.filter((u) => u.pol === 'change');
   if (changed.some((u) => u.rest || whole(u) || page(u)))
     for (const u of changed)
-      if (whole(u) ? EN_ALL_BUT.test(u.text) : namesPart(u) && !saysChange(u, pieces)) u.pol = null;
+      // "見出し以外はそのままで" says itself that the heading, and nothing else, changes
+      if (
+        whole(u)
+          ? EN_ALL_BUT.test(u.text)
+          : !u.except && !u.excepted && namesPart(u) && !saysChange(u, pieces)
+      )
+        u.pol = null;
   // "Shorten all the texts", "모든 글을 짧게 해 주세요" change everything, too
   const every = /\b(?:all|every)\b|すべて|全て|全部|모든|모두/i;
   const all = (u: Unit) => u.rest || whole(u) || WHOLE_PAGE.test(u.text) || every.test(u.text);
@@ -6140,7 +6166,7 @@ function sovUnits(
       let except = false;
       let rest = false;
       let left = false;
-      if (exceptAt && !(lang === 'ko' && /지\s*말고/.test(cue))) {
+      if (exceptAt) {
         except = true;
         rest = !NOT_REST.test(exceptAt[0]);
         // 以外の後ろの述語の向き（なければ次の節の向き）
@@ -6153,6 +6179,8 @@ function sovUnits(
           : changes.test(after.replace(new RegExp(NOUN, 'g'), ' '))
             ? 'change'
             : null;
+        // "제목 말고 본문을 …" picks one of two. "제목 말고는 바꾸지 마세요" keeps everything else
+        rest ||= pol === 'keep';
       }
       // 比べる相手の節（「…と同じに」）：項目は数えないが、述語の向きは前の節が引き継ぐ
       // 「「創業50年」のように」 compares with a wording, and leaves the field as the one to change
