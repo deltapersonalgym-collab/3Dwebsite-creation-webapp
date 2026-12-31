@@ -40,6 +40,7 @@ import {
   type Object3D,
   type Texture,
 } from 'three';
+import type { EarlyModels } from './ahead';
 import { assetKey } from './assets';
 import type { BuiltObject, SurfaceRole } from './catalog';
 import type { Shifts } from './compose';
@@ -276,10 +277,12 @@ class Node {
 /** Lets the browser answer the reader before the next piece of work. */
 export const breath = () => new Promise<void>((ok) => setTimeout(ok));
 
+/** `early`: models that the page has asked for already. */
 export function createEngine(
   host: HTMLElement,
   initial: EngineSettings,
   callbacks: EngineCallbacks = {},
+  early?: EarlyModels,
 ): SceneEngine {
   let settings = initial;
   let disposed = false;
@@ -313,7 +316,7 @@ export function createEngine(
   const stage = new Stage(renderer, scene3, lighting.key);
   const turntable = new Group();
   scene3.add(turntable, stage.root, lighting.key, lighting.key.target);
-  const loader = new AssetLoader(renderer);
+  const loader = new AssetLoader(renderer, early);
 
   const main = new Node(settings.scene.id);
   turntable.add(main.root);

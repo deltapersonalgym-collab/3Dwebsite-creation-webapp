@@ -2,6 +2,7 @@ import { createScene } from '@mirai/site-schema';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SITE_STRINGS } from '../strings';
+import type { EarlyModels } from './ahead';
 import type { EngineCallbacks } from './engine';
 import type { SceneBlockProps } from './SceneBlock';
 
@@ -44,13 +45,20 @@ vi.mock('react', async (original) => {
   };
 });
 
-const engines: { heard: EngineCallbacks; visible: boolean; gone: boolean }[] = [];
+const engines: {
+  heard: EngineCallbacks;
+  early: EarlyModels;
+  visible: boolean;
+  gone: boolean;
+}[] = [];
 let broken = false;
+/** The script of a published page, which names the files of the 3D. */
+let script: { dataset: { sceneFiles: string } } | null = null;
 vi.mock('./engine', () => ({
   breath: async () => {},
-  createEngine: (_host: unknown, _settings: unknown, heard: EngineCallbacks) => {
+  createEngine: (_: unknown, __: unknown, heard: EngineCallbacks, early: EarlyModels) => {
     if (broken) throw new TypeError('Failed to fetch dynamically imported module');
-    const engine = { heard, visible: true, gone: false };
+    const engine = { heard, early, visible: true, gone: false };
     engines.push(engine);
     return {
       setVisible(v: boolean) {
@@ -113,7 +121,8 @@ async function open(
     createElement: () => ({
       getContext: () => ({ getExtension: () => null, getParameter: () => name }),
     }),
-    querySelector: () => null,
+    querySelector: () => script,
+    head: { append() {} },
   });
   vi.stubGlobal('window', {
     ...listen,
@@ -316,6 +325,23 @@ describe('3D that a visitor asks for', () => {
     await it.press();
     await it.hear('onReady');
     expect(it.now()).toEqual({ state: 'ready', button: null, busy: false, news: '' });
+  });
+});
+
+describe('a model on a published page', () => {
+  it('is asked for once the visitor starts the 3D, not before, and handed to the engine', async () => {
+    const answer = new ArrayBuffer(8);
+    const ask = vi.fn(async () => ({ ok: true, arrayBuffer: async () => answer }));
+    script = { dataset: { sceneFiles: '/engine.js' } };
+    vi.stubGlobal('fetch', ask);
+    const it = await open('processor', { modelUrl: '/chair.glb' });
+    expect(ask).not.toHaveBeenCalled();
+    await it.press();
+    expect(ask.mock.calls).toEqual([
+      ['/chair.glb', { credentials: 'same-origin', priority: 'low' }],
+    ]);
+    expect(await engines[0]!.early.get('/chair.glb')).toBe(answer);
+    script = null;
   });
 });
 

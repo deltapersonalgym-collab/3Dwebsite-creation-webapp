@@ -1,5 +1,5 @@
 /** Reads GLB files with every compression they may use. Fetched by loader.ts when a scene has a model. */
-import type { Object3D, WebGLRenderer } from 'three';
+import { LoaderUtils, type Object3D, type WebGLRenderer } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -25,9 +25,14 @@ export class ModelFiles {
       .setMeshoptDecoder(MeshoptDecoder);
   }
 
-  async load(url: string): Promise<LoadedModel> {
-    const file = await this.gltf.loadAsync(url);
-    return { root: file.scene as Object3D, clips: file.animations };
+  /** `early`: the file, if the page has asked for it before (ahead.ts). Nothing here may keep it while it is read. */
+  load(url: string, early?: Promise<ArrayBuffer>): Promise<LoadedModel> {
+    const ask = () => this.gltf.loadAsync(url);
+    const read = (data: ArrayBuffer) => this.gltf.parseAsync(data, LoaderUtils.extractUrlBase(url));
+    return (early ? early.then(read, ask) : ask()).then((file) => ({
+      root: file.scene as Object3D,
+      clips: file.animations,
+    }));
   }
 
   dispose() {

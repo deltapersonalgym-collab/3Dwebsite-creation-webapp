@@ -13,7 +13,13 @@ import {
 import { SITE_STRINGS, type SceneStrings } from '../strings';
 import { askAhead } from './ahead';
 import type { Shifts } from './compose';
-import type { EngineInfo, EngineSettings, HotspotPosition, SceneEngine } from './engine';
+import type {
+  EngineCallbacks,
+  EngineInfo,
+  EngineSettings,
+  HotspotPosition,
+  SceneEngine,
+} from './engine';
 import { askFor3d, graphics, reloadedFor3d, startsByItself } from './graphics';
 import { Poster } from './Poster';
 import { stillSpots, type Stills } from './stills';
@@ -314,11 +320,11 @@ export function SceneBlock(props: SceneBlockProps) {
       if (cancelled) return;
       if (graphics() === 'none') return fail('no-webgl');
       if (!urgentRef.current && !startsByItself()) return setWaiting(true);
-      askAhead(settingsRef.current);
+      const early = askAhead(settingsRef.current);
       const { createEngine, breath } = await import('./engine');
       await breath();
       if (cancelled || !stageRef.current) return;
-      const engine = createEngine(stageRef.current, settingsRef.current, {
+      const callbacks: EngineCallbacks = {
         onInfo: setInfo,
         onHotspots: setHotspots,
         onModelError: () => setModelError(true),
@@ -328,7 +334,8 @@ export function SceneBlock(props: SceneBlockProps) {
           setReason((was) => (was === 'context-lost' ? 'restored' : null));
         },
         onLost: () => fail('context-lost'),
-      });
+      };
+      const engine = createEngine(stageRef.current, settingsRef.current, callbacks, early);
       engineRef.current = engine;
       onEngineRef.current?.(engine, (i) => goToRef.current(i));
     };
