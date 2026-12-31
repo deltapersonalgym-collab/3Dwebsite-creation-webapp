@@ -1594,9 +1594,17 @@ describe('Putting a section somewhere adds one or moves the one that is there, a
         'よくある質問の部品を1つ上に置いて',
         'よくある質問の部品を置いて、よくある質問の見出しを短くして',
         'CTAの部品を置いて',
+        // The page says where, but no place on it
+        'よくある質問の部品をページに置いて',
+        'よくある質問の部品をトップページに置いて',
+        'よくある質問の部品をこのページに置いてください',
+        'よくある質問の部品をサイトに配置して',
+        'よくある質問をトップページに置いて',
+        'CTAの部品をページに置いて',
       ],
       en: ['Put the FAQ section on the page', 'Put the FAQ here', 'Put in the FAQ section'],
       ko: [
+        '자주 묻는 질문 섹션을 페이지에 놓아 주세요',
         '자주 묻는 질문 섹션을 배치해 주세요',
         '자주 묻는 질문 섹션을 놓아 주세요',
         '자주 묻는 질문 섹션을 올려 주세요',

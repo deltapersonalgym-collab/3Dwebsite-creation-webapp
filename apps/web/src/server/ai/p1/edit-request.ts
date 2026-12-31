@@ -1117,7 +1117,8 @@ const PAGE_REF_RE: RegExp[] = [
   ),
   /([一-龯ァ-ヶーA-Za-z0-9]{1,12})の?\s*(?:ページ|頁)/g,
   /(홈\s*페이지|홈페이지|메인\s*페이지|첫\s*페이지)/g,
-  /([가-힣A-Za-z0-9]+)\s*페이지/g,
+  // "섹션을 페이지에": an object, and no name
+  /([가-힣A-Za-z0-9]+)(?<![을를])\s*페이지/g,
 ];
 const PAGE_STOP =
   /^(?:the|this|that|a|an|one|new|another|whole|entire|same|each|every|current|selected|single|other|my|our|your|their|its|any|all|full|separate|landing\s+page|この|その|あの|同じ|全|各|新しい|新規|新|別|次|前|全体|どの|すべての|全ての|이|그|저|같은|모든|각|새|새로운|다른|전체|어느|해당)$/i;
@@ -4941,7 +4942,9 @@ const SOV_OBJECT_START =
 /** "特長の下に", "1つ上に": a place next to another section, or one step away */
 const SOV_NEAR = `(?:\uE000P\\d+\uE001[^、,。\uE000]{0,6}?|${SOV_COUNT}\\s*[上下前後])\\s*(?:に|へ|에)\\s*`;
 const SOV_NEAR_WORD = new RegExp(SOV_NEAR);
-const SOV_WANTED_OBJECT = `(${SOV_NEW}\\s*)?((?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:が|を|も|は|이|가|을|를|도|은|는)?\\s*${SOV_FILL}(?:${SOV_NEAR}${SOV_FILL})?)`;
+/** "ページに", "トップページに": says where it goes, but no place on the page */
+const SOV_ON_PAGE = `[^\\s、。，,をにがはで\uE000\uE001]{0,10}(?:ページ|頁|サイト|페이지|사이트)\\s*(?:(?:の中|上|内|안|위)\\s*)?(?:に|へ|에|로)\\s*`;
+const SOV_WANTED_OBJECT = `(${SOV_NEW}\\s*)?((?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:が|を|も|は|이|가|을|를|도|은|는)?\\s*${SOV_FILL}(?:(?:${SOV_NEAR}|${SOV_ON_PAGE})${SOV_FILL})?)`;
 /** "…がほしい", "…が必要です" */
 const SOV_WANTS: Forms = [
   ['(?:ほし|欲し)い(?!\\s*わけ)', '追加したい'],
@@ -4974,7 +4977,7 @@ const SOV_WRITING = /書|記(?!載)|적|[써쓰썼]/;
 const SOV_NOT = /^\s*(?:しな|せず|な[いく]|ず|하지|지\s*(?:마|말|않))/;
 /** "部品を配置して": the verb, not the arrangement of the page */
 const SOV_LAID_SECTION = new RegExp(
-  `(?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:を|も|을|를|도)\\s*${SOV_FILL}(${F})(?=${JA_SURU}|\\s*(?:해${KO_REQUEST}|하고))`,
+  `(?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:を|も|을|를|도)\\s*${SOV_FILL}(?:${SOV_ON_PAGE})?(${F})(?=${JA_SURU}|\\s*(?:해${KO_REQUEST}|하고))`,
   'g',
 );
 /** "Put the FAQ section on the page": no new one, and no place */
