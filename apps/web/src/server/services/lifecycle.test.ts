@@ -1,8 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteFilesOf } from '../../../test/deleted-files';
-import { createOwner, PASSWORD, PNG_1x1, uniqueEmail } from '../../../test/factories';
+import { createOwner, lastEmailTo, PASSWORD, PNG_1x1, uniqueEmail } from '../../../test/factories';
 import { testDb } from '../../../test/db';
+import { UI_LOCALES } from '@/i18n/locales';
 import { resetConfigForTests } from '../config';
 import {
   assets,
@@ -10,18 +11,22 @@ import {
   auditEvents,
   billingAccounts,
   emailOutbox,
+  memberships,
   organizations,
   sites,
   users,
 } from '../db/schema';
 import { withSystem } from '../db/tenant';
 import type { Job } from '../db/schema';
+import type { BillingMailFacts, BillingMailKind } from '../mail/billing';
 import { getStorage } from '../storage';
 import { authenticate, signUp } from './accounts';
 import { uploadAsset } from './assets';
+import { billingNoticeHandler, notifyOwners } from './billing';
 import { createPurgeHandler, planWithdrawal, withdrawAccount } from './lifecycle';
 import { acceptInvitation, inviteMember } from './members';
 import { createSite } from './sites';
+import { disableAccount } from './suspension';
 
 const { db, close } = testDb();
 
@@ -117,6 +122,87 @@ describe('契約の終了後のデータの削除', () => {
     expect(left.audit).toHaveLength(1);
     expect(left.mail).toHaveLength(1);
     expect(await purge(owner.org.id)).toEqual({ skipped: 'already_purged' });
+  });
+
+  it('is announced to owners whose account is stopped, with a way that is open to them', async () => {
+    const owner = await createOwner(db, { orgName: '止めた人の組織' });
+    const colleague = await createOwner(db);
+    await withSystem(db, (tx) =>
+      tx
+        .insert(memberships)
+        .values({ orgId: owner.org.id, userId: colleague.user.id, role: 'owner' }),
+    );
+    await createSite(owner.ctx, { name: '消えるサイト' });
+    await disableAccount({ db, user: null }, owner.user.email, 'Phishing');
+    await setAccount(owner.org.id, {
+      plan: 'personal',
+      subscriptionStatus: 'canceled',
+      endedAt: new Date(Date.now() - 25 * 86_400_000),
+      purgeAfter: new Date(Date.now() + 5 * 86_400_000),
+    });
+    const remind = billingNoticeHandler.run({
+      db,
+      job: { payload: { orgId: owner.org.id, kind: 'purge_reminder' } } as unknown as Job,
+      signal: new AbortController().signal,
+    });
+    expect(await remind).toEqual({ notified: 'purge_reminder' });
+    expect(await lastEmailTo(db, owner.user.email)).toMatchObject({
+      kind: 'billing.purge_reminder',
+      subject: '【止めた人の組織】データの削除まであと7日です',
+      bodyText: expect.stringMatching(
+        /連絡先へ知らせてください：http:\/\/localhost:3000\/ja\/legal\n$/,
+      ),
+    });
+    // The others can log in, and get what they always got
+    const usual = (await lastEmailTo(db, colleague.user.email))!;
+    expect(usual.bodyText).toContain(`/app/${owner.org.slug}/billing`);
+    expect(usual.bodyText).not.toContain('/legal');
+
+    await setAccount(owner.org.id, { purgeAfter: new Date(Date.now() - 1000) });
+    await purge(owner.org.id);
+    expect(await lastEmailTo(db, owner.user.email)).toMatchObject({ kind: 'billing.purged' });
+  });
+
+  it('and the payments before it, but nothing that a stopped owner cannot change', async () => {
+    const owner = await createOwner(db);
+    await disableAccount({ db, user: null }, owner.user.email, 'Phishing');
+    const day = new Date('2027-01-31T03:00:00Z');
+    const mailsTo = () =>
+      db
+        .select()
+        .from(emailOutbox)
+        .where(
+          and(eq(emailOutbox.toAddress, owner.user.email), like(emailOutbox.kind, 'billing.%')),
+        );
+    for (const uiLocale of UI_LOCALES) {
+      await db.update(users).set({ uiLocale }).where(eq(users.id, owner.user.id));
+      await db.delete(emailOutbox).where(eq(emailOutbox.toAddress, owner.user.email));
+      await withSystem(db, async (tx) => {
+        const tell = <K extends BillingMailKind>(kind: K, facts: BillingMailFacts<K>) =>
+          notifyOwners(tx, owner.org.id, kind, () => facts);
+        await tell('billing.payment_failed', { until: day });
+        await tell('billing.restricted', {});
+        await tell('billing.contract_ended', { purgeAfter: day, over: null });
+        await tell('billing.purge_reminder', { purgeAfter: day });
+        await tell('billing.purged', { days: 30, sites: 1, assets: 2, at: day });
+        await tell('billing.subscribed', { plan: 'Team', restarted: false, renewsAt: day });
+        await tell('billing.payment_recovered', { restarted: true });
+      });
+      const mails = await mailsTo();
+      expect(mails.map((m) => m.kind).sort()).toEqual([
+        'billing.contract_ended',
+        'billing.payment_failed',
+        'billing.purge_reminder',
+        'billing.purged',
+        'billing.restricted',
+      ]);
+      for (const m of mails) {
+        expect(m.bodyText, m.kind).toContain(`http://localhost:3000/${uiLocale}/legal\n`);
+        expect(m.bodyText, m.kind).not.toContain('/app/');
+        // Screens behind the login
+        expect(m.bodyText, m.kind).not.toMatch(/「契約・請求」|Plan & billing|“요금제·결제”/);
+      }
+    }
   });
 
   it('期間内に再契約していれば削除しない', async () => {

@@ -397,14 +397,27 @@ const MAILS = {
     }),
   }),
 
-  'org.deletion.requested': define<{ org: string; by: string; at: Date; url: string }>({
+  /** `stopped`: the account of this reader is stopped, and `url` is the page with our address */
+  'org.deletion.requested': define<{
+    org: string;
+    by: string;
+    at: Date;
+    url: string;
+    stopped: boolean;
+  }>({
     ja: (m) => ({
       subject: '組織の削除が申請されました',
       text: [
         `${m.by}さんが「${m.org}」の削除を申請しました。`,
         `${moment(m.at, 'ja')}に、サイト・素材・フォームの受信内容・メンバー・監査履歴を含む、すべてのデータを削除します。それまでの間、管理画面は閲覧だけになり、公開サイトは止まります。`,
-        `必要なデータは、削除の前に組織の設定の画面から書き出せます。削除は、所有者が同じ画面で取り消せます。\n${m.url}`,
-        '心当たりがない場合は、すぐに取り消して、お問い合わせください。',
+        ...(m.stopped
+          ? [
+              `アカウントを停止しているため、画面からの書き出しと取り消しはできません。必要なデータがあるときや、心当たりがないときは、それまでに次のページにある連絡先へ知らせてください。\n${m.url}`,
+            ]
+          : [
+              `必要なデータは、削除の前に組織の設定の画面から書き出せます。削除は、所有者が同じ画面で取り消せます。\n${m.url}`,
+              '心当たりがない場合は、すぐに取り消して、お問い合わせください。',
+            ]),
       ],
     }),
     en: (m) => ({
@@ -412,8 +425,14 @@ const MAILS = {
       text: [
         `${m.by} requested the deletion of “${m.org}”.`,
         `On ${moment(m.at, 'en')}, everything in it will be deleted: sites, assets, form submissions, members and the audit log. Until then you can only view the organization, and its published sites are offline.`,
-        `You can export the data in the organization settings before that. An owner can cancel the deletion on the same page.\n${m.url}`,
-        'If nobody on your team intended this, cancel it right away and contact us.',
+        ...(m.stopped
+          ? [
+              `Your account is stopped, so you cannot export the data or cancel the deletion yourself. If you need any of it, or did not expect this, write to us before then at the address on this page.\n${m.url}`,
+            ]
+          : [
+              `You can export the data in the organization settings before that. An owner can cancel the deletion on the same page.\n${m.url}`,
+              'If nobody on your team intended this, cancel it right away and contact us.',
+            ]),
       ],
     }),
     ko: (m) => ({
@@ -421,8 +440,14 @@ const MAILS = {
       text: [
         `${m.by} 님이 “${m.org}” 조직의 삭제를 신청했습니다.`,
         `${moment(m.at, 'ko')}에 사이트, 소재, 폼 수신 내용, 멤버, 감사 기록을 포함한 모든 데이터를 삭제합니다. 그때까지 관리 화면은 보기만 가능하며 공개 사이트는 중지됩니다.`,
-        `필요한 데이터는 삭제 전에 조직 설정 화면에서 내보낼 수 있습니다. 소유자는 같은 화면에서 삭제를 취소할 수 있습니다.\n${m.url}`,
-        '짐작 가는 일이 없다면 바로 취소하고 문의해 주세요.',
+        ...(m.stopped
+          ? [
+              `계정이 중지되어 데이터를 직접 내보내거나 삭제를 취소할 수 없습니다. 필요한 데이터가 있거나 짐작 가는 일이 없다면 그 전에 다음 페이지에 있는 연락처로 알려 주세요.\n${m.url}`,
+            ]
+          : [
+              `필요한 데이터는 삭제 전에 조직 설정 화면에서 내보낼 수 있습니다. 소유자는 같은 화면에서 삭제를 취소할 수 있습니다.\n${m.url}`,
+              '짐작 가는 일이 없다면 바로 취소하고 문의해 주세요.',
+            ]),
       ],
     }),
   }),

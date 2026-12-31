@@ -45,7 +45,14 @@ const mails = (l: UiLocale): Record<string, MailText> => {
       until: at,
       url,
     }),
-    deletion: memberMail('org.deletion.requested', to, 'Aoki', { org: 'Aoki', by: 'Ken', at, url }),
+    deletion: memberMail('org.deletion.requested', to, 'Aoki', {
+      ...{ org: 'Aoki', by: 'Ken', at, url },
+      stopped: false,
+    }),
+    deletionForStopped: memberMail('org.deletion.requested', to, 'Aoki', {
+      ...{ org: 'Aoki', by: 'Ken', at, url },
+      stopped: true,
+    }),
     cancelled: memberMail('org.deletion.cancelled', to, 'Aoki', { org: 'Aoki', by: 'Ken', url }),
     blocked: memberMail('org.deletion.blocked', to, 'Aoki', {
       org: 'Aoki',

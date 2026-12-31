@@ -19,6 +19,7 @@ import { strToU8, zipSync, type Zippable } from 'fflate';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { UiLocale } from '@/i18n/locales';
+import { inLanguage } from '@/lib/public-pages';
 import { verifyPassword } from '../auth/crypto';
 import { loadEntitlements, STATE_LABELS } from '../billing/entitlements';
 import { IN_JOB } from '../billing/lease';
@@ -74,8 +75,8 @@ async function orgOf(tx: Tx, orgId: string) {
   return org;
 }
 
-const settingsUrl = (slug: string) =>
-  `${getConfig().APP_BASE_URL.replace(/\/$/, '')}/app/${slug}/settings`;
+const appUrl = (path: string) => `${getConfig().APP_BASE_URL.replace(/\/$/, '')}${path}`;
+const settingsUrl = (slug: string) => appUrl(`/app/${slug}/settings`);
 
 /** 所有者と管理者の宛先（組織の削除・書き出しの知らせ） */
 async function managers(tx: Tx, orgId: string) {
@@ -85,6 +86,7 @@ async function managers(tx: Tx, orgId: string) {
       email: users.email,
       name: users.displayName,
       uiLocale: users.uiLocale,
+      disabledAt: users.disabledAt,
       role: memberships.role,
     })
     .from(memberships)
@@ -869,7 +871,8 @@ export async function requestOrgDeletion(ctx: OrgContext, raw: unknown) {
           org: org.name,
           by: me.displayName,
           at: scheduledFor,
-          url: settingsUrl(org.slug),
+          url: m.disabledAt ? appUrl(inLanguage(languageOf(m), '/legal')) : settingsUrl(org.slug),
+          stopped: !!m.disabledAt,
         }),
       });
     return { scheduledFor: scheduledFor.toISOString(), created: true };

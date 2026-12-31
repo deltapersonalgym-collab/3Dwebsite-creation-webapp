@@ -6,7 +6,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { deleteFilesOf } from '../../../test/deleted-files';
-import { createOwner, PASSWORD, PNG_1x1, uniqueEmail } from '../../../test/factories';
+import { createOwner, lastEmailTo, PASSWORD, PNG_1x1, uniqueEmail } from '../../../test/factories';
 import { eventually, inAnotherTransaction } from '../../../test/parallel';
 import {
   assets,
@@ -34,6 +34,7 @@ import { createPurgeHandler, withdrawAccount } from './lifecycle';
 import { acceptInvitation, inviteMember } from './members';
 import { cancelOrgDeletion, createOrgDeleteHandler, requestOrgDeletion } from './org-data';
 import { createSite } from './sites';
+import { disableAccount } from './suspension';
 
 let billing: BillingFixture;
 beforeAll(async () => {
@@ -220,6 +221,23 @@ describe('the planned deletion of an organization', () => {
     expect(await job).toEqual({ blocked: 'extensions_in_use' });
     expect(await whatIsLeft(o)).toEqual(INTACT);
     expect(await mailsOf(o)).toContain('org.deletion.blocked');
+  });
+});
+
+describe('the announcement of a deletion', () => {
+  it('gives an owner whose account is stopped a way that is open to them', async () => {
+    const o = await ownerWithContent();
+    const other = await somebodyElse();
+    await withSystem(billing.db, (tx) => join(tx, o, other.id, 'owner'));
+    await disableAccount({ db: billing.db, user: null }, other.email, 'Phishing');
+    await requestOrgDeletion(o.ctx, { password: PASSWORD, confirmName: o.org.name });
+    const stopped = (await lastEmailTo(billing.db, other.email))!;
+    expect(stopped.kind).toBe('org.deletion.requested');
+    expect(stopped.bodyText).toMatch(/知らせてください。\nhttp:\/\/[^/\s]+\/ja\/legal\n/);
+    expect(stopped.bodyText).not.toMatch(/\/app\/|設定の画面/);
+    const usual = (await lastEmailTo(billing.db, o.user.email))!;
+    expect(usual.bodyText).toContain(`/app/${o.org.slug}/settings\n`);
+    expect(usual.bodyText).not.toContain('/legal');
   });
 });
 

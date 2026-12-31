@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
 import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
 import type { Translate } from '@/i18n/t';
+import { inLanguage } from '@/lib/public-pages';
 import { orgReturnPath } from '@/lib/return-path';
 import { can } from '../authz';
 import { billingManaged, freeAiYen, stripeClient } from '../billing/connection';
@@ -95,7 +96,12 @@ import { enqueueJob } from '../jobs/queue';
 import { JobError, type JobHandler } from '../jobs/worker';
 import { log } from '../log';
 import { queueEmail } from '../mail';
-import { billingMail, type BillingMailFacts, type BillingMailKind } from '../mail/billing';
+import {
+  billingMail,
+  EVEN_IF_STOPPED,
+  type BillingMailFacts,
+  type BillingMailKind,
+} from '../mail/billing';
 import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
 import { holdOrg, inOrg, requirePermission, type OrgContext } from './context';
@@ -1553,16 +1559,6 @@ async function scheduleLifecycleJobs(tx: Tx, orgId: string, endedAt: Date, purge
 // 通知
 // ---------------------------------------------------------------------------
 
-async function ownerRecipients(tx: Tx, orgId: string) {
-  return tx
-    .select({ email: users.email, name: users.displayName, uiLocale: users.uiLocale })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner'), isNull(users.disabledAt)),
-    );
-}
-
 /** Mail to every owner, in the language of each. `facts` gets the translator for names that differ by language */
 export async function notifyOwners<K extends BillingMailKind>(
   tx: Tx,
@@ -1571,12 +1567,25 @@ export async function notifyOwners<K extends BillingMailKind>(
   facts: (t: Translate, locale: UiLocale) => BillingMailFacts<K>,
 ) {
   const org = await orgAndSlug(tx, orgId);
-  for (const r of await ownerRecipients(tx, orgId)) {
+  const owners = await tx
+    .select({
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+      disabledAt: users.disabledAt,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')));
+  for (const r of owners) {
+    const stopped = !!r.disabledAt;
+    if (stopped && !EVEN_IF_STOPPED.has(kind)) continue;
     const locale = isUiLocale(r.uiLocale) ? r.uiLocale : 'ja';
+    const url = stopped ? appUrl(inLanguage(locale, '/legal')) : billingPageUrl(org.slug);
     const mail = billingMail(
       kind,
       locale,
-      { name: r.name, org: org.name, url: billingPageUrl(org.slug) },
+      { name: r.name, org: org.name, url, stopped },
       facts(translatorFor(locale), locale),
     );
     await queueEmail(tx, { to: r.email, ...mail, kind });
