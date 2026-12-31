@@ -6479,7 +6479,7 @@ const ACTS = STRUCTURE.filter(([k]) => k === 'remove' || k === 'hide' || k === '
 const EN_PIECE =
   '(?:question|answer|entry|feature|review|case|spec|row|sentence|line|paragraph|word|phrase|one)';
 const EN_NTH =
-  '(?:first|second|third|fourth|fifth|last|final|next|\\d+(?:st|nd|rd|th)|\\d+|one|two|three|another|single|an?)';
+  '(?:first|second|third|fourth|fifth|last|final|next|\\d+(?:st|nd|rd|th)|\\d+|one|two|three|another|single|some|several|few|half|most|an?)';
 const SOV_PIECE =
   '(?:質問|回答|答え|特長|特徴|事例|仕様|行|文|段落|単語|言葉|もの|やつ|질문|답변|특징|사례|사양|줄|문장|문단|단어|것)';
 const SOV_NTH =
@@ -6501,7 +6501,9 @@ function partActedOn(u: Unit): string | null {
   if (everything) return everything;
   if (/\uE000[^SPRT]/.test(text)) return null;
   if (u.lang === 'en') {
-    const verb = ACTS.map(([, re]) => re.exec(plain)?.index ?? -1).filter((x) => x >= 0);
+    // The same length as the text, so that the places of the words fit
+    const blank = text.replace(MARK, (m) => ' '.repeat(m.length));
+    const verb = ACTS.map(([, re]) => re.exec(blank)?.index ?? -1).filter((x) => x >= 0);
     const object = text
       .slice(Math.min(...verb))
       .replace(/^[\w'’-]+\s*(?:out|away|up|down)?\s*/, '');
@@ -6514,16 +6516,17 @@ function partActedOn(u: Unit): string | null {
         /^(?:(?:the|our|my|your|this)\s+)*$/i.test(inside)
         ? null
         : inside.trim();
-    const nth = new RegExp(
-      `^(?:(?:the|our|my|your)\\s+)?${EN_NTH}\\s+(?:[\\w'’-]+\\s+)?${S_MARK}(?!\\s+(?:${EN_SECTION_NOUN}|${EN_AREA_NOUN}))`,
-      'i',
-    );
-    const after = new RegExp(`${S_MARK}\\s+(?:${EN_PIECE}s?|entries|contents?)\\b`, 'i');
+    // "Remove the last FAQ question", "the FAQ's last question", "FAQ number 2", also in front of the verb ("… should be removed")
+    const parts = [
+      `\\b${EN_NTH}\\s+(?:(?!the\\b)[\\w'’-]+\\s+)?${S_MARK}(?!\\s+(?:${EN_SECTION_NOUN}|${EN_AREA_NOUN}))`,
+      `\\b(?:${EN_NTH}|${EN_PIECE}s?)\\s+(?:[\\w'’-]+\\s+){0,3}(?:in(?!\\s+front)|from|of|on|inside|within)\\s+(?:(?:the|our|my|your|this)\\s+)*${S_MARK}`,
+      `${S_MARK}(?:['’]s\\s+(?!${EN_SECTION_NOUN})[\\w'’-]+|\\s+(?!one\\b)(?:${EN_PIECE}s?|entries|contents?|(?:number|no\\.?|#)\\s*\\d+)\\b)`,
+    ].map((x) => new RegExp(x, 'i').exec(text)?.[0]);
     const alone = new RegExp(
       `^(?!(?:this|that)\\s+one\\b)(?:(?:the|our|my|your|this|that)\\s+)?(?:${EN_NTH}\\s+(?:${EN_PIECE}s?|entries)|${EN_PIECE}|(?:question|answer|sentence|line|word)s|entries)(?:\\s+\\d+)?(?=\\s*(?:$|[.,;!?]|(?:to|up|down|above|below|on|for|and|please|now)\\b))`,
       'i',
     );
-    return (nth.exec(object) ?? after.exec(object) ?? alone.exec(object))?.[0] ?? null;
+    return parts.find(Boolean) ?? alone.exec(object)?.[0] ?? null;
   }
   const mark = new RegExp(S_MARK).exec(text);
   if (!mark) {
@@ -6535,10 +6538,16 @@ function partActedOn(u: Unit): string | null {
   const after = text.slice(mark.index + mark[0].length);
   // 「よくある質問の最後の質問を」, "자주 묻는 질문에서 전화번호를"
   const inside =
-    /^\s*(?:(?:部品|セクション|ブロック|섹션|블록)\s*)?(?:の(?:中の?)?|から|に(?:ある|入っている)|의|에서|안의|에\s*있는|(?<=^|블록|섹션)\s+(?!섹션|블록|코너|파트)(?=[가-힣]))\s*([^\uE000、。]+?)\s*(?:を|は|も|だけ|을|를|은|는|만|도)(?=[^\uE000]*$)/.exec(
+    /^\s*(?:(?:部品|セクション|ブロック|섹션|블록)\s*)?(?:の(?:中の?)?|から|で(?:は)?|に(?:ある|入っている)|의|에서는?|안의|에\s*있는|(?<=^|블록|섹션)\s+(?!섹션|블록|코너|파트)(?=[가-힣]))\s*([^\uE000、。]+?)\s*(?:を|は|も|だけ|을|를|은|는|만|도)(?=[^\uE000]*$)/.exec(
       after,
     )?.[1];
-  if (inside && !SOV_WHOLE_SECTION.test(inside)) return inside;
+  // "よくある質問は最後の質問を", "자주 묻는 질문은 마지막 질문을": the section is only the topic
+  const topic =
+    /^\s*(?:(?:の\s*)?(?:部品|セクション|ブロック|섹션|블록)\s*)?[は은는]\s*([^\uE000、。をは]+?)\s*[を을를](?=[^\uE000]*$)/.exec(
+      after,
+    )?.[1];
+  const thing = inside ?? topic;
+  if (thing && !SOV_WHOLE_SECTION.test(thing)) return thing;
   const section = new RegExp(`^\\s*(?:の\\s*)?${SOV_SECTION_NOUN}`).test(after);
   if (section) return null;
   const nth = new RegExp(`${SOV_NTH}\\s*(?:の\\s*)?$`).exec(text.slice(0, mark.index))?.[0];
