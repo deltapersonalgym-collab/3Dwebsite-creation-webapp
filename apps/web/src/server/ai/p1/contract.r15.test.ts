@@ -3026,6 +3026,23 @@ describe('What the review of round 15 found next to an addition', () => {
     }
   });
 
+  it('a place in a sentence of its own is not lost', () => {
+    for (const [l, t] of [
+      ['en', 'Add a FAQ section. Place it at the top.'],
+      ['en', 'Add an item to the FAQ and keep it at the top'],
+      ['ja', 'ギャラリーの部品を追加して。場所は一番上で'],
+      ['ja', 'フォームの一番上に入力欄を追加して'],
+      ['ko', '양식 맨 위에 입력란을 추가해 주세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, null, l)), t).toBe(true);
+    for (const [l, t] of [
+      ['en', 'Add a FAQ section. Keep the hero at the top.'],
+      ['en', 'First, add an item to the FAQ'],
+      ['ja', 'ギャラリーの部品を追加して。メインビジュアルは一番上のままで'],
+    ] as const)
+      expect(asked(decide(site(l), t, null, l)), t).toBe(false);
+  });
+
   it('an item at another place than the end: the question names the wording that works', async () => {
     const TEXTS: Record<Loc, [said: string[], works: string]> = {
       ja: [

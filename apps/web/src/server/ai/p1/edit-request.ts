@@ -1801,6 +1801,15 @@ export function parseEditRequest(
       layout: ops.length > 0 && ops.every((k) => k !== 'add' && k !== 'remove'),
     });
   }
+  // "Add a FAQ section. Place it at the top.", "フォームの一番上に入力欄を追加して": a place in a clause that isn't read would be lost
+  const lostPlace = units.find((u) => {
+    if (u.pol === 'change' || u.where || !whole.structure.includes('add')) return false;
+    // "Keep the hero at the top" is about the hero
+    if (u.pol === 'keep' && new RegExp(S_MARK).test(u.text)) return false;
+    const at = placeOf(words(u.text), u.lang ?? 'ja');
+    return !!(at.place || at.nth);
+  });
+  const placed = whole.destination || whole.ordinal || whole.newPlace || whole.positions.length;
   const unreadAdd =
     !whole.structure.includes('add') &&
     whole.unresolved.length + whole.unresolvedSections.length > 0 &&
@@ -1808,6 +1817,8 @@ export function parseEditRequest(
   return {
     ...whole,
     additions,
+    unclearPlace:
+      whole.unclearPlace ?? (lostPlace && !placed ? restore(lostPlace.text).trim() : null),
     unreadClause: unreadClause(),
     partActedOn: restore(units.map(partActedOn).find(Boolean) ?? '').trim() || null,
     unreadExceptions: excepted.map((x) => restore(x).trim()),
