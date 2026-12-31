@@ -153,6 +153,36 @@ test('2タブから同じ版を編集すると競合を示し、両方を残す�
   await expect(preview(page)).toContainText('タブBの説明');
 });
 
+test('what is typed while the version of another tab is loading goes on top of it', async ({
+  page,
+  context,
+}) => {
+  await signUp(page, '読み込み中の入力テスト社');
+  const { url, siteId } = await createSite(page, '読み込み中の入力の確認サイト');
+  const tabB = await context.newPage();
+  await tabB.goto(url);
+  await editHero(tabB, '見出し', 'タブBの見出し');
+  await revision(tabB, 2);
+
+  await editHero(page, '見出し', 'タブAの見出し');
+  const a = new Studio(page);
+  await expect(a.conflict).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((ok) => (answer = ok));
+  await page.route(`**/api/v1/orgs/*/sites/${siteId}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await a.conflict.getByRole('button', { name: '自分の変更を捨てる' }).click();
+  await editHero(page, 'サブ見出し', 'そのあとの説明');
+  answer();
+
+  await expect(a.conflict).toHaveCount(0);
+  await revision(page, 3);
+  await expect(preview(page).getByRole('heading', { level: 1 })).toHaveText('タブBの見出し');
+  await expect(preview(page)).toContainText('そのあとの説明');
+});
+
 test('an undo that meets the same place in another tab says so before it writes over it', async ({
   page,
   context,
