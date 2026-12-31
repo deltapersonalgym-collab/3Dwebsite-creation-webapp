@@ -101,13 +101,34 @@ export function Stage(props: StageProps) {
     Object.assign(now.current, { handle, loaded });
   });
 
+  /**
+   * Without the studio the stage is shorter. Somebody may be reading further down by then, and most browsers keep what
+   * they read in place. Safari does not, and what it moves can be a link that is just being pressed.
+   */
+  const reading = useRef<{ part: Element; at: number } | null>(null);
+  const { next } = props;
+  const turnTo = useCallback(
+    (to: 'studio' | 'view') => {
+      const part = CSS.supports('overflow-anchor', 'auto') ? null : document.querySelector(next);
+      reading.current = part && { part, at: part.getBoundingClientRect().top };
+      setMode(to);
+    },
+    [next],
+  );
+  useLayoutEffect(() => {
+    const { part, at } = reading.current ?? {};
+    reading.current = null;
+    if (!part || at === undefined || at >= window.innerHeight) return;
+    window.scrollBy({ top: part.getBoundingClientRect().top - at, behavior: 'instant' });
+  }, [mode]);
+
   useEffect(() => {
     const room = window.matchMedia(ROOMY);
-    const decide = () => setMode(room.matches && startsByItself() ? 'studio' : 'view');
+    const decide = () => turnTo(room.matches && startsByItself() ? 'studio' : 'view');
     decide();
     room.addEventListener('change', decide);
     return () => room.removeEventListener('change', decide);
-  }, []);
+  }, [turnTo]);
 
   /* ---- the solid: turned by hand on both kinds of screens ---- */
 
@@ -170,9 +191,9 @@ export function Stage(props: StageProps) {
       ([part, messages]) => {
         if (gone) return;
         if (messages) setLoaded({ part, texts: messages });
-        else setMode('view');
+        else turnTo('view');
       },
-      () => !gone && setMode('view'),
+      () => !gone && turnTo('view'),
     );
     return () => {
       gone = true;
@@ -181,7 +202,7 @@ export function Stage(props: StageProps) {
       setActive(false);
       setChanged(null);
     };
-  }, [mode, texts]);
+  }, [mode, texts, turnTo]);
   useEffect(() => {
     if (!handle) return;
     void attach(handle.engine());
@@ -282,21 +303,29 @@ export function Stage(props: StageProps) {
     if (handle) now.current.again();
   }, [handle]);
 
-  // The rings go over to the studio, once the solid has come to rest
+  // The rings go over to the studio, once the solid has come to rest. Whoever has begun to work there by then keeps what
+  // they have selected
   useEffect(() => {
-    if (!active || !handle) return;
-    let over = false;
+    const box = studio.current;
+    if (!active || !handle || !box) return;
+    const waiting = new AbortController();
+    const { signal } = waiting;
+    const letGo = () => {
+      waiting.abort();
+      if (tool.current) tool.current.enabled = false;
+    };
+    // The last two are all that comes from a screen reader and from dictation
+    for (const begins of ['pointerdown', 'keydown', 'click', 'input'])
+      box.addEventListener(begins, letGo, { capture: true, signal });
     void opening.over.then(async () => {
-      if (over) return;
+      if (signal.aborted) return;
       handle.select({ kind: 'object', objectId: object });
       handle.setMode('turn');
       // The studio needs a moment to draw its own. For that long they lie on each other
       await new Promise((ok) => setTimeout(ok, 500));
-      if (!over && tool.current) tool.current.enabled = false;
+      if (!signal.aborted) letGo();
     });
-    return () => {
-      over = true;
-    };
+    return () => waiting.abort();
   }, [active, handle, object, opening]);
 
   /** Whoever comes with the keyboard goes on from inside the studio. */

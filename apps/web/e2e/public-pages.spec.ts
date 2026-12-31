@@ -414,6 +414,43 @@ test('scrolling steps back from the first view into the editor, and what is made
   expect(errors).toEqual([]);
 });
 
+test('the editor of the front page begins with its solid, but not for whoever is at work there already', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Phones see a picture of the editor');
+  test.setTimeout(120_000);
+  const studio = new Studio(page);
+  const solid = studio.panel('設定').getByRole('heading', { name: '3D演出 voxigon' });
+  await ask3d(page);
+  const open = async () => {
+    await page.goto('/ja');
+    const stage = page.locator('.home-stage');
+    await expect(stage).toHaveAttribute('data-live', '', { timeout: 30_000 });
+    await page.evaluate(() => scrollTo({ top: innerHeight * 1.3, behavior: 'instant' }));
+    return stage;
+  };
+  await expect(await open()).toHaveAttribute('data-at', 'open', { timeout: 15_000 });
+  await expect(solid).toBeVisible({ timeout: 20_000 });
+
+  // The solid still turns by itself. On slow computers only the page itself is quick enough to come before its end
+  await (
+    await open()
+  ).evaluate(async (stage: HTMLElement) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    while (stage.dataset.at !== 'open') await frame();
+    await frame();
+    stage.querySelector<HTMLElement>('ol[aria-label="セクション一覧"] .vx-row__select')!.click();
+  });
+  await expect(studio.section(0)).toHaveAttribute('data-selected', 'true');
+  const heading = studio.panel('設定').getByLabel('見出し', { exact: true });
+  await heading.focus();
+  // Longer than it turns
+  await page.waitForTimeout(5000);
+  await expect(heading).toBeFocused();
+  await expect(studio.section(0)).toHaveAttribute('data-selected', 'true');
+  await expect(solid).toHaveCount(0);
+});
+
 test('without a graphics chip the 3D of the front page starts when somebody asks for it', async ({
   page,
 }) => {
@@ -430,6 +467,30 @@ test('without a graphics chip the 3D of the front page starts when somebody asks
   // Asked for once, it runs further down as well
   await pictures.evaluate((e) => e.scrollIntoView({ behavior: 'instant' }));
   await expect(pictures).toHaveAttribute('data-scene-state', 'ready', { timeout: 30_000 });
+});
+
+test('what somebody reads on the front page stays where it is when the scripts arrive', async ({
+  page,
+}) => {
+  let run = () => {};
+  const slow = new Promise<void>((done) => {
+    run = done;
+  });
+  await page.route(SCRIPTS, async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await page.goto('/ja', { waitUntil: 'commit' });
+  const link = page
+    .locator('#templates')
+    .getByRole('link', { name: ja.templates.names.shop, exact: true });
+  const top = () => link.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  await link.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const before = await top();
+  run();
+  await expect(page.locator('.home-stage')).toHaveAttribute('data-mode', 'view');
+  // Browsers that do it themselves need the next frame for it
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
 });
 
 test('whoever has signed in is led to the workspace instead of the sign-up', async ({
