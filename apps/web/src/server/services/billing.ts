@@ -15,10 +15,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { isUiLocale, type UiLocale } from '@/i18n/locales';
 import { formatDateTime } from '@/i18n/format';
+import { isUiLocale, type UiLocale } from '@/i18n/locales';
 import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
 import type { Translate } from '@/i18n/t';
+import { inLanguage } from '@/lib/public-pages';
 import { orgReturnPath } from '@/lib/return-path';
 import { can } from '../authz';
 import { billingManaged, freeAiYen, stripeClient } from '../billing/connection';
@@ -138,6 +139,13 @@ export function overLimits(plan: PlanKey, usage: UsageCounts): OverLimit[] {
 /** The lowest plan on sale that holds the usage. null: only an individual contract does */
 const fittingPlan = (usage: UsageCounts): PaidPlanKey | null =>
   PAID_PLAN_KEYS.find((plan) => overLimits(plan, usage).length === 0) ?? null;
+
+/**
+ * After the end of a contract only members can be reduced: whether some plan on sale can then still be subscribed to.
+ * Otherwise only an individual contract brings the organization back.
+ */
+const canSubscribeAgain = (usage: UsageCounts) =>
+  PAID_PLAN_KEYS.some((plan) => overLimits(plan, usage).every((o) => o.limit === 'members'));
 
 /**
  * Refuses a plan that is too small for the usage. After the end of a contract only members can be reduced, so there the
@@ -365,6 +373,7 @@ async function orgAndSlug(tx: Tx, orgId: string) {
 
 const appUrl = (path: string) => `${getConfig().APP_BASE_URL.replace(/\/$/, '')}${path}`;
 const billingPageUrl = (slug: string) => appUrl(`/app/${slug}/billing`);
+const inquiryUrl = (locale: UiLocale) => appUrl(inLanguage(locale, '/enterprise'));
 
 /** 有料プランを申し込む（決済サービスの決済画面の URL を返す） */
 export async function startCheckout(ctx: BillingContext, input: unknown) {
@@ -1639,8 +1648,10 @@ async function onTransition(
     await notifyOwners(tx, orgId, 'billing.continued_free', () => ({}));
   }
   if (to === 'ended' && from !== 'ended' && after.endedAt && after.purgeAfter) {
+    const canSubscribe = canSubscribeAgain(await usageCounts(tx, orgId));
     await notifyOwners(tx, orgId, 'billing.contract_ended', (t, locale) => ({
       purgeAfter: after.purgeAfter,
+      inquiry: canSubscribe ? null : inquiryUrl(locale),
       over: overFree?.length ? overLimitText(t, locale, overFree) : null,
     }));
     await scheduleLifecycleJobs(tx, orgId, after.endedAt, after.purgeAfter);
@@ -1883,8 +1894,10 @@ export const billingNoticeHandler: JobHandler = {
         if (e.state !== 'ended' || e.purged || !e.purgeAfter) return { skipped: e.state };
         // Left over from an earlier end of a contract: "in 7 days" would not be true
         if (e.purgeAfter.getTime() - Date.now() > 8 * 86_400_000) return { skipped: 'not_yet' };
-        await notifyOwners(tx, orgId, 'billing.purge_reminder', () => ({
+        const canSubscribe = canSubscribeAgain(await usageCounts(tx, orgId));
+        await notifyOwners(tx, orgId, 'billing.purge_reminder', (_, locale) => ({
           purgeAfter: e.purgeAfter,
+          inquiry: canSubscribe ? null : inquiryUrl(locale),
         }));
         return { notified: 'purge_reminder' };
       }
@@ -2072,11 +2085,18 @@ function severalSubscriptions(
 export async function revokeManualPlan(
   db: Database,
   orgId: string,
-): Promise<{ changed: boolean; state: ContractState; purgeAfter: Date | null }> {
+): Promise<{
+  changed: boolean;
+  state: ContractState;
+  purgeAfter: Date | null;
+  /** The usage does not keep the owner from subscribing again */
+  canSubscribe: boolean;
+}> {
   const config = getConfig();
   const revoke = async (tx: Tx, a: BillingAccount, subs: StripeSubscription[]) => {
     const { state, purgeAfter } = entitlementsOf(a, config);
-    if (a.source !== 'manual') return { changed: false, state, purgeAfter };
+    const canSubscribe = canSubscribeAgain(await usageCounts(tx, orgId));
+    if (a.source !== 'manual') return { changed: false, state, purgeAfter, canSubscribe };
     const now = new Date();
     const before = await setManual(tx, a, config, {
       source: 'stripe',
@@ -2106,7 +2126,7 @@ export async function revokeManualPlan(
       data: { via: 'admin-cli', to: toE.state },
     });
     await onTransition(tx, orgId, { before, after: after!, fromE, toE, overFree: null }, config);
-    return { changed: true, state: toE.state, purgeAfter: toE.purgeAfter };
+    return { changed: true, state: toE.state, purgeAfter: toE.purgeAfter, canSubscribe };
   };
   if (!billingManaged(config))
     return withSystem(db, async (tx) => revoke(tx, await lockAccount(tx, orgId), []));

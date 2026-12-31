@@ -226,6 +226,46 @@ describe('the end of a manual contract', () => {
     });
   });
 
+  it('says how the organization comes back, and that a plan on sale is no way if none holds its usage', async () => {
+    const remind = async (o: Owner) => {
+      await withSystem(db, (tx) =>
+        tx
+          .update(billingAccounts)
+          .set({ purgeAfter: new Date(Date.now() + 7 * DAY) })
+          .where(eq(billingAccounts.orgId, o.org.id)),
+      );
+      await billingNoticeHandler.run({
+        db,
+        job: { payload: { orgId: o.org.id, kind: 'purge_reminder' } },
+      } as unknown as JobContext);
+    };
+    for (const [count, sold] of [
+      [4, true],
+      [21, false],
+    ] as const) {
+      const o = await createOwner(db, { orgName: `サイト${count}件の契約の終わり` });
+      await grantManualPlan(db, o.org.id, 'enterprise', null);
+      await runAdminCommand(db, ['plan', 'limits', o.org.slug, 'sites=150']);
+      for (let i = 0; i < count; i++) await createSite(o.ctx, { name: `サイト${i}` });
+
+      const { message } = await runAdminCommand(db, ['plan', 'revoke', o.org.slug]);
+      expect(message.includes('今の利用量が収まるプランを申し込むと')).toBe(sold);
+      expect(message.includes('Enterpriseの相談を案内しています')).toBe(!sold);
+      // The limits that were agreed do not come back with the contract
+      expect(message).toContain('plan limitsで決め直してください');
+      await runAdminCommand(db, ['plan', 'grant', o.org.slug, 'enterprise']);
+      expect((await b.state(o.org.id)).limits.sites).toBe(100);
+      await revokeManualPlan(db, o.org.id);
+      await remind(o);
+
+      for (const kind of ['billing.contract_ended', 'billing.purge_reminder']) {
+        const [mail] = await b.mails(o.user.email, kind);
+        expect(mail!.bodyText.includes('今の利用量が収まるプランを申し込'), kind).toBe(sold);
+        expect(mail!.bodyText.includes('/ja/enterprise'), kind).toBe(!sold);
+      }
+    }
+  });
+
   it('closes nothing for an organization on Free', async () => {
     const o = await createOwner(db, { orgName: 'Freeの個別の契約' });
     await grantManualPlan(db, o.org.id, 'free', null);

@@ -207,7 +207,7 @@ export const org = defineMessages({
         purged:
           '契約が終了し、保持期間を過ぎたため、サイト・素材を削除しました。続けて使うには新しい組織を作成してください。',
         ended:
-          '{endedAt}に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。{purgeAfter}にサイト・素材を削除します。それまでに再び申し込めば、そのまま元に戻ります。',
+          '{endedAt}に契約が終了しました。公開していたサイトは「このサイトは公開を終了しました」と表示しています。管理画面は閲覧のみです。{purgeAfter}にサイト・素材を削除します。それまでに、今の利用量が収まるプランを申し込めば、そのまま元に戻ります。',
       },
       checkoutCanceled: 'お申し込みを中断しました。料金は請求されていません。',
       checkoutComplete: 'お申し込みが完了しました。ありがとうございます。',
@@ -789,7 +789,7 @@ export const org = defineMessages({
         purged:
           'Your plan ended and the retention period has passed, so sites and assets were deleted. To keep using the service, create a new organization.',
         ended:
-          'Your plan ended on {endedAt}. Sites that were published now show “This site is no longer published”. The dashboard is read-only. Sites and assets will be deleted on {purgeAfter}. If you subscribe again before then, everything is restored as it was.',
+          'Your plan ended on {endedAt}. Sites that were published now show “This site is no longer published”. The dashboard is read-only. Sites and assets will be deleted on {purgeAfter}. If you subscribe before then to a plan that covers your current usage, everything is restored as it was.',
       },
       checkoutCanceled: 'Checkout was canceled. You have not been charged.',
       checkoutComplete: 'Your subscription is complete. Thank you!',
@@ -1365,7 +1365,7 @@ export const org = defineMessages({
         purged:
           '계약이 종료되고 보관 기간이 지나 사이트와 소재를 삭제했습니다. 계속 사용하려면 새 조직을 만들어 주세요.',
         ended:
-          '{endedAt}에 계약이 종료되었습니다. 공개했던 사이트에는 “이 사이트는 공개가 종료되었습니다”라고 표시됩니다. 관리 화면은 보기만 가능합니다. {purgeAfter}에 사이트와 소재를 삭제합니다. 그 전에 다시 신청하면 그대로 복원됩니다.',
+          '{endedAt}에 계약이 종료되었습니다. 공개했던 사이트에는 “이 사이트는 공개가 종료되었습니다”라고 표시됩니다. 관리 화면은 보기만 가능합니다. {purgeAfter}에 사이트와 소재를 삭제합니다. 그 전에 현재 사용량에 맞는 요금제를 신청하면 그대로 복원됩니다.',
       },
       checkoutCanceled: '신청을 중단했습니다. 요금은 청구되지 않았습니다.',
       checkoutComplete: '신청이 완료되었습니다. 감사합니다.',

@@ -106,7 +106,13 @@ async function planCommand(db: Database, action: string, args: string[]): Promis
       return {
         code: 0,
         message: r.purgeAfter
-          ? `${org.slug} の個別の契約を終えました。公開サイトは停止中、管理画面は閲覧のみです。${formatDateTime(r.purgeAfter, 'ja', { style: 'long', dateOnly: true })}にサイト・素材を削除します（それまでに所有者が申し込むか、もう一度 plan grant を実行すると、元に戻ります）`
+          ? [
+              `${org.slug} の個別の契約を終えました。公開サイトは停止中、管理画面は閲覧のみです。${formatDateTime(r.purgeAfter, 'ja', { style: 'long', dateOnly: true })}にサイト・素材を削除します`,
+              r.canSubscribe
+                ? 'それまでに所有者が、今の利用量が収まるプランを申し込むと、元に戻ります'
+                : '今の利用量が収まるプランは画面から申し込めないので、所有者にはEnterpriseの相談を案内しています',
+              'それまでは、もう一度plan grantを実行すると元に戻せます。個別に決めた上限は残らないので、plan limitsで決め直してください',
+            ].join('\n')
           : `${org.slug} の個別の契約をやめました。今の状態：${STATE_LABELS[r.state]}`,
       };
     }
