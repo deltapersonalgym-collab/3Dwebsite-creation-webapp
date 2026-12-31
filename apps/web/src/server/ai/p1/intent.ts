@@ -335,11 +335,13 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
 /**
  * 依頼が 1 種類だけ名指しした部品の種類（2 種類以上・なしは null。検査しない）。In a request of several changes, a type that is only
  * added is not what the other changes are about: "change the heading and add a FAQ section" changes the hero (feedback 2).
- * The contract of each clause decides what may change there. A section named by another word ("お客様の声") is one more
+ * The contract of each clause decides what may change there. A section named by another word ("お客様の声") is one more, and so is the place of
+ * a wording that a clause quotes ('replace "Fast" with "Quick"')
  */
 export function namedSectionType(intent: EditIntent): SectionKind | null {
   const byName = [...intent.ownerNames, ...intent.targetNames].some((o) => o.sure);
-  if (intent.sectionTypes.length !== 1 || byName) return null;
+  const quotes = intent.clauses.some((c) => c.references.length && !c.sectionTypes.length);
+  if (intent.sectionTypes.length !== 1 || byName || quotes) return null;
   const type = intent.sectionTypes[0]!;
   return intent.clauses.length && intent.createdTypes.includes(type) ? null : type;
 }

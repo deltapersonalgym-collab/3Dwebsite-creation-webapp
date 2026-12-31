@@ -1749,6 +1749,20 @@ const laidOut = (sectionId: string, device: 'mobile' | 'desktop', layout: Props)
   layout,
 });
 const removed = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+const hidden = (id: string) => [
+  laidOut(id, 'mobile', { hidden: true }),
+  laidOut(id, 'desktop', { hidden: true }),
+];
+const NEW_QUESTION = { id: 'itm_newfaq0001', question: '送料は？', answer: '確認中です' };
+/** The FAQ gets a new item, at the end or at an index */
+const withItem = (at?: number) => {
+  const items = [
+    ...(longPage().pages[0]!.sections.find((x) => x.id === FAQ)!.props as { items: unknown[] })
+      .items,
+  ];
+  items.splice(at ?? items.length, 0, NEW_QUESTION);
+  return update(FAQ, { items });
+};
 
 describe('Round 15: exceptions and bans next to a change of the whole page', () => {
   const on = `page:${HOME}`;
@@ -1798,10 +1812,6 @@ describe('Round 15: exceptions and bans next to a change of the whole page', () 
 
 describe('Round 15: two clauses about two sections', () => {
   const on = `page:${HOME}`;
-  const hidden = (id: string) => [
-    laidOut(id, 'mobile', { hidden: true }),
-    laidOut(id, 'desktop', { hidden: true }),
-  ];
   const toTop = (sectionId: string) => ({
     op: 'move_section',
     pageId: HOME,
@@ -1844,4 +1854,55 @@ describe('Round 15: two clauses about two sections', () => {
     ])
       await expectAsks({ instruction, scope: [on] }, longPage());
   });
+});
+
+describe('Round 15: a section named by its heading, next to a clause that adds something', () => {
+  const on = `page:${HOME}`;
+  const items = `${P(FAQ, 'props.items')}[]`;
+  cases([
+    {
+      name: 'the quoted section is hidden, not the FAQ that gets the item',
+      doc: longPage,
+      body: {
+        instruction: 'よくある質問に項目を1つ入れて、「お客様の声」の部品を隠して',
+        scope: [on],
+      },
+      wrong: out([withItem(), ...hidden(FAQ)], on),
+      right: out([withItem(), ...hidden(PEOPLE)], on),
+      delta: [items, P(PEOPLE, 'layout')],
+    },
+    {
+      name: 'the quoted section is hidden, also when it comes first',
+      doc: longPage,
+      body: {
+        instruction: 'Hide the "お客様の声" section and put an item in the FAQ',
+        scope: [on],
+      },
+      wrong: out([...hidden(FAQ), withItem()], on),
+      right: out([...hidden(PEOPLE), withItem()], on),
+      delta: [items, P(PEOPLE, 'layout')],
+    },
+    {
+      name: 'the quoted section stays as it is',
+      doc: longPage,
+      body: {
+        instruction: '자주 묻는 질문에 항목을 추가하고 "お客様の声" 섹션은 그대로 두세요',
+        scope: [on],
+      },
+      wrong: out([withItem(), update(PEOPLE, { body: '新しい本文です' })], on),
+      right: out([withItem()], on),
+      delta: [items],
+    },
+    {
+      name: 'a wording is replaced in the section that has it',
+      doc: longPage,
+      body: {
+        instruction: 'Hide the FAQ and rename "お客様の声" to "みんなの声"',
+        scope: [on],
+      },
+      wrong: out([...hidden(FAQ), update(TEXT, { heading: 'みんなの声' })], on),
+      right: out([...hidden(FAQ), update(PEOPLE, { heading: 'みんなの声' })], on),
+      delta: [P(FAQ, 'layout'), P(PEOPLE, 'props.heading')],
+    },
+  ]);
 });

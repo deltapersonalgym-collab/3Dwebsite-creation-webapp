@@ -206,6 +206,16 @@ const site = (l: Loc): Doc => {
   return d;
 };
 
+/** The FAQ gets a new item, at the end or at an index */
+const withItem = (d: Doc, at?: number) => {
+  const items = [...(props(d, FAQ).items as unknown[])];
+  items.splice(at ?? items.length, 0, { id: 'itm_new0000001', question: 'Q', answer: 'A' });
+  return update(FAQ, { items });
+};
+const IMAGE = { assetId: '6f1f7a52-3c1b-4c0e-9f55-0a1b2c3d4e5f', version: 1 };
+const hide = (id: string, devices = ['mobile', 'desktop']) =>
+  devices.map((d) => laidOut(id, d, { hidden: true }));
+
 describe('Words that become a part of a text are not the whole text', () => {
   /** `add`: the same request with the add verb, which asks because the section has that text already */
   const INTO_TEXT: Record<Loc, { add: string; texts: string[] }> = {
@@ -915,8 +925,6 @@ describe('Next to an open request, what is forbidden stays forbidden', () => {
 });
 
 describe('A clause with a verb of its own is not drawn into the clause next to it', () => {
-  const hide = (id: string, devices = ['mobile', 'desktop']) =>
-    devices.map((d) => laidOut(id, d, { hidden: true }));
   type Kind = 'hide' | 'phone' | 'bottom' | 'above' | 'remove';
   const DONE: Record<Kind, (id: string) => unknown[]> = {
     hide: (id) => hide(id),
@@ -1018,12 +1026,6 @@ describe('A clause with a verb of its own is not drawn into the clause next to i
   });
 
   it('an addition goes where its own clause says, and no second hero or FAQ is added', async () => {
-    const item = (d: Doc) => {
-      const items = props(d, FAQ).items as unknown[];
-      return update(FAQ, {
-        items: [...items, { id: 'itm_new0000001', question: 'Q', answer: 'A' }],
-      });
-    };
     for (const [l, t] of [
       ['ja', 'メインビジュアルを書き直して、よくある質問に項目を追加して'],
       ['en', 'Improve the hero and add an item to the FAQ'],
@@ -1031,7 +1033,7 @@ describe('A clause with a verb of its own is not drawn into the clause next to i
       ['en', 'Improve the FAQ and add an item'],
       ['ko', '메인 비주얼을 바꾸고 자주 묻는 질문에 항목을 추가해 주세요'],
     ] as const) {
-      await accepts(site(l), t, ON_PAGE, [item(site(l))], l);
+      await accepts(site(l), t, ON_PAGE, [withItem(site(l))], l);
       await rejects(site(l), t, ON_PAGE, [['a new FAQ', [added('faq')]]], l);
     }
     for (const [l, t] of [
@@ -1056,5 +1058,279 @@ describe('A clause with a verb of its own is not drawn into the clause next to i
       expect(decide(site('en'), t, ON_PAGE, 'en'), t).toMatchObject({
         reason: 'device_scope_ambiguous',
       });
+  });
+});
+
+describe('The name of a section counts in its own clause, whatever another clause adds', () => {
+  /** The right output, and the same change of the section that gets the new part */
+  type Case = [Loc, string, right: (d: Doc) => unknown[], wrong: (d: Doc) => unknown[]];
+  const image = update(HERO, { media: IMAGE });
+  const CASES: Case[] = [
+    [
+      'ja',
+      'よくある質問に項目を1つ入れて、「お客様の声」の部品を隠して',
+      (d) => [withItem(d), ...hide(VOICE)],
+      (d) => [withItem(d), ...hide(FAQ)],
+    ],
+    [
+      'ja',
+      'よくある質問に項目を1つ追加して、「お客様の声」を隠して',
+      (d) => [withItem(d), ...hide(VOICE)],
+      (d) => [withItem(d), ...hide(FAQ)],
+    ],
+    [
+      'ja',
+      '「お客様の声」の部品を隠して、よくある質問に項目を1つ追加して',
+      (d) => [...hide(VOICE), withItem(d)],
+      (d) => [...hide(FAQ), withItem(d)],
+    ],
+    [
+      'ja',
+      'よくある質問に項目を1つ追加して、「お客様の声」をスマホで隠して',
+      (d) => [withItem(d), ...hide(VOICE, ['mobile'])],
+      (d) => [withItem(d), ...hide(FAQ, ['mobile'])],
+    ],
+    [
+      'ja',
+      'メインビジュアルに画像を入れて、「お客様の声」の部品を一番上に移動して',
+      () => [image, moved(VOICE, 0)],
+      () => [image, moved(HERO, 0)],
+    ],
+    [
+      'ja',
+      'よくある質問に項目を1つ追加して、「お客様の声」の見出しを「声」に変えて',
+      (d) => [withItem(d), update(VOICE, { heading: '声' })],
+      (d) => [withItem(d), update(FAQ, { heading: '声' })],
+    ],
+    [
+      'en',
+      'Put an item in the FAQ and hide the "Testimonials" section',
+      (d) => [withItem(d), ...hide(VOICE)],
+      (d) => [withItem(d), ...hide(FAQ)],
+    ],
+    [
+      'en',
+      'Hide the "Testimonials" section and put an item in the FAQ',
+      (d) => [...hide(VOICE), withItem(d)],
+      (d) => [...hide(FAQ), withItem(d)],
+    ],
+    [
+      'en',
+      'Add an item to the FAQ and hide "Testimonials" on mobile',
+      (d) => [withItem(d), ...hide(VOICE, ['mobile'])],
+      (d) => [withItem(d), ...hide(FAQ, ['mobile'])],
+    ],
+    [
+      'en',
+      'Add an image to the hero and move "Testimonials" to the top',
+      () => [image, moved(VOICE, 0)],
+      () => [image, moved(HERO, 0)],
+    ],
+    [
+      'en',
+      'Put an image in the hero and change the text of the "Testimonials" section to "We make lamps by hand."',
+      () => [image, update(VOICE, { body: 'We make lamps by hand.' })],
+      () => [image, update(HERO, { subheading: 'We make lamps by hand.' })],
+    ],
+    [
+      'en',
+      'Add an item to the FAQ and change the heading of "Testimonials" to "Voices"',
+      (d) => [withItem(d), update(VOICE, { heading: 'Voices' })],
+      (d) => [withItem(d), update(FAQ, { heading: 'Voices' })],
+    ],
+    [
+      'ko',
+      '자주 묻는 질문에 항목을 넣고 "고객 후기" 섹션을 숨겨 주세요',
+      (d) => [withItem(d), ...hide(VOICE)],
+      (d) => [withItem(d), ...hide(FAQ)],
+    ],
+    [
+      'ko',
+      '자주 묻는 질문에 항목을 추가하고 "고객 후기" 섹션의 제목을 짧게 해 주세요',
+      (d) => [withItem(d), update(VOICE, { heading: 'ZZZ' })],
+      (d) => [withItem(d), update(FAQ, { heading: 'ZZZ' })],
+    ],
+  ];
+  for (const [l, t, right, wrong] of CASES)
+    it(`${l}: ${t}`, async () => {
+      for (const scope of [ON_PAGE, null]) {
+        await accepts(site(l), t, scope, right(site(l)), l);
+        await rejects(site(l), t, scope, [['the other section', wrong(site(l))]], l);
+      }
+    });
+
+  const ADDS: Record<Loc, string[]> = {
+    ja: [
+      'よくある質問に項目を1つ追加して',
+      'よくある質問に項目を入れて',
+      'メインビジュアルに画像を入れて',
+      '料金表の部品を1つ追加して',
+      '特長の下に部品を置いて',
+    ],
+    en: [
+      'Add an item to the FAQ',
+      'Put an image in the hero',
+      'Add a pricing section',
+      'Insert a section below the features',
+      'Give the FAQ a new item',
+    ],
+    ko: [
+      '자주 묻는 질문에 항목을 하나 추가해 주세요',
+      '메인 비주얼에 이미지를 넣어 주세요',
+      '요금 섹션을 하나 추가해 주세요',
+    ],
+  };
+  /** N: the quoted heading of the section */
+  const ACTS: Record<Loc, string[]> = {
+    ja: [
+      'Nの部品を隠して',
+      'Nはスマホで非表示にして',
+      'Nを一番下へ移して',
+      'Nの部品を削除して',
+      'Nの本文を短くして',
+      'Nを書き直して',
+      'Nの部品を磨いて',
+      'Nの部品はそのままにして',
+      'Nは変えないで',
+      'Nを「みんなの声」に変えて',
+      'Nの部品を特長の上に置いて',
+    ],
+    en: [
+      'hide the N section',
+      'hide N on mobile',
+      'move N to the bottom',
+      'remove N',
+      'shorten the heading of the N section',
+      'rewrite the N section',
+      'keep the N section',
+      "don't change N",
+      'rename N to "Voices"',
+      'put the N section above the features',
+      'clean up the N section',
+    ],
+    ko: [
+      'N 섹션을 숨겨 주세요',
+      'N를 지워 주세요',
+      'N 섹션을 맨 위로 옮겨 주세요',
+      'N의 본문을 짧게 해 주세요',
+      'N 섹션을 다시 써 주세요',
+      'N 섹션을 정리해 주세요',
+      'N 섹션은 그대로 두세요',
+      'N 섹션을 특징 위에 배치해 주세요',
+    ],
+  };
+  const AND: [RegExp, string][] = [
+    [/해 주세요$/, '하고'],
+    [/숨겨 주세요$/, '숨기고'],
+    [/지워 주세요$/, '지우고'],
+    [/옮겨 주세요$/, '옮기고'],
+    [/써 주세요$/, '쓰고'],
+    [/넣어 주세요$/, '넣고'],
+    [/두세요$/, '두고'],
+  ];
+  const upper = (x: string) => x[0]!.toUpperCase() + x.slice(1);
+  /** As one sentence, and as two */
+  const joined = (l: Loc, a: string, b: string): string[] => {
+    if (l === 'ja') return [`${a}、${b}`, `${a}。${b}。`];
+    if (l === 'en')
+      return [`${upper(a)} and ${b[0]!.toLowerCase()}${b.slice(1)}`, `${upper(a)}. ${upper(b)}.`];
+    return [`${AND.reduce((x, [re, to]) => x.replace(re, to), a)} ${b}`, `${a}. ${b}.`];
+  };
+  for (const l of LANGS)
+    it(`${l}: every addition with every change of a quoted section, in both orders`, () => {
+      const name = l === 'ja' ? `「${WORDS[l].voice}」` : `"${WORDS[l].voice}"`;
+      let contracts = 0;
+      for (const add of ADDS[l])
+        for (const act of ACTS[l].map((x) => x.replace('N', name)))
+          for (const t of [...joined(l, add, act), ...joined(l, act, add)]) {
+            const d = decide(site(l), t, ON_PAGE, l);
+            if (asked(d)) continue;
+            contracts++;
+            const { permit, values, positions } = d.contract;
+            const may = JSON.stringify([
+              permit,
+              values.map((v) => v.path),
+              positions.map((p) => p.ids),
+            ]);
+            expect(permit, t).not.toBeNull();
+            // The clause about the quoted section is in the contract, and no other section takes its place
+            expect(JSON.stringify(d.contract), t).toContain(VOICE);
+            expect(
+              [...may.matchAll(/sec_[a-z]+\d+/g)].map((m) => m[0]).filter((x) => x !== VOICE),
+              t,
+            ).toEqual([]);
+          }
+      expect(contracts).toBeGreaterThan(30);
+    });
+
+  it('a clause that protects the quoted section is not lost', async () => {
+    for (const [l, t] of [
+      ['ja', 'よくある質問に項目を1つ追加して、「お客様の声」はそのままにして'],
+      ['en', 'Add an item to the FAQ and keep the "Testimonials" section as it is'],
+      ['en', 'Leave "Testimonials" as it is and add an item to the FAQ'],
+      ['ko', '자주 묻는 질문에 항목을 추가하고 "고객 후기" 섹션은 그대로 두세요'],
+    ] as const)
+      await rejects(site(l), t, ON_PAGE, [['it changes', [update(VOICE, { body: 'ZZZ' })]]], l);
+  });
+
+  it('a wording that is there is replaced where it stands, not in what is added or changed next to it', async () => {
+    for (const [l, t, to] of [
+      [
+        'ja',
+        'メインビジュアルの見出しを短くして、「お客様の声」を「みんなの声」に変えて',
+        'みんなの声',
+      ],
+      ['en', 'Shorten the hero heading and rename "Testimonials" to "Voices"', 'Voices'],
+      ['en', 'Hide the FAQ and replace "Testimonials" with "Voices"', 'Voices'],
+      [
+        'ko',
+        '메인 비주얼의 제목을 짧게 하고 "고객 후기"를 "모두의 후기"로 바꿔 주세요',
+        '모두의 후기',
+      ],
+    ] as const) {
+      const first = /FAQ/.test(t) ? hide(FAQ) : [update(HERO, { heading: 'ZZZ' })];
+      await accepts(site(l), t, ON_PAGE, [...first, update(VOICE, { heading: to })], l);
+      await rejects(
+        site(l),
+        t,
+        ON_PAGE,
+        [['in the hero', [...first, update(HERO, { subheading: to })]]],
+        l,
+      );
+    }
+    for (const [l, t] of [
+      ['ja', 'よくある質問に項目を1つ追加して、「お客様の声」を「みんなの声」に変えて'],
+      ['ja', 'よくある質問に項目を1つ追加して「お客様の声」を「みんなの声」に変えて'],
+      ['en', 'Add an item to the FAQ and rename "Testimonials" to "Voices"'],
+      ['en', 'Add an item to the FAQ and replace "Not on the page" with "Voices"'],
+      ['ko', '자주 묻는 질문에 항목을 추가하고 "고객 후기"를 "모두의 후기"로 바꿔 주세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+
+  it('a quoted heading that is the wording of what is added stays that', async () => {
+    for (const [l, t, words] of [
+      [
+        'ja',
+        'メインビジュアルの見出しを「お客様の声」にして、よくある質問に項目を1つ追加して',
+        'お客様の声',
+      ],
+      [
+        'en',
+        'Add an item to the FAQ and change the hero heading to "Testimonials"',
+        'Testimonials',
+      ],
+      [
+        'ko',
+        '메인 비주얼의 제목을 "고객 후기"로 바꾸고 자주 묻는 질문에 항목을 추가해 주세요',
+        '고객 후기',
+      ],
+    ] as const)
+      await accepts(site(l), t, ON_PAGE, [update(HERO, { heading: words }), withItem(site(l))], l);
+    for (const [l, t] of [
+      ['ja', 'よくある質問を隠して、「お客様の声」という部品を追加して'],
+      ['en', 'Hide the FAQ and add a section titled "Testimonials"'],
+    ] as const)
+      await accepts(site(l), t, ON_PAGE, [...hide(FAQ), added('text', WORDS[l].voice)], l);
   });
 });

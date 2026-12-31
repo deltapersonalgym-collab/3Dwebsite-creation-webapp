@@ -272,13 +272,15 @@ const KO_PARTICLE = '(?:을|를|은|는|이|가|도|만(?:을|를|은)?)';
 // 新しい文言がまたがない、項目に付く助詞（目的・題目）。主語の助詞（が・이・가）は文言の中にもある（「照明が映える店」）
 const JA_OBJECT = '(?:を|は|も)';
 const KO_OBJECT = '(?:을|를|은|는|도)';
+/** "見出しを短くして「A」を「B」に変えて": the quoted text is the object of the second verb, so the value can't go across it either */
+const OBJECT = '\uE000[FSRT]\\d+\uE001';
 const SOV_REPLACE: Record<'ja' | 'ko', RegExp> = {
   ja: new RegExp(
-    `(${F}(?:の?\\s*(?:文言|文字|テキスト|表記|言葉|ラベル))?\\s*${JA_PARTICLE}\\s*)((?:(?!${FS}\\s*${JA_OBJECT})[^。！？!?\\n、，,])+?)(\\s*(?:に|へ|と|で))(?=\\s*(?:変え|変更|書き換え|書きかえ|直し|直して|修正|差し替え|置き換え|して|する|します|お願い|なる|設定|[、，,。]|$))`,
+    `(${F}(?:の?\\s*(?:文言|文字|テキスト|表記|言葉|ラベル))?\\s*${JA_PARTICLE}\\s*)((?:(?!${OBJECT}\\s*${JA_OBJECT})[^。！？!?\\n、，,])+?)(\\s*(?:に|へ|と|で))(?=\\s*(?:変え|変更|書き換え|書きかえ|直し|直して|修正|差し替え|置き換え|して|する|します|お願い|なる|設定|[、，,。]|$))`,
     'g',
   ),
   ko: new RegExp(
-    `(${F}(?:\\s*의)?(?:\\s*(?:문구|텍스트|글자|라벨))?\\s*${KO_PARTICLE}\\s*)((?:(?!${FS}\\s*${KO_OBJECT})[^.!?\\n,，、])+?)(\\s*(?:으로|로|라고))(?=\\s*(?:바꿔|바꾸|바뀌|변경|수정|고쳐|고치|교체|해|하|설정|[,，、.]|$))`,
+    `(${F}(?:\\s*의)?(?:\\s*(?:문구|텍스트|글자|라벨))?\\s*${KO_PARTICLE}\\s*)((?:(?!${OBJECT}\\s*${KO_OBJECT})[^.!?\\n,，、])+?)(\\s*(?:으로|로|라고))(?=\\s*(?:바꿔|바꾸|바뀌|변경|수정|고쳐|고치|교체|해|하|설정|[,，、.]|$))`,
     'g',
   ),
 };
@@ -1231,17 +1233,19 @@ function markWords(
       if (ko) return named ? `${ko}에` : `항목으로 ${ko}에`;
       return `${named ? '' : 'as an item '}${first ? 'at the top' : last ? 'at the bottom' : `in ${nth} place`}`;
     });
-  // 1b. The heading of a section of the site is read like the word for its type. Requests that add something have their own reading of names
-  const adds = ADD_VERB.test(words(s));
+  // 1b. The heading of a section of the site is read like the word for its type. Clauses that add something have their own reading of names
+  const reads: ReadsNames = ADD_VERB.test(words(s)) ? changesHere : () => true;
   // "フッターにあるボタン": the same as "フッターのボタン"
-  if (!adds) s = s.replace(SOV_LOCATED, (_m, ja?: string) => (ja ? 'の' : '의 '));
-  if (!adds) s = markHeadings(s, headings, push);
+  s = s.replace(SOV_LOCATED, (m: string, ja: string | undefined, at: number, all: string) =>
+    reads(all, at, at + m.length) ? (ja ? 'の' : '의 ') : m,
+  );
+  s = markHeadings(s, headings, push, reads);
   // 2. 項目・部品の種類・全体の言葉
   for (const [term, re] of VOCAB) {
     re.lastIndex = 0;
     s = s.replace(re, (m) => push(term.k, { term, text: m }));
   }
-  if (!adds) s = plainNames(markQuotedNames(s, headings, pieces, push), pieces, restore);
+  s = plainNames(markQuotedNames(s, headings, pieces, push, reads), pieces, restore, reads);
   // 3. 対象を指す今の文言（「私たちについて」の本文）は、新しい文言ではない
   s = s
     .replace(REFERENCE_PAIR, (_m, r: string) => r.replace('\uE000R', '\uE000T'))
@@ -1539,10 +1543,7 @@ export function parseEditRequest(
   const additions: Addition[] = [];
   for (const text of s.split(/[。．！？!?;；\n]+|\.(?=\s|$)/)) {
     if (!text.trim()) continue;
-    const plain = text.replace(MARK, ' ');
-    const script: Lang = /[가-힯ᄀ-ᇿ]/.test(plain) ? 'ko' : /[぀-ヿ㐀-鿿]/.test(plain) ? 'ja' : 'en';
-    // "Delete 特長": the verb tells the language, a name can be in another one
-    const lang = !VERB[script].test(plain) && EN_CHANGE.test(plain) ? 'en' : script;
+    const lang = langOf(text);
     const sentence = pageNames(text, lang, restore);
     const read = resolveUnits(
       lang === 'en'
@@ -1634,6 +1635,8 @@ export function parseEditRequest(
   const standsAlone = (p: Unit[], g: Unit[], after: boolean): boolean => {
     if (p.some((u) => !hasVerb(verbOf(u), u.lang) || g.some((x) => verbOf(x) === verbOf(u))))
       return false;
+    // 'Rename "About us" to "Our story"': the wording that is there tells the place
+    if (p.some((u) => readAlone(u).references.length)) return true;
     const [ours, theirs] = [sectionsOf(p), sectionsOf(g)];
     if (theirs.length) return ours.some((x) => !theirs.includes(x));
     // "Improve the FAQ and add an item" adds no FAQ. In "Shorten the FAQ heading, hide it and improve the hero", the FAQ is hidden
@@ -1668,7 +1671,8 @@ export function parseEditRequest(
     // 節ごとに別の対象（ページ・部品）を名指ししていれば、節に分ける（項目・値を、名指しした対象に結び付ける。8 回目）
     const named = merged.map((g) => g.map(targetOf).find(Boolean) ?? '').filter(Boolean);
     const targets = new Set(named).size >= 2;
-    if (repeated || dims || targets) clauses = subs.map((c) => ({ ...c, clauses: [] }));
+    const quotes = subs.some((c) => c.references.length && !c.modify.length);
+    if (repeated || dims || targets || quotes) clauses = subs.map((c) => ({ ...c, clauses: [] }));
   }
   const unreadAdd =
     !whole.structure.includes('add') &&
@@ -1914,17 +1918,18 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
         /(?:[の의は、,:：]|[은는])\s*$/.test(u.text);
       if (names.some((o) => o.sure) && !parts && !kinds.length) nameAlone ??= names[0]!.name;
     }
-    // 'No changes to "Testimonials"': the quoted name of a section that is to stay is not passed over
-    if (u.pol === 'keep')
-      for (const m of all) {
-        const { text, quoted } = pieces[Number(m[2])]!;
-        if (
-          m[1] === 'R' &&
-          quoted &&
-          ctx.headings.some((x) => nameKey(x.heading) === nameKey(text))
-        )
-          unreadName ??= text;
-      }
+    // 'No changes to "Testimonials"', 'in the "About us" section, …': the quoted name of a section is not passed over
+    for (const m of all) {
+      const { text, quoted } = pieces[Number(m[2])]!;
+      if (m[1] !== 'R' || !quoted || owners.marks.has(Number(m[2]))) continue;
+      if (!ctx.headings.some((x) => nameKey(x.heading) === nameKey(text))) continue;
+      const added = ADD_VERB.test(words(`${u.text} ${u.predText ?? ''}`)) || addsAhead(u);
+      const wording =
+        new RegExp(F).test(u.text) ||
+        QUOTED_WORDING[0]!.test(u.text.slice(m.index + m[0].length)) ||
+        QUOTED_WORDING[1]!.test(u.text.slice(0, m.index));
+      if (u.pol === 'keep' || (!added && !wording)) unreadName ??= text;
+    }
     if (owners.item) intoItem = true;
     for (const m of all)
       if (m[1] === 'T' && !owners.marks.has(Number(m[2])))
@@ -3298,18 +3303,58 @@ interface Marks {
   restore: (x: string) => string;
   headings: readonly SiteSection[];
 }
-const markHeadings = (s: string, headings: readonly SiteSection[], push: PushPiece) =>
+/** Whether the names of sections are read at this place. Next to a verb of adding they can be what is added, or where */
+type ReadsNames = (all: string, at: number, end: number) => boolean;
+/** The clause around a place. Its verb is the last one before the place in English, and the first one after it in Japanese and Korean */
+const clauseAt = (all: string, at: number, end: number) => {
+  const before = /[^。.!?;\n]*$/.exec(all.slice(0, at))![0];
+  const after = /^[^。.!?;\n]*/.exec(all.slice(end))![0];
+  if (langOf(before + after) !== 'en') {
+    const next = [...after.matchAll(SOV_CLAUSE_END)][0];
+    const rest = next ? after.slice(0, next.index + next[0].length) : after;
+    return { en: false, before: sovClause(before), after: rest };
+  }
+  const plain = before.replace(MARK, (m) => ' '.repeat(m.length));
+  const verb = [...plain.matchAll(EN_CHANGES_OR_KEEPS)].at(-1);
+  return { en: true, before: before.slice(verb?.index ?? 0), after: after.replace(EN_NEXT, '') };
+};
+/** "Add an item to the FAQ and hide the "About us" section": this clause changes something that is there, or leaves it alone */
+const changesHere: ReadsNames = (all, at, end) => {
+  const { en, before, after } = clauseAt(all, at, end);
+  if (!en) {
+    const clause = words(after);
+    return (
+      !ADD_VERB.test(clause) && (SOV_NAMED_OBJECT.test(after) || SOV_KNOWN_CHANGE.test(clause))
+    );
+  }
+  const own = words(`${before} ${after}`).match(EN_CHANGES_OR_KEEPS)?.[0] ?? '';
+  return (
+    EN_CHANGES_WHOLE.test(own) ||
+    EN_KEEPS.test(own) ||
+    /\bmak(?:e|ing)\s+(?:the|our|your|this)\s+$/i.test(before)
+  );
+};
+const markHeadings = (
+  s: string,
+  headings: readonly SiteSection[],
+  push: PushPiece,
+  reads: ReadsNames,
+) =>
   headings.reduce(
     (text, { heading: name, type }) =>
       text.replace(
         new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'),
         (m: string, at: number, all: string) =>
-          isWord(all, at, at + m.length) ? push('S', { term: { k: 'S', type, name }, text: m }) : m,
+          isWord(all, at, at + m.length) && reads(all, at, at + m.length)
+            ? push('S', { term: { k: 'S', type, name }, text: m })
+            : m,
       ),
     s,
   );
 /** The noun after a name */
 const SOV_NAME_NOUN = `\\s*(?:(?:の|という|의|이?라는)?\\s*${SOV_SECTION_NOUN})`;
+/** The name is what the clause is about, whatever its verb is */
+const SOV_NAMED_OBJECT = new RegExp(`^(?:${SOV_NAME_NOUN})?\\s*(?:を|は|も|[을를은는도])`);
 const QUOTED_SECTION: RegExp[] = [
   new RegExp(`^(?:${SOV_NAME_NOUN}|\\s+${EN_SECTION_NOUN}\\b)`, 'i'),
   new RegExp(`\\b${EN_SECTION_NOUN}\\s+(?:(?:called|named|titled)\\s+)?$`, 'i'),
@@ -3334,13 +3379,16 @@ const markQuotedNames = (
   headings: readonly SiteSection[],
   pieces: Piece[],
   push: PushPiece,
+  reads: ReadsNames,
 ) =>
   s.replace(new RegExp(R, 'g'), (m: string, at: number, all: string) => {
+    if (!reads(all, at, at + m.length)) return m;
     const { text, quote } = pieces[Number(/\d+/.exec(m)![0])]!;
     const hit = headings.find((x) => nameKey(x.heading) === nameKey(text));
     const is = ([after, before]: RegExp[]) =>
       after!.test(all.slice(at + m.length)) || before!.test(all.slice(0, at));
-    const whole = is(QUOTED_WHOLE) && !new RegExp(F).test(sentenceAt(all, at));
+    const clause = clauseAt(all, at, at + m.length);
+    const whole = is(QUOTED_WHOLE) && !new RegExp(F).test(clause.before + clause.after);
     const known = hit || USUAL_NAME.test(text);
     if (!is(QUOTED_SECTION) && !whole && !(known && !is(QUOTED_WORDING))) return m;
     const [name, type] = [hit?.heading ?? text, hit?.type ?? 'text'];
@@ -3353,7 +3401,12 @@ const OWNS_NO_PART: readonly (FieldKind | 'cta' | 'url')[] = [
   'navigation',
   'scene',
 ];
-function plainNames(s: string, pieces: Piece[], restore: (x: string) => string): string {
+function plainNames(
+  s: string,
+  pieces: Piece[],
+  restore: (x: string) => string,
+  reads: ReadsNames,
+): string {
   const field = (m: string) => {
     const t = pieces[Number(/\d+/.exec(m)![0])]!.term;
     return t?.k === 'F' ? t.field : null;
@@ -3365,16 +3418,22 @@ function plainNames(s: string, pieces: Piece[], restore: (x: string) => string):
       ? restore(m)
       : m;
   return s
-    .replace(new RegExp(`${F}(?=${SOV_NAME_NOUN}|\\s+${EN_SECTION_NOUN}\\b)`, 'gi'), (m) =>
-      ['price', 'image', 'body'].includes(field(m)!) ? restore(m) : m,
+    .replace(
+      new RegExp(`${F}(?=${SOV_NAME_NOUN}|\\s+${EN_SECTION_NOUN}\\b)`, 'gi'),
+      (m: string, at: number, all: string) =>
+        ['price', 'image', 'body'].includes(field(m)!) && reads(all, at, at + m.length)
+          ? restore(m)
+          : m,
     )
     .replace(
       new RegExp(`(${F})(\\s*(?:の|의)\\s*[^\\s、。\uE000]{0,6}|\\s+(?:[a-z]+\\s+)?)(${F})`, 'gi'),
-      (_m, f, by, part) => owner(f, part) + by + part,
+      (m: string, f: string, by: string, part: string, at: number, all: string) =>
+        reads(all, at, at + m.length) ? owner(f, part) + by + part : m,
     )
     .replace(
       new RegExp(`(${F})(\\s+(?:of|in|on)\\s+(?:${EN_OWNER_DET}\\s+)?)(${F})`, 'gi'),
-      (_m, part, by, f) => part + by + owner(f, part),
+      (m: string, part: string, by: string, f: string, at: number, all: string) =>
+        reads(all, at, at + m.length) ? part + by + owner(f, part) : m,
     );
 }
 
@@ -3484,9 +3543,9 @@ function namesIn(
   if (plainNames && u.pol === 'change') names.push(...namedTargets(u, ctx, isPage));
   /** "The partners section is outdated. Delete it." */
   const stated = plainNames ? namedTargets(u, ctx, isPage, !keep).filter((o) => o.sure) : [];
-  // Every name has to be read: a heading, or a usual name of a section. Next to an addition the headings aren't marked, and only the clauses
-  // with a change count
-  if (u.pol !== 'change' && adds) return { names, unread: null };
+  // Every name has to be read: a heading, or a usual name of a section. Next to an addition the headings are marked only in the clauses that
+  // change something, and only those count
+  if (adds && (keep || (!u.pol && !own.length))) return { names, unread: null };
   const said = names.filter((o) => o.sure).map((o) => nameKey(o.said));
   const plain = u.text.replace(MARK, (_m, k: string, i: string) =>
     /[RTP]/.test(k) ? ' ' : restore(pieces[Number(i)]!.text),
@@ -3675,6 +3734,12 @@ function plainOwners(s: string, pieces: Piece[], restore: (x: string) => string)
 const VERB: Record<Lang, RegExp> = { en: EN_CHANGE, ja: JA_CHANGE, ko: KO_CHANGE };
 /** The clause without its marks (a quoted wording or a field name is not a verb) */
 const words = (x: string) => x.replace(MARK, ' ');
+/** "Delete 特長": the verb tells the language, a name can be in another one */
+const langOf = (text: string): Lang => {
+  const plain = words(text);
+  const script = /[가-힯ᄀ-ᇿ]/.test(plain) ? 'ko' : /[぀-ヿ㐀-鿿]/.test(plain) ? 'ja' : 'en';
+  return !VERB[script].test(plain) && EN_CHANGE.test(plain) ? 'en' : script;
+};
 
 /** Japanese and Korean: the first verb after this unit is an add verb ("特長に「A」という" + "項目を追加して") */
 function addsAhead(u: Unit): boolean {
@@ -3732,6 +3797,8 @@ function joinAddClause(
     if (u.except || u.pol === 'keep' || (!place && /\uE000[FBR]\d+\uE001/.test(u.text))) return u;
     const besides = u.pol === 'change' && /加えて?\s*$/.test(u.text);
     if (u.pol !== null && !besides && !place) return u;
+    // "고객 후기 섹션을 정리하고 …에 이미지를 추가해 주세요": a verb of its own, so the section receives nothing
+    if (u.lang === 'ko' && /[을를]\s*[가-힣\s]+고\s*$/.test(words(u.text))) return u;
     const later = units.slice(i + 1).find(hasVerb);
     const earlier = u.lang === 'en' ? units.slice(0, i).reverse().find(hasVerb) : undefined;
     const host = earlier ?? later;
@@ -5363,6 +5430,12 @@ const EN_KNOWN_CHANGE = new RegExp(
   `\\b(?:${EN_VERBS.filter((v) => !/^(?:set|make|made|use|put|say|write|add|insert|append|drop|show|reveal|create|build|built|include|introduce|mention|give|read)$/.test(v)).join('|')})(?:s|d|ed|es|ing|n)?\\b|\\bset\\b[^.;!?\\n]*\\bto\\b`,
   'i',
 );
+/** Verbs of leaving something as it is */
+const EN_KEEPS =
+  /\b(?:keep|keeping|leave|leaving|preserv(?:e|ing)|retain(?:ing)?|maintain(?:ing)?|protect(?:ing)?|touch(?:ing)?|alter(?:ing)?)\b/i;
+const EN_CHANGES_OR_KEEPS = new RegExp(`${EN_ANY_VERB.source}|${EN_KEEPS.source}`, 'gi');
+/** The same for a verb that stands alone. 'called "About us"' gives a name */
+const EN_CHANGES_WHOLE = new RegExp(`^(?!call|name|title|label)(?:${EN_KNOWN_CHANGE.source})`, 'i');
 const EN_SOME_PART = new RegExp(`\\b${EN_COUNTED}\\s+(?=${EN_NEW_PART})`, 'gi');
 const EN_SOME_WORDING = new RegExp(
   `(?:${EN_REQUEST_START}|${EN_TO_DO})([a-z]+(?:\\s+(?:up|in|out|on))?)\\s+(${NAME_MARK})`,

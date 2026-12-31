@@ -652,6 +652,8 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   let lastSections: SectionKind[] = [];
   let lastNames: OwnerName[] = [];
   const names = (c: EditIntent) => [...c.ownerNames, ...c.targetNames];
+  const everywhere = focusComponents(null, input.doc);
+  const named = (name: string): OwnerName => ({ name, said: name, sure: true });
   const byName = intent.clauses.some((c) => names(c).some((o) => o.sure));
   for (const c of intent.clauses) {
     const ownPages = c.pageRefs.filter(locator);
@@ -661,7 +663,12 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const creating = c.structure.includes('add') && !c.modify.length;
     // A section that a clause names is its own target, whether it is found or asked about. The one before never takes its place
     const owned = ownersByName(c, input) !== null;
-    const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating;
+    // 'Replace "Fast" with "Quick"': the wording that is there tells the place
+    const quotes =
+      c.references.length > 0 &&
+      (!c.modify.length ||
+        c.references.some((x) => sectionsNamed(everywhere, named(x), input.doc).length));
+    const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating && !quotes;
     // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
     if (
       byName &&
@@ -740,6 +747,8 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       }
     }
     if ('question' in r) return r;
+    if (quotes && r.contract.permit === null)
+      return { reason: 'reference_not_found', question: referenceQuestion(c.references)[loc] };
     parts.push(r.contract);
   }
   return mergeContracts(parts, loc);
