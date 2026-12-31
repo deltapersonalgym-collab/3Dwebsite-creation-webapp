@@ -14,7 +14,7 @@ import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import { useDoc, useStudio } from '../context';
 import { SelectField, TextField, type OnChange } from '../controls';
-import { firstTarget } from '../doc-ops';
+import { elsewhere, firstTarget } from '../doc-ops';
 import { fieldChanges, readPath } from '../model';
 import { MenuButton } from '@/components/Popover';
 
@@ -105,7 +105,7 @@ export function LinkFields({
   const kinds: Kind[] = ['page', 'section', 'url', 'email', 'tel'];
   const choose = (k: Kind) => {
     if (k === action.type) return setWanted(null);
-    if (k === 'page') return onChange({ type: 'page', pageId: doc.pages[0]!.id });
+    if (k === 'page') return onChange({ type: 'page', pageId: elsewhere(doc, page) });
     if (k === 'section' && page.sections[0])
       return onChange({ type: 'section', sectionId: page.sections[0].id });
     setWanted(k);

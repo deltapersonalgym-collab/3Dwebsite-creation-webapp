@@ -66,10 +66,11 @@ function enquiries(doc: SiteDocument, page: Page): Target | null {
 
 /** Where a new button leads: the page or section for enquiries if there is one. */
 export const firstTarget = (doc: SiteDocument, page: Page): Target =>
-  enquiries(doc, page) ?? {
-    type: 'page',
-    pageId: (doc.pages.find((p) => p.id !== page.id) ?? page).id,
-  };
+  enquiries(doc, page) ?? { type: 'page', pageId: elsewhere(doc, page) };
+
+/** The first page that is not this one. A site with a single page has no other. */
+export const elsewhere = (doc: SiteDocument, page: Page): string =>
+  (doc.pages.find((p) => p.id !== page.id) ?? page).id;
 
 /** Every button a section can have, as the path of the whole button. */
 const BUTTONS = ['primaryCta', 'secondaryCta', 'primary', 'secondary', 'fallback.link'].map(

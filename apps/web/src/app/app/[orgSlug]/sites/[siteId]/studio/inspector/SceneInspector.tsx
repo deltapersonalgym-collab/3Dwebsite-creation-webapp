@@ -4,7 +4,6 @@ import {
   defaultLang,
   newId,
   SCENE_ASSET_BUDGET,
-  type Cta,
   type EditOp,
   type Scene,
   type ScenePreset,
@@ -31,6 +30,7 @@ import {
   VectorField,
   type Option,
 } from '../controls';
+import { firstTarget } from '../doc-ops';
 import { AssetField, useLibrary } from '../library';
 import {
   cameraAt,
@@ -666,7 +666,7 @@ type Hotspot = NonNullable<Scene['hotspots']>[number];
 function Hotspots({ scene }: { scene: Scene }) {
   const t = useT();
   const { canEdit } = useStudio();
-  const { doc } = useDoc();
+  const { doc, page } = useDoc();
   const edit = useSceneEdit();
   const one = useOneLanguage();
   const [open, setOpen] = useState<string | null>(null);
@@ -754,12 +754,7 @@ function Hotspots({ scene }: { scene: Scene }) {
                               ...x,
                               ...(x.id !== h.id
                                 ? target && { target }
-                                : on && {
-                                    target: {
-                                      type: 'page',
-                                      pageId: doc.pages[0]!.id,
-                                    } as Cta['action'],
-                                  }),
+                                : on && { target: firstTarget(doc, page) }),
                             })),
                           )
                         }

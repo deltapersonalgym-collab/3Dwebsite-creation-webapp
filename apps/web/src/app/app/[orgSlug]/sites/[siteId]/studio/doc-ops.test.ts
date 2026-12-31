@@ -15,7 +15,9 @@ import { describe, expect, it } from 'vitest';
 import {
   duplicateEntryOps,
   duplicatePageOps,
+  elsewhere,
   entryOf,
+  firstTarget,
   freeSlug,
   moveEntryOps,
   removeElementOps,
@@ -256,6 +258,25 @@ describe('two buttons', () => {
       secondary: buttons.primary,
     });
     expect(applyOps(document, inverse).document).toEqual(before);
+  });
+});
+
+describe('a new link', () => {
+  it('leads to another page wherever there is one, best to the one for enquiries', () => {
+    const doc = createStarterDocument({ name: 'Test' });
+    const home = doc.pages[0]!;
+    expect(elsewhere(doc, home)).toBe(home.id);
+    const about = createPage({ title: 'About', slug: 'about', kind: 'about', lang: 'ja' });
+    const contact = createPage({ title: 'Contact', slug: 'contact', kind: 'contact', lang: 'ja' });
+    doc.pages.push(about, contact);
+    expect([home, about, contact].map((p) => elsewhere(doc, p))).toEqual([
+      about.id,
+      home.id,
+      home.id,
+    ]);
+    const goal = (p: SiteDocument['pages'][number]) => firstTarget(doc, p);
+    expect(goal(home)).toEqual({ type: 'page', pageId: contact.id });
+    expect(goal(contact)).not.toEqual({ type: 'page', pageId: contact.id });
   });
 });
 
