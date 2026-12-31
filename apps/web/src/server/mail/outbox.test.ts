@@ -26,7 +26,12 @@ import { requestPasswordReset, resendEmailVerification } from '../services/accou
 import { inviteMember } from '../services/members';
 import { createShare, requestShareCode } from '../services/shares';
 import { createSite } from '../services/sites';
-import { emailSendHandler, queueEmail, setMailDriverForTests, type MailMessage } from './index';
+import {
+  createEmailSendHandler,
+  queueEmail,
+  setMailDriverForTests,
+  type MailMessage,
+} from './index';
 import { sendAgain, stuckMail, unsentMail } from './outbox';
 
 const { db, close } = await ownDb();
@@ -50,7 +55,7 @@ const jobRow = async (id: string) => (await db.select().from(jobs).where(itsJob(
 
 /** The worker takes every mail that is due */
 async function work() {
-  const worker = new JobWorker({ db, handlers: [emailSendHandler] });
+  const worker = new JobWorker({ db, handlers: [createEmailSendHandler()] });
   while (await worker.runOnce());
 }
 /** The time until the attempt with this number has passed */

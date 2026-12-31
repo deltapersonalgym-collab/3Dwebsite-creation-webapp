@@ -20,8 +20,9 @@ import {
   users,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { allHandlers } from '../jobs/handlers';
 import { JobWorker } from '../jobs/worker';
-import { emailSendHandler, setMailDriverForTests } from '../mail';
+import { createEmailSendHandler, setMailDriverForTests } from '../mail';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import type { OrgContext } from '../services/context';
@@ -570,7 +571,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     const outboxIds = (await deliveries()).map((d) => d.outboxId!);
     expect(outboxIds).toHaveLength(2);
     const sendJob = (outboxId: string, attempts: number) =>
-      emailSendHandler.run({
+      createEmailSendHandler().run({
         db,
         job: {
           id: randomUUID(),
@@ -1128,6 +1129,100 @@ describe('addresses that are told about messages', () => {
     expect(await openAddress(db, tokenOf(kept.id))).toMatchObject({ receives: true });
     await removeRecipient(owner.ctx, site.id, kept.id);
     expect(await openAddress(db, tokenOf(kept.id))).toBeNull();
+  });
+
+  describe('while a mail to them waits for the mail service', () => {
+    /** The mail job as the worker has it */
+    const mailJob = allHandlers().find((h) => h.type === 'email.send')!;
+    /** Sends the mail of the only message. Returns what became of the job, and who got something */
+    async function send(outboxId: string) {
+      const [job] = await db
+        .select()
+        .from(jobs)
+        .where(eq(jobs.idempotencyKey, `email:${outboxId}`));
+      const sent: string[] = [];
+      setMailDriverForTests({ simulated: false, send: async (mail) => void sent.push(mail.to) });
+      try {
+        const signal = new AbortController().signal;
+        return { result: await mailJob.run({ db, job: { ...job!, attempts: 2 }, signal }), sent };
+      } finally {
+        setMailDriverForTests(null);
+      }
+    }
+    /** One message, whose mail is waiting */
+    async function waitingFor(emails: string[], n: number) {
+      await configure({ emails });
+      await submit(visitor(n));
+      await runJobs(['form.deliver']);
+      const [delivery] = await deliveries();
+      expect(delivery).toMatchObject({ status: 'sent', outboxId: expect.any(String) });
+      return delivery!;
+    }
+    const kept = async (outboxId: string) =>
+      (await db.select().from(emailOutbox).where(eq(emailOutbox.id, outboxId))).length;
+
+    it('get it if nothing has changed', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 350);
+      expect((await send(outboxId!)).sent).toEqual([email]);
+      expect(await statuses()).toEqual([['sent', null]]);
+    });
+
+    it('do not get it if the site no longer uses them', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 351);
+      await updateFormSettings(owner.ctx, siteId, { notifyEmails: [] });
+      expect(await send(outboxId!)).toEqual({ result: { held: 'address_removed' }, sent: [] });
+      expect(await statuses()).toEqual([['skipped', 'address_removed']]);
+      // It holds what the visitor wrote
+      expect(await kept(outboxId!)).toBe(0);
+      const [shown] = (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+      expect(shown).toMatchObject({ status: 'skipped', sentAt: null, mail: null, canRetry: false });
+    });
+
+    it('do not get it if their owners have said no', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 352);
+      const { recipients } = await getFormSettings(owner.ctx, siteId);
+      await answerAddress(db, tokenOf(recipients[0]!.id), false, 'ja');
+      expect(await send(outboxId!)).toEqual({ result: { held: 'address_declined' }, sent: [] });
+      expect(await statuses()).toEqual([['skipped', 'address_declined']]);
+    });
+
+    it('get it later if they belonged to a member who left, and only if they agree', async () => {
+      const colleague = await createOwner(db, { email: uniqueEmail('leaver') });
+      const email = colleague.user.email;
+      await inviteMember(owner.ctx, { email, role: 'editor' });
+      const [invitation] = await mailsTo(email, 'invitation');
+      await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+      const { outboxId } = await waitingFor([email], 353);
+      await removeMember(owner.ctx, colleague.user.id);
+      expect(await send(outboxId!)).toEqual({ result: { held: 'address_waiting' }, sent: [] });
+      expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+      const { recipients } = await getFormSettings(owner.ctx, siteId);
+      await answerAddress(db, tokenOf(recipients[0]!.id), true, 'ja');
+      await runJobs(['form.deliver']);
+      const [again] = await deliveries();
+      expect(again!.outboxId).not.toBe(outboxId);
+      expect((await send(again!.outboxId!)).sent).toEqual([email]);
+    });
+
+    it('do not get a message that has been deleted with its site, nor does the visitor', async () => {
+      const email = uniqueEmail('desk');
+      await configure({ emails: [email], document: await uploadPdf() });
+      await submit(visitor(354));
+      await runJobs(['form.deliver']);
+      const ids = (await deliveries()).map((d) => d.outboxId!);
+      expect(ids).toHaveLength(2);
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.delete(formDeliveries).where(eq(formDeliveries.siteId, siteId)),
+      );
+      for (const id of ids) {
+        expect(await send(id)).toEqual({ result: { held: 'replaced' }, sent: [] });
+        expect(await kept(id)).toBe(0);
+      }
+    });
   });
 
   it('belong to one organization: a link does not reach those of another one', async () => {

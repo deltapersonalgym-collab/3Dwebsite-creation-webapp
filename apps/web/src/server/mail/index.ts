@@ -91,6 +91,17 @@ export const mailJobKey = (outboxId: string) => `email:${outboxId}`;
  */
 export const MAIL_ATTEMPTS = 300;
 
+export interface DeliveryRef {
+  orgId: string;
+  id: string;
+}
+/** Looks right before a mail goes out whether it may. Returns why not, and has put things in order then */
+export type MailCheck = (
+  db: Database,
+  outboxId: string,
+  about: DeliveryRef,
+) => Promise<string | null>;
+
 /**
  * 送信メールを登録し、送信ジョブを積む。呼び出し元のトランザクション内で登録するため、
  * 処理が取り消されたときはメールも送られない。
@@ -101,6 +112,8 @@ export async function queueEmail(
     kind: string;
     /** When the link or the code in it runs out. It is not sent after that */
     until?: Date;
+    /** What it is about, if that can change while the mail waits: the delivery of a form message */
+    delivery?: DeliveryRef;
   },
 ): Promise<string> {
   const [row] = await tx
@@ -115,7 +128,11 @@ export async function queueEmail(
     .returning({ id: emailOutbox.id });
   await enqueueJob(tx, {
     type: MAIL_JOB,
-    payload: { outboxId: row!.id, ...(msg.until ? { until: msg.until.toISOString() } : {}) },
+    payload: {
+      outboxId: row!.id,
+      ...(msg.until ? { until: msg.until.toISOString() } : {}),
+      ...(msg.delivery ? { delivery: msg.delivery } : {}),
+    },
     idempotencyKey: mailJobKey(row!.id),
     maxAttempts: MAIL_ATTEMPTS,
     // Behind other work: when the mail service does not answer, every attempt takes seconds, and hundreds may be due
@@ -143,7 +160,8 @@ function refusesRecipient(err: unknown): boolean {
   );
 }
 
-export const emailSendHandler: JobHandler = {
+/** @param opts.withhold Handed in where the jobs are put together, because the forms use this file themselves */
+export const createEmailSendHandler = (opts: { withhold?: MailCheck } = {}): JobHandler => ({
   type: MAIL_JOB,
   async run({ db, job }) {
     const outboxId = String(job.payload.outboxId);
@@ -156,6 +174,9 @@ export const emailSendHandler: JobHandler = {
         .set(values)
         .where(and(eq(emailOutbox.id, outboxId), ne(emailOutbox.status, 'sent')));
 
+    const about = job.payload.delivery as DeliveryRef | undefined;
+    const held = about && (await opts.withhold?.(db, outboxId, about));
+    if (held) return { held };
     if (isExpired(job.payload.until)) {
       const why = '送る前に、リンクや確認コードの期限が切れました';
       await note({ status: 'failed', error: mail.error ? `${why}（${mail.error}）` : why });
@@ -189,4 +210,4 @@ export const emailSendHandler: JobHandler = {
     });
     return { sent: true, simulated: d.simulated };
   },
-};
+});
