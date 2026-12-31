@@ -5833,23 +5833,42 @@ function partQuestion(said: string, intent: EditIntent, input: ContractInput): R
       l,
     );
   const name = (l: Loc) => sectionPhrase(type, l);
+  const op =
+    (['remove', 'move', 'hide'] as const).find((k) => intent.structure.includes(k)) ?? 'remove';
+  const verb = {
+    remove: { ja: 'を削除して', en: 'Remove ', ko: '을(를) 삭제해 주세요', at: '' },
+    move: {
+      ja: 'を一番上に移動して',
+      en: 'Move ',
+      ko: '을(를) 맨 위로 옮겨 주세요',
+      at: ' to the top',
+    },
+    hide: { ja: 'を隠して', en: 'Hide ', ko: '을(를) 숨겨 주세요', at: '' },
+  }[op];
   const first = names[0];
+  /** An item can be named and removed or moved. It can't be hidden by itself */
+  const one: Record<Loc, string> =
+    first && op !== 'hide'
+      ? {
+          ja: `1つの項目だけなら、今の名前で書いてください（例：${name('ja')}の項目「${first}」${verb.ja}）。項目は${list('ja')}です。`,
+          en: `For one item, use its current name (${list('en')}). For example: ${verb.en}the item "${first}" ${op === 'move' ? 'in' : 'from'} ${name('en')}${verb.at}. `,
+          ko: `항목 하나라면 현재 이름으로 적어 주세요(예: ${name('ko')}의 "${first}" 항목${verb.ko}). 항목은 ${list('ko')}입니다. `,
+        }
+      : first
+        ? {
+            ja: '項目を1つだけ隠すことはできません。',
+            en: "One item can't be hidden by itself. ",
+            ko: '항목 하나만 숨길 수는 없습니다. ',
+          }
+        : {
+            ja: '文章の一部を直すなら「…を書き直して」のように書いてください。',
+            en: 'To correct a part of the text, write "Rewrite …". ',
+            ko: '글의 일부를 고치려면 "…을 고쳐 주세요"처럼 적어 주세요. ',
+          };
   return {
-    ja: `「${said}」がどれを指すのか、決まりません。${
-      first
-        ? `1つの項目だけなら、今の名前で書いてください（例：${name('ja')}の項目「${first}」を削除して）。項目は${list('ja')}です。`
-        : '文章の一部を直すなら「…を書き直して」のように書いてください。'
-    }部品ごとなら「${name('ja')}を削除して」のように書いて、もう一度依頼してください。`,
-    en: `It isn't clear what "${said}" refers to. ${
-      first
-        ? `For one item, use its current name (${list('en')}). For example: Remove the item "${first}" from ${name('en')}. `
-        : 'To correct a part of the text, write "Rewrite …". '
-    }For the whole section, write: Remove ${name('en')}. Then ask again.`,
-    ko: `"${said}"이(가) 무엇을 가리키는지 정할 수 없습니다. ${
-      first
-        ? `항목 하나라면 현재 이름으로 적어 주세요(예: ${name('ko')}에서 "${first}" 항목을 삭제해 주세요). 항목은 ${list('ko')}입니다. `
-        : '글의 일부를 고치려면 "…을 고쳐 주세요"처럼 적어 주세요. '
-    }섹션 전체라면 "${name('ko')}을(를) 삭제해 주세요"처럼 적어서 다시 요청해 주세요.`,
+    ja: `「${said}」がどれを指すのか、決まりません。${one.ja}部品ごとなら「${name('ja')}${verb.ja}」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear what "${said}" refers to. ${one.en}For the whole section, write: ${verb.en}${name('en')}${verb.at}. Then ask again.`,
+    ko: `"${said}"이(가) 무엇을 가리키는지 정할 수 없습니다. ${one.ko}섹션 전체라면 "${name('ko')}${verb.ko}"처럼 적어서 다시 요청해 주세요.`,
   };
 }
 

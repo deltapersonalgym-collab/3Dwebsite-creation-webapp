@@ -3185,7 +3185,7 @@ describe('A thing in a section is not the section', () => {
         ja: ['よくある質問の部品の項目「Q1」を削除して', 'よくある質問の部品を削除して'],
         en: ['Remove the item "Q1" from the FAQ section', 'Remove the FAQ section'],
         ko: [
-          '자주 묻는 질문 섹션에서 "Q1" 항목을 삭제해 주세요',
+          '자주 묻는 질문 섹션의 "Q1" 항목을 삭제해 주세요',
           '자주 묻는 질문 섹션을 삭제해 주세요',
         ],
       }[l] as [string, string];
@@ -3195,6 +3195,29 @@ describe('A thing in a section is not the section', () => {
       await rejects(site(l), item, ON_PAGE, [['the whole FAQ goes', [removed(FAQ)]]], l);
       await accepts(site(l), whole, ON_PAGE, [removed(FAQ)], l);
     });
+
+  it('the question names the operation that was asked for', () => {
+    for (const [l, t, works] of [
+      [
+        'ja',
+        'よくある質問の最後の質問を一番上に移動して',
+        'よくある質問の部品の項目「Q1」を一番上に移動して',
+      ],
+      [
+        'en',
+        'Move the last question in the FAQ to the top',
+        'Move the item "Q1" in the FAQ section to the top',
+      ],
+      ['en', 'Hide the last question in the FAQ', 'Hide the FAQ section'],
+      ['ko', '자주 묻는 질문의 마지막 질문을 숨겨 주세요', '자주 묻는 질문 섹션을 숨겨 주세요'],
+    ] as const) {
+      const d = decide(site(l), t, ON_PAGE, l);
+      const question = asked(d) ? withParticles(d.question) : '';
+      expect(question, t).toContain(works);
+      expect(question, t).not.toMatch(/削除|Remove|삭제/);
+      expect(asked(decide(site(l), works, ON_PAGE, l)), works).toBe(false);
+    }
+  });
 
   it('controls: the section itself, also with other words around it', async () => {
     for (const [l, t] of [
