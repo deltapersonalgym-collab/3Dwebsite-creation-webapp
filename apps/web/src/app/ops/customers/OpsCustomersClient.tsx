@@ -7,6 +7,7 @@ import { SamePageLink } from '@/components/SamePageLink';
 import { Row, Rows, SettingsSection } from '@/components/Settings';
 import { Skeleton } from '@/components/Skeleton';
 import { useData, Waiting } from '@/components/useData';
+import { useEarlyText } from '@/components/useEarlyText';
 import { formatStorage } from '@/i18n/format';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { StopSections, type OpsMember, type OpsSite } from './StopSections';
@@ -380,6 +381,7 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
   // The address says which customer is open
   const selected = useSearchParams().get('org');
   const [q, setQ] = useState('');
+  const early = useEarlyText(setQ);
   const [query, setQuery] = useState('');
   const list = useData<{ managed: boolean; customers: CustomerRow[] }>(
     `/api/v1/ops/customers?q=${encodeURIComponent(query)}`,
@@ -410,6 +412,7 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
           }}
         >
           <input
+            ref={early}
             className="adm-input"
             type="search"
             aria-label="組織の名前・URL名、サイトのアドレス、メンバーのメールアドレスで探す"

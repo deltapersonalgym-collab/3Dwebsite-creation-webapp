@@ -5,6 +5,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { Dialog, useConfirm } from '@/components/Dialog';
 import { Field } from '@/components/Form';
 import { SettingsSection } from '@/components/Settings';
+import { useEarlyText } from '@/components/useEarlyText';
 import { useT } from '@/i18n/client';
 import type { Translate } from '@/i18n/t';
 import { apiFetch, ApiError } from '@/lib/api-client';
@@ -38,6 +39,7 @@ export function Domains({
 }) {
   const t = useT();
   const [host, setHost] = useState('');
+  const early = useEarlyText(setHost);
   const { domains } = settings;
 
   return (
@@ -84,6 +86,7 @@ export function Domains({
           >
             <Field label={t('publish.domains.addLabel')}>
               <input
+                ref={early}
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
                 placeholder={t('publish.domains.addPlaceholder')}

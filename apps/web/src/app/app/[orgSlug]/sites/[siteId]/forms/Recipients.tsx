@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useAction } from '@/components/useAction';
+import { useEarlyText } from '@/components/useEarlyText';
 import { useFormat, useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 import type { Editing, Recipient, Settings } from './types';
@@ -23,6 +24,7 @@ export function Recipients({
 }) {
   const t = useT();
   const [email, setEmail] = useState('');
+  const early = useEarlyText(setEmail);
   const action = useAction({ reload });
   const { recipients } = settings;
 
@@ -110,6 +112,7 @@ export function Recipients({
             <label className="adm-field">
               <span>{t('content.forms.settings.addAddress')}</span>
               <input
+                ref={early}
                 type="email"
                 name="email"
                 autoComplete="off"

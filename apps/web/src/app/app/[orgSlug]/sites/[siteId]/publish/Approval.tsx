@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { SettingsSection } from '@/components/Settings';
+import { useEarlyText } from '@/components/useEarlyText';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 import { num, PastReviews, ReviewBadge, useWhen, type Acts } from './parts';
@@ -32,6 +33,7 @@ export function Approval({
   const t = useT();
   const when = useWhen();
   const [note, setNote] = useState('');
+  const early = useEarlyText(setNote);
   const pending = current?.status === 'pending' ? current : null;
   const mine = !!pending && pending.requestedBy === meId;
   const eligibility = pending ? summary.eligibility : null;
@@ -63,6 +65,7 @@ export function Approval({
     <label className="adm-field">
       <span>{label}</span>
       <textarea
+        ref={early}
         rows={2}
         maxLength={1000}
         value={note}

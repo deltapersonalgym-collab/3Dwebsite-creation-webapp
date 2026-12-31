@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useConfirm } from '@/components/Dialog';
 import { SecretDialog } from '@/components/SecretDialog';
 import { useAction } from '@/components/useAction';
+import { useEarlyText } from '@/components/useEarlyText';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
 import type { Editing, Settings } from './types';
@@ -32,6 +33,7 @@ export function CrmConnection({ base, settings, onChange, reload }: Editing) {
   const t = useT();
   const current = settings.webhook;
   const [url, setUrl] = useState(current?.url ?? '');
+  const early = useEarlyText(setUrl);
   const [changing, setChanging] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const { run, pending, message } = useAction({ reload });
@@ -146,6 +148,7 @@ export function CrmConnection({ base, settings, onChange, reload }: Editing) {
           <label className="adm-field">
             <span>{t('content.forms.settings.webhookUrl')}</span>
             <input
+              ref={early}
               name="webhookUrl"
               type="url"
               required

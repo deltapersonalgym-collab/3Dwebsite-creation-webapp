@@ -15,6 +15,7 @@ import { Dialog, useConfirm } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { Notice } from '@/components/Notice';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
+import { useEarlyText } from '@/components/useEarlyText';
 import { useFormat, useLocale, useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { ACCEPT, KINDS, type Asset, type Kind } from './asset';
@@ -171,6 +172,7 @@ export function AssetsClient({
     setFilter(f);
     if (open && !matches(open, f)) select(null);
   };
+  const early = useEarlyText((find) => narrowTo({ find }));
 
   /** Arrows go through the files. With the details open, these follow */
   function onKeyDown(e: KeyboardEvent) {
@@ -324,6 +326,7 @@ export function AssetsClient({
                 <label className="media-search">
                   <Icon name="search" size={14} />
                   <input
+                    ref={early}
                     type="search"
                     className="adm-input"
                     value={filter.find}

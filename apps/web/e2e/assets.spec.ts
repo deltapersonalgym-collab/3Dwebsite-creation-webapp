@@ -245,6 +245,31 @@ test('versions that nothing is fixed to go together, and an archived site is nam
   await expect(page.getByText('素材はまだありません。')).toBeVisible();
 });
 
+test('a name typed before the scripts of the page arrive is searched for', async ({
+  page,
+  baseURL,
+}) => {
+  const { org } = await start(page.request, '早い検索');
+  for (let i = 1; i <= 9; i++)
+    await uploadAsset(page.request, baseURL!, org.id, await png(`studio-${i}.png`));
+  let run = () => {};
+  const slow = new Promise<void>((done) => {
+    run = done;
+  });
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await page.goto(`/app/${org.slug}/assets`, { waitUntil: 'commit' });
+  const search = page.getByRole('searchbox', { name: '名前で探す' });
+  await search.fill('studio-3');
+  const list = page.getByRole('list', { name: '素材の一覧' }).getByRole('listitem');
+  await expect(list).toHaveCount(9);
+  run();
+  await expect(list).toHaveCount(1, { timeout: 15_000 });
+  await expect(search).toHaveValue('studio-3');
+});
+
 test('finding a file: by name, by kind, by open rights, and with the keyboard', async ({
   page,
   baseURL,

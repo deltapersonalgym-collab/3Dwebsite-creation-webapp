@@ -4,6 +4,7 @@ import { createContext, use, useCallback, useMemo, useState, type ReactNode } fr
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { MenuButton } from '@/components/Popover';
+import { useEarlyText } from '@/components/useEarlyText';
 import { useFormat, useT } from '@/i18n/client';
 import { useArchive } from './useArchive';
 
@@ -28,6 +29,7 @@ export function SiteList({
 }) {
   const t = useT();
   const [query, setQuery] = useState('');
+  const early = useEarlyText(setQuery);
   const { set, error, busy, element } = useArchive(orgId);
   // Only a published site asks first, because its visitors lose the pages
   const [asking, setAsking] = useState<Site | null>(null);
@@ -64,6 +66,7 @@ export function SiteList({
           <Icon name="search" size={16} />
           <span className="vx-visually-hidden">{t('sites.search')}</span>
           <input
+            ref={early}
             type="search"
             className="adm-input"
             placeholder={t('sites.search')}
