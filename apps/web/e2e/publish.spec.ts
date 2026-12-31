@@ -460,9 +460,26 @@ test('the 3D of a published page asks for all of its files at once', async ({ pa
     await expect(scene, `${slug}: ${asked}`).toHaveAttribute('data-scene-state', 'ready', {
       timeout: 20_000,
     });
-    // Nothing that the page had not named, and nothing twice
-    expect([slug, asked.sort()]).toEqual([slug, wanted]);
+    // Nothing that the page had not named
+    expect([slug, [...new Set(asked)].sort()]).toEqual([slug, wanted]);
     await ctx.close();
+
+    // And nothing twice. WebKit works without its cache while a test holds files up: here nobody does
+    const { ctx: free, page: reader } = await newVisitor(browser);
+    const loaded: string[] = [];
+    reader.on('request', (r) => {
+      const { pathname } = new URL(r.url());
+      if (wanted.includes(pathname)) loaded.push(pathname);
+    });
+    await reader.goto(new URL(slug, url).href);
+    await reader.getByRole('button', { name: SITE_STRINGS.ja.scene.start }).click();
+    await expect(reader.locator('.site-scene').first()).toHaveAttribute(
+      'data-scene-state',
+      'ready',
+      { timeout: 20_000 },
+    );
+    expect([slug, loaded.sort()]).toEqual([slug, wanted]);
+    await free.close();
   }
 });
 
