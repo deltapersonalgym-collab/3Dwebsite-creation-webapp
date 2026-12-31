@@ -57,6 +57,7 @@ async function lookUp(browser: Browser, address: string, slug: string) {
   await ops.getByRole('button', { name: '探す' }).click();
   const row = ops.getByTestId(`customer-${slug}`);
   await expect(ops.locator('tbody tr')).toHaveCount(1);
+  if (address.startsWith('http')) await expect(row).toContainText('このアドレスのサイト：陶房');
   await row.getByRole('link').first().click();
   await expect(ops.getByRole('heading', { name: 'メンバー' })).toBeVisible();
   return { ops, close: () => context.close() };

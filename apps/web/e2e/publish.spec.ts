@@ -14,6 +14,7 @@ import { PNG_1x1 } from '../test/factories';
 import { buildTestGlb } from '../test/glb';
 import { FAKE_DNS_CONTROL_PORT } from './env';
 import {
+  adminCli,
   apiSignUp,
   expectNoHorizontalOverflow,
   loseAnswers,
@@ -546,6 +547,9 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   const b = await productSite(page, `ドメインB ${project()}`, 'サイトBの見出し');
   await publishNow(page.request, a.site);
   await publishNow(page.request, b.site);
+  // The operator has stopped a third one, which gets no domain
+  const stopped = await SiteApi.create(page.request, fx.org.id, `ドメインC ${project()}`);
+  adminCli(['site', 'stop', stopped.siteId, '他社になりすましたログイン画面があるため']);
 
   await page.goto(`/app/${fx.org.slug}/sites/${a.site.siteId}/publish`);
   const subdomainUrl = (await page.getByTestId('public-url').getAttribute('href'))!;
@@ -600,7 +604,9 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   // 別のサイトへ付け替えると、そのサイトの内容を配信する（確認・証明書は引き継ぐ）
   await card.getByRole('button', { name: '付け替える' }).click();
   const move = page.getByRole('dialog', { name: `${host}を別のサイトへ付け替える` });
-  await move.getByLabel(`${host}の付け替え先`).selectOption({ label: `ドメインB ${project()}` });
+  const targets = move.getByLabel(`${host}の付け替え先`);
+  await expect(targets).not.toContainText(`ドメインC ${project()}`);
+  await targets.selectOption({ label: `ドメインB ${project()}` });
   await move.getByRole('button', { name: '付け替える' }).click();
   await expect(notice(page)).toContainText('へ付け替えました');
   await expect(card).toHaveCount(0);
