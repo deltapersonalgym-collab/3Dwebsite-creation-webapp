@@ -356,7 +356,7 @@ select date_trunc('day', created_at) as day, count(*), sum(duplicate_count)
  group by 1 order by 1;
 ```
 
-受信内容・配送のログには個人情報を出さない（ログは受信ID・セクションID・配送の種類と結果だけ）。受信の削除依頼には画面の「削除」で対応する（監査ログ `forms.submission_deleted`。送信済みの通知メールは `email_outbox` に残り、`EMAIL_RETENTION_DAYS`（90日）の後に消える。14章）。
+受信内容・配送のログには個人情報を出さない（ログは受信ID・セクションID・配送の種類と結果だけ）。受信の削除依頼には画面の「削除」で対応する（監査ログ `forms.submission_deleted`。通知・資料のメールの記録も一緒に消える。画面から送り直す前の古い記録だけは `email_outbox` に残り、`EMAIL_RETENTION_DAYS`（90日）の後に消える。14章）。
 
 ## 10. 成果・計測・検索データ（M06）
 
