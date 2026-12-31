@@ -403,7 +403,7 @@ describe('the deletion after a contract', () => {
 
 describe('a payment page that is still open', () => {
   const checkout = async (o: Owner) =>
-    (await startCheckout(o.ctx, { plan: 'personal' })).url.split('/').at(-1)!;
+    (await startCheckout(o.ctx, { plan: 'team' })).url.split('/').at(-1)!;
 
   it('is closed before the organization goes', async () => {
     const withdrawn = await ownerWithContent();
