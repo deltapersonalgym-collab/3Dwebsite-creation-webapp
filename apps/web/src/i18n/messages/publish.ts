@@ -434,12 +434,12 @@ export const publish = defineMessages({
       badgeLabel: 'Badge',
       delivered: 'Publish #{number} is now live',
       stopped: 'Taken offline by the operator on {when}',
-      stoppedUrl: '{url} (cannot be opened until the stop is lifted)',
+      stoppedUrl: '{url} (does not open while the site is offline)',
     },
     stopped: {
       lead: 'The operator has taken this site offline. Neither its pages nor shared drafts can be opened. You can still edit the site and export your data.',
-      title: 'Reason for the stop',
-      next: 'When you have put it right, or if the reason does not apply, write to us on the {support} page. We will look at it and lift the stop if everything is in order.',
+      title: 'Why it is offline',
+      next: 'Once the problem is fixed, or if you think we made a mistake, write to us on the {support} page. We will check the site and make it available again if everything is in order.',
     },
     restoreReview: {
       title: 'Approval to restore a previous version',
@@ -852,7 +852,7 @@ export const publish = defineMessages({
     stopped: {
       lead: '운영자가 이 사이트의 공개를 중지했습니다. 페이지도, 공유한 초안도 열 수 없습니다. 편집과 데이터 내보내기는 그대로 할 수 있습니다.',
       title: '중지 사유',
-      next: '내용을 고쳤거나 사유에 짐작 가는 일이 없다면 {support} 화면에서 알려 주세요. 내용을 확인한 뒤 문제가 없으면 중지를 해제합니다.',
+      next: '문제를 고쳤거나 착오라고 생각되면 {support} 화면에서 알려 주세요. 확인한 뒤 문제가 없으면 공개 중지를 해제합니다.',
     },
     restoreReview: {
       title: '이전 공개 버전으로 되돌리는 승인',

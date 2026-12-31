@@ -226,61 +226,98 @@ const MAILS = {
     },
   }),
 
-  /** `url`: the page on which the organization can write to us */
-  'site.stopped': define<{ site: string; address: string; reason: string; url: string }>({
+  /** `url`: the page on which the reader can write to us. `stopped`: their account is stopped as well */
+  'site.stopped': define<{
+    site: string;
+    address: string;
+    reason: string;
+    url: string;
+    stopped: boolean;
+  }>({
     ja: (m) => ({
       subject: `サイトの公開を停止しました：${m.site}`,
       text: [
         `「${m.site}」の公開を停止しました。公開ページも、下書きの共有リンクも開けません。\n${m.address}`,
         `理由：\n${m.reason}`,
-        `編集とデータの書き出しは、これまでどおりできます。内容を直したとき、または理由に心当たりがないときは、次の画面から知らせてください。内容を確かめて、問題がなければ停止を解除します。\n${m.url}`,
+        m.stopped
+          ? `理由に心当たりがないとき、または伝えたいことがあるときは、次のページにある連絡先へ知らせてください。\n${m.url}`
+          : `編集とデータの書き出しは、これまでどおりできます。内容を直したとき、または理由に心当たりがないときは、次の画面から知らせてください。内容を確かめて、問題がなければ停止を解除します。\n${m.url}`,
       ],
     }),
     en: (m) => ({
-      subject: `Your site was taken offline: ${m.site}`,
+      subject: `We have taken “${m.site}” offline`,
       text: [
-        `We have stopped the publication of “${m.site}”. Neither its pages nor shared drafts can be opened.\n${m.address}`,
+        `We have taken “${m.site}” offline. Its pages and the links to shared drafts no longer open.\n${m.address}`,
         `Reason:\n${m.reason}`,
-        `You can still edit the site and export your data. When you have put it right, or if the reason does not apply, write to us on the page below. We will look at it and lift the stop if everything is in order.\n${m.url}`,
+        m.stopped
+          ? `If you have a question, or think we made a mistake, write to us at the address on this page.\n${m.url}`
+          : `You can still edit the site and export your data. Once the problem is fixed, or if you think we made a mistake, write to us on this page. We will check the site and make it available again if everything is in order.\n${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: `사이트 공개를 중지했습니다: ${m.site}`,
       text: [
-        `“${m.site}” 사이트의 공개를 중지했습니다. 공개 페이지와 초안 공유 링크를 모두 열 수 없습니다.\n${m.address}`,
+        `“${m.site}” 사이트의 공개를 중지했습니다. 공개 페이지와 초안 공유 링크는 더 이상 열리지 않습니다.\n${m.address}`,
         `사유:\n${m.reason}`,
-        `편집과 데이터 내보내기는 계속할 수 있습니다. 내용을 고쳤거나 사유에 짐작 가는 일이 없다면 아래 화면에서 알려 주세요. 내용을 확인한 뒤 문제가 없으면 중지를 해제합니다.\n${m.url}`,
+        m.stopped
+          ? `궁금한 점이 있거나 착오라고 생각되면 아래 페이지에 있는 연락처로 알려 주세요.\n${m.url}`
+          : `편집과 데이터 내보내기는 계속할 수 있습니다. 문제를 고쳤거나 착오라고 생각되면 아래 화면에서 알려 주세요. 확인한 뒤 문제가 없으면 공개 중지를 해제합니다.\n${m.url}`,
       ],
     }),
   }),
 
-  /** `online`: visitors see it again, at `url`. Otherwise `url` is the list of the sites */
-  'site.resumed': define<{ site: string; online: boolean; url: string }>({
+  /**
+   * `now`: whether visitors see the site again, at `url`, or what else keeps it offline. Then `url` is where that can be
+   * changed. offline: for a reader whose account is stopped and who cannot change anything
+   */
+  'site.resumed': define<{
+    site: string;
+    now: 'online' | 'unpublished' | 'archived' | 'ended' | 'deletion' | 'offline';
+    url: string;
+  }>({
     ja: (m) => ({
       subject: `サイトの停止を解除しました：${m.site}`,
       text: [
         `「${m.site}」の公開の停止を解除しました。`,
-        m.online
-          ? `公開ページは、停止する前の内容でまた表示されます。\n${m.url}`
-          : `このサイトは、いま公開していません。公開するには、サイト一覧から公開の画面を開いてください。\n${m.url}`,
+        {
+          online: `公開ページは、停止する前の内容でまた表示されます。\n${m.url}`,
+          unpublished: `このサイトは、いま公開していません。公開するには、サイト一覧から公開の画面を開いてください。\n${m.url}`,
+          archived: `このサイトはアーカイブ中のため、まだ公開されません。次の画面の「元に戻す」で元に戻せます。\n${m.url}`,
+          ended: `契約が終了しているため、まだ公開されません。もう一度申し込むと、公開できるようになります。\n${m.url}`,
+          deletion: `組織の削除を予定しているため、まだ公開されません。削除は、所有者が次の画面で取り消せます。\n${m.url}`,
+          offline: 'このサイトは、いま公開していません。',
+        }[m.now],
       ],
     }),
     en: (m) => ({
-      subject: `Your site is no longer stopped: ${m.site}`,
+      subject:
+        m.now === 'online' ? `“${m.site}” is back online` : `“${m.site}” may be published again`,
       text: [
-        `We have lifted the stop of “${m.site}”.`,
-        m.online
-          ? `Visitors see it again as it was before.\n${m.url}`
-          : `The site is not published at the moment. To publish it, open its Publish page from the list of sites.\n${m.url}`,
+        m.now === 'online'
+          ? `“${m.site}” is back online. Visitors see the same content as before.\n${m.url}`
+          : `“${m.site}” may be published again. We no longer keep it offline.`,
+        {
+          online: null,
+          unpublished: `The site is not published at the moment. To publish it, open its Publish page from your list of sites.\n${m.url}`,
+          archived: `The site is archived, so it is not online yet. You can restore it on this page.\n${m.url}`,
+          ended: `Your contract has ended, so the site is not online yet. Subscribe again to publish it.\n${m.url}`,
+          deletion: `Your organization is scheduled for deletion, so the site is not online yet. An owner can cancel the deletion on this page.\n${m.url}`,
+          offline: 'The site is not online at the moment.',
+        }[m.now],
       ],
     }),
     ko: (m) => ({
-      subject: `사이트 중지를 해제했습니다: ${m.site}`,
+      subject: `사이트 공개 중지를 해제했습니다: ${m.site}`,
       text: [
         `“${m.site}” 사이트의 공개 중지를 해제했습니다.`,
-        m.online
-          ? `공개 페이지가 중지 전의 내용으로 다시 표시됩니다.\n${m.url}`
-          : `이 사이트는 현재 공개되어 있지 않습니다. 공개하려면 사이트 목록에서 공개 화면을 열어 주세요.\n${m.url}`,
+        {
+          online: `공개 페이지가 중지 전의 내용으로 다시 표시됩니다.\n${m.url}`,
+          unpublished: `이 사이트는 현재 공개되어 있지 않습니다. 공개하려면 사이트 목록에서 공개 화면을 열어 주세요.\n${m.url}`,
+          archived: `보관 처리한 사이트라서 아직 공개되지 않습니다. 아래 화면의 “되돌리기”로 되돌릴 수 있습니다.\n${m.url}`,
+          ended: `계약이 종료되어 아직 공개되지 않습니다. 다시 신청하면 공개할 수 있습니다.\n${m.url}`,
+          deletion: `조직 삭제가 예정되어 있어 아직 공개되지 않습니다. 소유자는 아래 화면에서 삭제를 취소할 수 있습니다.\n${m.url}`,
+          offline: '이 사이트는 현재 공개되어 있지 않습니다.',
+        }[m.now],
       ],
     }),
   }),
@@ -297,21 +334,21 @@ const MAILS = {
       ],
     }),
     en: (m) => ({
-      subject: `Your ${PRODUCT_NAME} account was stopped`,
+      subject: `Your ${PRODUCT_NAME} account is suspended`,
       text: [
-        'We have stopped the account with this email address. You cannot log in until the stop is lifted.',
+        'We have suspended the account with this email address. You cannot log in until we reactivate it.',
         `Reason:\n${m.reason}`,
-        'The data of your organizations and sites is still there.',
-        `When you have put it right, or if the reason does not apply, contact us at the address on the page below. We will look at it and lift the stop if everything is in order.\n${m.url}`,
+        'Your organizations and sites, and the data in them, are still there.',
+        `Once the problem is fixed, or if you think we made a mistake, write to us at the address on this page. We will look into it and reactivate your account if everything is in order.\n${m.url}`,
       ],
     }),
     ko: (m) => ({
-      subject: `${PRODUCT_NAME} 계정을 중지했습니다`,
+      subject: `${PRODUCT_NAME} 계정을 정지했습니다`,
       text: [
-        '이 이메일 주소의 계정을 중지했습니다. 중지된 동안에는 로그인할 수 없습니다.',
+        '이 이메일 주소의 계정을 정지했습니다. 정지된 동안에는 로그인할 수 없습니다.',
         `사유:\n${m.reason}`,
-        '참여 중인 조직과 사이트의 데이터는 그대로 있습니다.',
-        `사유에 짐작 가는 일이 없거나 바로잡았다면 아래 페이지에 있는 연락처로 알려 주세요. 내용을 확인한 뒤 문제가 없으면 중지를 해제합니다.\n${m.url}`,
+        '참여 중인 조직과 사이트의 데이터는 그대로 남아 있습니다.',
+        `문제를 바로잡았거나 착오라고 생각되면 아래 페이지에 있는 연락처로 알려 주세요. 확인한 뒤 문제가 없으면 정지를 해제합니다.\n${m.url}`,
       ],
     }),
   }),
@@ -324,15 +361,15 @@ const MAILS = {
       ],
     }),
     en: (m) => ({
-      subject: `You can use your ${PRODUCT_NAME} account again`,
+      subject: `Your ${PRODUCT_NAME} account is active again`,
       text: [
-        `We have lifted the stop of your account. Log in with the same email address and password as before.\n${m.url}`,
+        `We have reactivated your account. You can log in with the same email address and password as before.\n${m.url}`,
       ],
     }),
     ko: (m) => ({
       subject: `${PRODUCT_NAME} 계정을 다시 사용할 수 있습니다`,
       text: [
-        `계정 중지를 해제했습니다. 기존 이메일 주소와 비밀번호로 로그인할 수 있습니다.\n${m.url}`,
+        `계정 정지를 해제했습니다. 기존 이메일 주소와 비밀번호로 로그인할 수 있습니다.\n${m.url}`,
       ],
     }),
   }),
@@ -427,7 +464,7 @@ const MAILS = {
         `On ${moment(m.at, 'en')}, everything in it will be deleted: sites, assets, form submissions, members and the audit log. Until then you can only view the organization, and its published sites are offline.`,
         ...(m.stopped
           ? [
-              `Your account is stopped, so you cannot export the data or cancel the deletion yourself. If you need any of it, or did not expect this, write to us before then at the address on this page.\n${m.url}`,
+              `Your account is suspended, so you cannot export the data or cancel the deletion yourself. If you need any of the data, or did not expect this, write to us before then at the address on this page.\n${m.url}`,
             ]
           : [
               `You can export the data in the organization settings before that. An owner can cancel the deletion on the same page.\n${m.url}`,
@@ -442,7 +479,7 @@ const MAILS = {
         `${moment(m.at, 'ko')}에 사이트, 소재, 폼 수신 내용, 멤버, 감사 기록을 포함한 모든 데이터를 삭제합니다. 그때까지 관리 화면은 보기만 가능하며 공개 사이트는 중지됩니다.`,
         ...(m.stopped
           ? [
-              `계정이 중지되어 데이터를 직접 내보내거나 삭제를 취소할 수 없습니다. 필요한 데이터가 있거나 짐작 가는 일이 없다면 그 전에 다음 페이지에 있는 연락처로 알려 주세요.\n${m.url}`,
+              `계정이 정지되어 데이터를 직접 내보내거나 삭제를 취소할 수 없습니다. 필요한 데이터가 있거나 짐작 가는 일이 없다면 그 전에 다음 페이지에 있는 연락처로 알려 주세요.\n${m.url}`,
             ]
           : [
               `필요한 데이터는 삭제 전에 조직 설정 화면에서 내보낼 수 있습니다. 소유자는 같은 화면에서 삭제를 취소할 수 있습니다.\n${m.url}`,

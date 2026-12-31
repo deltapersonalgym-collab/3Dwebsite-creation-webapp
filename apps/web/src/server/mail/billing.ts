@@ -29,13 +29,13 @@ const define = <P>(w: Write<P>) => w;
 /** What a stopped owner can do about a payment, and about the data. Both end with the page that has our address */
 const ASK_PAYMENT: Record<UiLocale, string> = {
   ja: 'アカウントを停止しているため、支払い方法は画面から更新できません。契約を続けるときも終えるときも、次のページにある連絡先へ知らせてください：',
-  en: 'Your account is stopped, so you cannot update the payment method yourself. Whether you want to continue or end the contract, write to us at the address on this page: ',
-  ko: '계정이 중지되어 결제 수단을 직접 업데이트할 수 없습니다. 계약을 계속하려는 경우에도, 끝내려는 경우에도 다음 페이지에 있는 연락처로 알려 주세요: ',
+  en: 'Your account is suspended, so you cannot update the payment method yourself. To continue or end the contract, write to us at the address on this page: ',
+  ko: '계정이 정지되어 결제 수단을 직접 업데이트할 수 없습니다. 계약을 계속하거나 끝내려면 다음 페이지에 있는 연락처로 알려 주세요: ',
 };
 const ASK_DATA: Record<UiLocale, string> = {
   ja: 'アカウントを停止しているため、データの書き出しと申し込みは画面からできません。必要なデータがあるときは、それまでに次のページにある連絡先へ知らせてください：',
-  en: 'Your account is stopped, so you cannot export the data or subscribe again yourself. If you need any of it, write to us before then at the address on this page: ',
-  ko: '계정이 중지되어 데이터를 직접 내보내거나 다시 신청할 수 없습니다. 필요한 데이터가 있으면 그 전에 다음 페이지에 있는 연락처로 알려 주세요: ',
+  en: 'Your account is suspended, so you cannot export the data or subscribe again yourself. If you need any of the data, write to us before then at the address on this page: ',
+  ko: '계정이 정지되어 데이터를 직접 내보내거나 다시 신청할 수 없습니다. 필요한 데이터가 있으면 그 전에 다음 페이지에 있는 연락처로 알려 주세요: ',
 };
 
 export const BILLING_MAILS = {

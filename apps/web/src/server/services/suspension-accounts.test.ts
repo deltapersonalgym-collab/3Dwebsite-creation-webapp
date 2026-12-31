@@ -164,7 +164,7 @@ describe('an account that the operator has stopped', () => {
     const stop = (await lastEmailTo(db, user.email))!;
     expect(stop).toMatchObject({
       kind: 'account.disabled',
-      subject: 'Your voxigon account was stopped',
+      subject: 'Your voxigon account is suspended',
     });
     expect(stop.bodyText).toContain(`Reason:\n${REASON}\n`);
     expect(stop.bodyText).toContain('http://localhost:3000/en/legal\n');
@@ -187,7 +187,7 @@ describe('an account that the operator has stopped', () => {
     const back = (await lastEmailTo(db, user.email))!;
     expect(back).toMatchObject({
       kind: 'account.enabled',
-      subject: 'You can use your voxigon account again',
+      subject: 'Your voxigon account is active again',
     });
     expect(back.bodyText).toContain('http://localhost:3000/login\n');
     expect(await enableAccount(operator, user.email)).toMatchObject({ changed: false });

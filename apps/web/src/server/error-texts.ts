@@ -218,7 +218,7 @@ export const SERVER_ERRORS = defineMessages({
 
     site_archived: 'This site is archived. Restore it in the site list to go on.',
     site_suspended:
-      'The operator has taken this site offline, so this isn’t possible (reason: {reason}). Once you have put it right, write to us on the Support page.',
+      'The operator has taken this site offline, so this isn’t possible (reason: {reason}). Once the problem is fixed, write to us on the Support page.',
     document_unreadable: 'Version {number} can’t be read. Please contact us.',
     not_undoable: 'This version can’t be undone. To go back to earlier content, use “Restore”.',
     asset_in_use: 'This asset is in use, so it can’t be deleted. Remove it where it is used first.',
@@ -233,7 +233,7 @@ export const SERVER_ERRORS = defineMessages({
     domain_not_active: 'Only a domain that works over HTTPS can be the primary domain.',
     domain_move_target: 'Choose the site that gets the domain.',
     domain_suspended:
-      'This domain belongs to “{site}”, which the operator has taken offline (reason: {reason}). Until the stop is lifted, no other site can use it. Write to us on the Support page.',
+      'This domain belongs to “{site}”, which the operator has taken offline (reason: {reason}). No other site can use it in the meantime. Write to us on the Support page.',
     too_many_domains: 'A site can have up to {max} domains.',
     subdomain_format:
       'A subdomain takes 3 to 63 characters: lowercase letters, digits and hyphens. It can’t start or end with a hyphen.',

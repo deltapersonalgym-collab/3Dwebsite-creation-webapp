@@ -10,11 +10,14 @@ import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { runAdminCommand } from '../admin';
 import { editFixtureDoc } from '../ai/fixtures';
+import { resetConfigForTests } from '../config';
 import {
   auditEvents,
+  billingAccounts,
   emailOutbox,
   jobs,
   memberships,
+  organizations,
   siteDomains,
   sitePublications,
   sites,
@@ -62,7 +65,7 @@ import {
   verifyShareCode,
 } from './shares';
 import { applyEdit, createSite, getDraft, listSiteCards, updateSite } from './sites';
-import { resumeSite, stopSite, type StoppedBy } from './suspension';
+import { disableAccount, resumeSite, stopSite, type StoppedBy } from './suspension';
 
 const { db, close } = testDb();
 afterAll(close);
@@ -636,7 +639,7 @@ describe('stopping a site', () => {
 
     await stopSite(operator, a.siteId, REASON);
     const [english] = await mailsTo(a.user.email);
-    expect(english!.subject).toBe('[Kiln] Your site was taken offline: Kiln Studio');
+    expect(english!.subject).toBe('[Kiln] We have taken “Kiln Studio” offline');
     const support = `/app/${a.org.slug}/support`;
     for (const said of [REASON, `http://${a.hosts[1]}:3000/`, support])
       expect(english!.bodyText).toContain(said);
@@ -653,25 +656,95 @@ describe('stopping a site', () => {
 
     expect(await resumeSite(operator, a.siteId)).toMatchObject({ changed: true });
     const back = (await mailsTo(a.user.email))[2]!;
-    expect(back.subject).toBe('[Kiln] Your site is no longer stopped: Kiln Studio');
-    expect(back.bodyText).toContain(`as it was before.\nhttp://${a.hosts[1]}:3000/`);
+    expect(back.subject).toBe('[Kiln] “Kiln Studio” is back online');
+    expect(back.bodyText).toContain(`the same content as before.\nhttp://${a.hosts[1]}:3000/`);
     expect(await resumeSite(operator, a.siteId)).toMatchObject({ changed: false });
     expect(await mailsTo(a.user.email)).toHaveLength(3);
   });
 
-  it('does not say that a site is public again when it is not', async () => {
+  it('does not say that a site is public again when it is not, but what to do next', async () => {
     const a = await arrange();
-    await updateSite(a.ctx, a.siteId, { archived: true });
-    for (const siteId of [a.siteId, a.otherId]) {
+    const next = async (siteId: string) => {
       await stopSite(operator, siteId, REASON);
       await resumeSite(operator, siteId);
+      const { kind, bodyText } = (await mailsTo(a.user.email)).at(-1)!;
+      expect(kind).toBe('site.resumed');
+      expect(bodyText).not.toContain('また表示されます');
+      return bodyText;
+    };
+    const never = await next(a.otherId);
+    expect(never).toContain('いま公開していません');
+    expect(never).toContain(`/app/${a.org.slug}\n`);
+    await updateSite(a.ctx, a.siteId, { archived: true });
+    const archived = await next(a.siteId);
+    expect(archived).toContain('アーカイブ中');
+    expect(archived).toContain(`/app/${a.org.slug}/sites/${a.siteId}/publish\n`);
+
+    // Comes before the archive: whoever restores the site then still sees nothing
+    await withSystem(db, (tx) =>
+      tx
+        .update(organizations)
+        .set({ deletionScheduledFor: new Date(Date.now() + 86_400_000) })
+        .where(eq(organizations.id, a.org.id)),
+    );
+    const deletion = await next(a.siteId);
+    expect(deletion).toContain('組織の削除');
+    expect(deletion).toContain(`/app/${a.org.slug}/settings\n`);
+  });
+
+  it('names the contract when that keeps the site offline', async () => {
+    const a = await arrange();
+    Object.assign(process.env, {
+      BILLING_DRIVER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_test_unused',
+      STRIPE_WEBHOOK_SECRET: 'whsec_unused',
+      STRIPE_PRICE_PERSONAL_MONTHLY: 'price_p',
+      STRIPE_PRICE_TEAM_MONTHLY: 'price_t',
+    });
+    resetConfigForTests();
+    try {
+      await withSystem(db, (tx) =>
+        tx.insert(billingAccounts).values({
+          orgId: a.org.id,
+          plan: 'personal',
+          subscriptionStatus: 'canceled',
+          endedAt: new Date(Date.now() - 86_400_000),
+          purgeAfter: new Date(Date.now() + 86_400_000),
+        }),
+      );
+      await stopSite(operator, a.siteId, REASON);
+      await resumeSite(operator, a.siteId);
+      const { bodyText } = (await mailsTo(a.user.email)).at(-1)!;
+      expect(bodyText).toContain('契約が終了している');
+      expect(bodyText).toContain(`/app/${a.org.slug}/billing\n`);
+    } finally {
+      for (const key of [
+        'BILLING_DRIVER',
+        'STRIPE_SECRET_KEY',
+        'STRIPE_WEBHOOK_SECRET',
+        'STRIPE_PRICE_PERSONAL_MONTHLY',
+        'STRIPE_PRICE_TEAM_MONTHLY',
+      ])
+        delete process.env[key];
+      resetConfigForTests();
     }
-    const back = (await mailsTo(a.user.email)).filter((m) => m.kind === 'site.resumed');
-    expect(back).toHaveLength(2);
-    for (const { bodyText } of back) {
-      expect(bodyText).toContain('いま公開していません');
-      expect(bodyText).toContain(`/app/${a.org.slug}\n`);
-    }
+  });
+
+  it('sends nobody whose account is stopped to a page behind the login', async () => {
+    const a = await arrange();
+    await disableAccount(operator, a.user.email, REASON);
+    await stopSite(operator, a.siteId, REASON);
+    await resumeSite(operator, a.siteId);
+    await updateSite(a.ctx, a.siteId, { archived: true });
+    await stopSite(operator, a.siteId, REASON);
+    await resumeSite(operator, a.siteId);
+    const [stop, online, , offline] = await mailsTo(a.user.email);
+    expect(stop!.bodyText).toContain('http://localhost:3000/ja/legal\n');
+    expect(stop!.bodyText).toContain(REASON);
+    expect(online!.bodyText).toContain(`http://${a.hosts[1]}:3000/\n`);
+    expect(offline!.bodyText).toContain('いま公開していません');
+    for (const { bodyText } of [stop!, online!, offline!])
+      expect(bodyText).not.toMatch(/\/app\/|編集|書き出し|次の画面/);
   });
 
   it('stands in the history of the organization, with the reason and who did it', async () => {

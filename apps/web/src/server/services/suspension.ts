@@ -53,6 +53,10 @@ const Reason = z
 
 const appUrl = (path: string) => `${getConfig().APP_BASE_URL.replace(/\/$/, '')}${path}`;
 
+/** The page with our address, which is open to people who cannot log in */
+const legalUrl = (to: Parameters<typeof languageOf>[0]) =>
+  appUrl(inLanguage(languageOf(to), '/legal'));
+
 /** The host of a site belongs to it once this has been verified: anybody can type in the domain of somebody else */
 const ofTheSite = inArray(siteDomains.status, ['verified', 'active']);
 
@@ -101,7 +105,12 @@ async function holdSite(tx: Tx, which: string) {
 /** Also owners whose account has been stopped: they are to know what happened to their site */
 const ownersOf = (tx: Tx, orgId: string) =>
   tx
-    .select({ email: users.email, name: users.displayName, uiLocale: users.uiLocale })
+    .select({
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+      disabledAt: users.disabledAt,
+    })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(and(eq(memberships.orgId, orgId), eq(memberships.role, 'owner')));
@@ -162,11 +171,24 @@ export async function stopSite(
           site: site.name,
           address: out.site.address,
           reason,
-          url: appUrl(`/app/${org.slug}/support`),
+          url: owner.disabledAt ? legalUrl(owner) : appUrl(`/app/${org.slug}/support`),
+          stopped: !!owner.disabledAt,
         }),
       });
     return out;
   });
+}
+
+/** What keeps a site offline that is not stopped any more, and the page where that is changed. Null: it is online */
+async function nextStep(tx: Tx, site: Site, slug: string) {
+  const app = `/app/${slug}`;
+  const e = await loadEntitlements(tx, site.orgId);
+  if (e.deletionScheduledFor) return { now: 'deletion' as const, url: appUrl(`${app}/settings`) };
+  if (!e.servesPublicSites) return { now: 'ended' as const, url: appUrl(`${app}/billing`) };
+  if (site.archivedAt)
+    return { now: 'archived' as const, url: appUrl(`${app}/sites/${site.id}/publish`) };
+  if (!site.publishedPublicationId) return { now: 'unpublished' as const, url: appUrl(app) };
+  return null;
 }
 
 export async function resumeSite(by: StoppedBy, which: string): Promise<SiteStop> {
@@ -190,16 +212,15 @@ export async function resumeSite(by: StoppedBy, which: string): Promise<SiteStop
         since: site.suspendedAt.toISOString(),
       },
     });
-    const { servesPublicSites } = await loadEntitlements(tx, site.orgId);
-    const online = !!site.publishedPublicationId && !site.archivedAt && servesPublicSites;
+    const next = await nextStep(tx, site, org.slug);
+    const online = { now: 'online' as const, url: out.site.address };
     for (const owner of await ownersOf(tx, site.orgId))
       await queueEmail(tx, {
         to: owner.email,
         kind: 'site.resumed',
         ...memberMail('site.resumed', owner, org.name, {
           site: site.name,
-          online,
-          url: online ? out.site.address : appUrl(`/app/${org.slug}`),
+          ...(!next ? online : owner.disabledAt ? { now: 'offline', url: '' } : next),
         }),
       });
     return out;
@@ -264,7 +285,7 @@ export async function disableAccount(
       kind: 'account.disabled',
       ...memberMail('account.disabled', to, null, {
         reason,
-        url: appUrl(inLanguage(languageOf(to), '/legal')),
+        url: legalUrl(to),
       }),
     });
     return { user: personOf(user), changed };

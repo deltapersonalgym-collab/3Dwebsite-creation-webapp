@@ -86,9 +86,23 @@ const mails = (l: UiLocale): Record<string, MailText> => {
       address: 'https://www.example.test/',
       reason: 'Reason',
       url,
+      stopped: false,
     }),
-    siteBack: memberMail('site.resumed', to, 'Aoki', { site: 'Studio', online: true, url }),
-    siteFree: memberMail('site.resumed', to, 'Aoki', { site: 'Studio', online: false, url }),
+    siteStoppedToStopped: memberMail('site.stopped', to, 'Aoki', {
+      site: 'Studio',
+      address: 'https://www.example.test/',
+      reason: 'Reason',
+      url,
+      stopped: true,
+    }),
+    ...Object.fromEntries(
+      (['online', 'unpublished', 'archived', 'ended', 'deletion', 'offline'] as const).map(
+        (now) => [
+          `site.resumed ${now}`,
+          memberMail('site.resumed', to, 'Aoki', { site: 'Studio', now, url }),
+        ],
+      ),
+    ),
     accountStopped: memberMail('account.disabled', to, null, { reason: 'Reason', url }),
     accountBack: memberMail('account.enabled', to, null, { url }),
     withdrawn: withdrawnMail(to, 'ja', { deleted: ['Aoki'], left: ['Mori'] }),
