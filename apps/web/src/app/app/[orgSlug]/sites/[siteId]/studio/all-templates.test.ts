@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyOps,
+  createStarterDocument,
   SITE_LANGS,
   sourceHash,
   translatableFields,
@@ -12,6 +13,7 @@ import {
 } from '@mirai/site-schema';
 import { messagesFor } from '@/i18n/messages';
 import { createTranslator } from '@/i18n/t';
+import { linkChecks } from '@/server/publish/checks';
 import { buildTemplate, TEMPLATE_KEYS } from '@/templates';
 import { actionsFor } from './actions';
 import type { Notice } from './context';
@@ -187,6 +189,37 @@ describe.each(SITES.filter((s) => s.site.endsWith(' ja')))('a translated $site',
         }
     expect(deleted).toBeGreaterThan(5);
     expect(failed).toEqual([]);
+  });
+});
+
+describe('a button that can only lead to its own page', () => {
+  const buttons = (doc: SiteDocument) => {
+    const home = doc.pages[0]!;
+    return home.sections.flatMap((s) => {
+      const p = s.props as Record<string, unknown>;
+      return ([p.primaryCta, p.secondaryCta, p.primary, p.secondary] as (Cta | undefined)[]).filter(
+        (b) => b?.action.type === 'page' && b.action.pageId === home.id,
+      );
+    });
+  };
+
+  it.each(SITE_LANGS)('is named on a site with one page (%s), once it is made', (lang) => {
+    const s = studio(createStarterDocument({ name: 'Test', lang }), undefined, lang);
+    expect(linkChecks(s.now())).toEqual([]);
+    s.act.addSection(s.act.newSection('cta'));
+    expect(buttons(s.now())).toHaveLength(1);
+    expect(linkChecks(s.now())).toMatchObject([{ level: 'warning', code: 'link_self' }]);
+  });
+
+  it.each(SITES)('is named after deleting the contact page of $site', ({ doc }) => {
+    const s = studio(doc);
+    s.act.removePage(doc.pages.find((p) => p.kind === 'contact')!.id);
+    const left = buttons(s.now());
+    expect(left).not.toEqual([]);
+    const { title } = s.now().pages[0]!;
+    expect(linkChecks(s.now()).map((c) => [c.code, c.data])).toEqual(
+      left.map((b) => ['link_self', { page: title, label: b!.label }]),
+    );
   });
 });
 

@@ -1,5 +1,6 @@
 import {
   createExtensionBlockSection,
+  createPage,
   createScene,
   createSection,
   createStarterDocument,
@@ -52,21 +53,22 @@ describe('files in the 3D before publishing', () => {
   });
 });
 
+const cta = (primary: Cta, secondary?: Cta) => {
+  const section = createSection('cta');
+  return { ...section, props: { ...section.props, primary, secondary } } as Section;
+};
+/** A page with these sections. Nothing else on it leads anywhere. */
+const site = (...sections: Section[]) => {
+  const doc = createStarterDocument({ name: 'Test' });
+  doc.pages = [{ ...doc.pages[0]!, title: 'ホーム', sections }];
+  return doc;
+};
+
 describe('links that still lead to an example', () => {
   const PLACEHOLDER = 'link_placeholder';
   const url = (href: string): Cta['action'] => ({ type: 'url', href });
   const email = (address: string): Cta['action'] => ({ type: 'email', address });
   const tel = (number: string): Cta['action'] => ({ type: 'tel', number });
-  const cta = (primary: Cta, secondary?: Cta) => {
-    const section = createSection('cta');
-    return { ...section, props: { ...section.props, primary, secondary } } as Section;
-  };
-  /** A page with these sections. Nothing else on it leads anywhere. */
-  const site = (...sections: Section[]) => {
-    const doc = createStarterDocument({ name: 'Test' });
-    doc.pages = [{ ...doc.pages[0]!, title: 'ホーム', sections }];
-    return doc;
-  };
   const found = (doc: ReturnType<typeof site>) =>
     runPublishChecks(doc, () => undefined).filter((c) => c.code === PLACEHOLDER);
   const reported = (action: Cta['action']) =>
@@ -129,4 +131,54 @@ describe('links that still lead to an example', () => {
     tel('1588-0000'),
     tel('0120-300-000'),
   ])('are not confused with real ones: %o', (action) => expect(reported(action)).toBe(false));
+});
+
+describe('links that lead to their own page', () => {
+  const found = (doc: ReturnType<typeof site>) =>
+    runPublishChecks(doc, () => undefined).filter((c) => c.code === 'link_self');
+
+  it('are named with their place, and do not hold up publishing', () => {
+    const cases = createSection('cases');
+    const doc = site();
+    const home = doc.pages[0]!;
+    const here: Cta['action'] = { type: 'page', pageId: home.id };
+    if (cases.type === 'cases')
+      cases.props.items = [{ id: 'itm_case000001', title: '事例', summary: '', pageId: home.id }];
+    const buttons = cta({ label: 'お問い合わせ', action: here }, { label: '詳しく', action: here });
+    home.sections = [buttons, cases];
+    home.scene = {
+      ...createScene('spatial_exhibit', 'Test'),
+      hotspots: [{ id: 'itm_spot0001', label: '入口', position: [0, 0, 0], target: here }],
+    };
+    expect(found(doc).map((c) => [c.level, c.sectionId, c.data])).toEqual([
+      ['warning', undefined, { page: 'ホーム', label: '入口' }],
+      ['warning', buttons.id, { page: 'ホーム', label: 'お問い合わせ' }],
+      ['warning', buttons.id, { page: 'ホーム', label: '詳しく' }],
+      ['warning', cases.id, { page: 'ホーム', label: '事例' }],
+    ]);
+    expect(found(doc)[1]!.message).toBe(
+      '「ホーム」の「お問い合わせ」のリンク先が、同じページになっています。押しても同じページがもう一度開くだけです。別のリンク先を選んでください',
+    );
+  });
+
+  it('are not confused with the menu, a place on the page or another page', () => {
+    const form = createSection('contact_form');
+    const doc = site(form);
+    const home = doc.pages[0]!;
+    const other = createPage({ kind: 'about', title: '会社', slug: 'about' });
+    other.sections = [cta({ label: 'トップへ', action: { type: 'page', pageId: home.id } })];
+    home.sections.push(
+      cta(
+        { label: 'フォームへ', action: { type: 'section', sectionId: form.id } },
+        { label: '会社', action: { type: 'page', pageId: other.id } },
+      ),
+    );
+    doc.pages.push(other);
+    doc.navigation.items = doc.pages.map((p, i) => ({
+      id: `nav_test00000${i}`,
+      label: p.title,
+      pageId: p.id,
+    }));
+    expect(found(doc)).toEqual([]);
+  });
 });

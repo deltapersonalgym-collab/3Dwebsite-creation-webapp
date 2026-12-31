@@ -39,7 +39,7 @@ describe('templates', () => {
       documentSections: [],
     });
     expect(checks.filter((c) => c.level === 'error')).toEqual([]);
-    expect(checks.filter((c) => c.code === 'link_placeholder')).toEqual([]);
+    expect(checks.filter((c) => c.code.startsWith('link_'))).toEqual([]);
     expect(doc.navigation.items.map((n) => n.pageId)).toEqual(doc.pages.map((p) => p.id));
   });
 

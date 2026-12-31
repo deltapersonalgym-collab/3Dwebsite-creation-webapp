@@ -190,11 +190,23 @@ function sample(to: Cta['action']): string | null {
   return null;
 }
 
-/** Links to an address that was never filled in. Whoever presses them reaches nobody. */
+/**
+ * Links to an address that was never filled in, and links from a page to itself. Whoever presses them
+ * reaches nobody, or gets nowhere.
+ */
 export function linkChecks(doc: SiteDocument): PublishCheck[] {
   const checks: PublishCheck[] = [];
   for (const page of doc.pages) {
     const look = (label: string, to: Cta['action'] | undefined, sectionId?: string) => {
+      if (to?.type === 'page' && to.pageId === page.id)
+        checks.push({
+          level: 'warning',
+          code: 'link_self',
+          message: `「${page.title}」の「${label}」のリンク先が、同じページになっています。押しても同じページがもう一度開くだけです。別のリンク先を選んでください`,
+          pageId: page.id,
+          sectionId,
+          data: { page: page.title, label },
+        });
       const value = to && sample(to);
       if (!value) return;
       checks.push({
@@ -211,6 +223,9 @@ export function linkChecks(doc: SiteDocument): PublishCheck[] {
       const p = s.props as Record<string, unknown> & { fallback?: { link?: Cta } };
       for (const cta of [p.primaryCta, p.secondaryCta, p.primary, p.secondary, p.fallback?.link])
         if (cta) look((cta as Cta).label, (cta as Cta).action, s.id);
+      if (s.type === 'cases')
+        for (const { title, pageId } of s.props.items)
+          if (pageId) look(title, { type: 'page', pageId }, s.id);
     }
   }
   return checks;
