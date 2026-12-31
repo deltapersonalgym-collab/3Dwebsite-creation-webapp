@@ -870,7 +870,7 @@ rollback;
 | `publish.failed` | `site.publish` がサービス側の理由（作成の失敗・時間切れ・実行ファイルなし）で最後まで失敗 | 8章。ストレージ・公開版の実行ファイル。配信中の公開版はそのまま |
 | `cert.api` | 配備先の証明書の API に断られた（鍵の権限など。すぐに知らせる）か、つながらない・エラーが続いた（約4分） | 8章。配備先の状態と `FLY_API_TOKEN` の権限。直した後、利用者は公開画面の「もう一度確認」でやり直せる |
 | `mail.failed` | `email.send` が最後まで失敗（知らせのメール自体の失敗はログ `ops.alert_mail_failed` だけ） | SMTP の事業者の状態と `SMTP_URL`。下の SQL で失敗したメールを確かめる |
-| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・ファイルの削除（`storage.delete`）・相談の削除（`sales.purge`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
+| `job.failed`（キーはジョブの種別） | 契約（`billing.*`）・書き出し（`org.export*`）・組織の削除（`org.delete`）・ファイルの削除（`storage.delete`）・証明書の削除（`domain.certificate_remove`）・相談の削除（`sales.purge`）・毎日の掃除（`system.maintenance`）の失敗、どのジョブでも想定外のエラー（`unexpected`） | 6章と各章。原因を直してから同じ内容で積み直す |
 
 知らせないもの（顧客の画面で状態と再送を示しているもの、利用者の操作の結果）：フォームの CRM への送信（9章）、拡張への配送（12章）、DNS の設定待ち、AI の出力の検証・上限、公開前の確認の不合格、利用者による中止。
 
