@@ -3058,4 +3058,29 @@ describe('What the review of round 15 found next to an addition', () => {
     const far = decide(site('en'), 'Add an item and put it in 99th place', on(FAQ), 'en');
     expect(asked(far) && far.question).toContain('no such place');
   });
+
+  it('the link of a new button is never given to the button that is there', async () => {
+    const to = (pageId: string) => ({ label: 'ZZZ', action: { type: 'page', pageId } });
+    for (const t of [
+      'Add a button to the hero and make it link to the contact page',
+      'Add a button called "ZZZ" to the hero and make it link to the contact page',
+      'Add a button to the hero and have it go to the contact page',
+    ]) {
+      await accepts(site('en'), t, ON_PAGE, [update(HERO, { secondaryCta: to(CONT) })], 'en');
+      await rejects(
+        site('en'),
+        t,
+        ON_PAGE,
+        [['the old button leads there, too', [update(HERO, { primaryCta: to(CONT) })]]],
+        'en',
+      );
+    }
+    for (const [l, t] of [
+      ['en', 'Add a button to the hero and change the link to the product page'],
+      ['ko', '메인 비주얼에 버튼을 추가하고 링크를 제품 페이지로 바꿔 주세요'],
+    ] as const)
+      expect(decide(site(l), t, ON_PAGE, l), t).toMatchObject({
+        reason: 'button_parts_unresolved',
+      });
+  });
 });

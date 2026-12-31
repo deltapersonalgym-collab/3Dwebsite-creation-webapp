@@ -742,6 +742,18 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       return { reason: 'clause_unresolved', question: placeOfNewQuestion(made, c)[loc] };
     if (ofNew || (said && about))
       return { reason: 'clause_unresolved', question: clauseQuestion()[loc] };
+    // "Add a button to the hero and change the link to …": the new button's or that of the one that is there?
+    const newButton = intent.clauses[i - 1]?.fieldOps.cta?.includes('add');
+    if (
+      newButton &&
+      nameless &&
+      !c.structure.includes('add') &&
+      c.modify.length &&
+      c.modify.every((f) => f === 'ctaLabel' || f === 'ctaAction')
+    ) {
+      const q = buttonPartsQuestion(true, input.doc);
+      return { reason: q.reason, question: q.question[loc] };
+    }
     // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
     if (
       byName &&

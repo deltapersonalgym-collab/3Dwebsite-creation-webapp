@@ -4247,6 +4247,9 @@ function linkedMarks(u: Unit, pieces: Piece[], restore: (x: string) => string): 
 /** "and links to …", "and link it to …", "linking to …": says where a button leads, without naming another button */
 const EN_LEADS =
   /^[\s,]*(?:(?:and|then|also|which|that|it|should|must|will|please)\s+)*(?:links|goes|leads|points|navigates|redirects|linking|leading|pointing|going|(?:link|point|connect|direct|send)\s+(?:it|this|that|the\s+(?:new\s+)?button))\b/i;
+/** "and make it link to …". Next to a change of a button nobody knows which button "it" is */
+const EN_MADE_LEAD =
+  /^[\s,]*(?:(?:and|then|also|please)\s+)*(?:make|have|let|get)\s+(?:it|this|that|the\s+(?:new\s+)?button)\s+(?:to\s+)?(?:link|lead|go|point|navigate|redirect)\b/i;
 const SOV_LEADS =
   /リンク(?!先)|つなげ|つながる|繋|飛ば|飛ぶ|遷移|연결|링크|(?:페이지|섹션|블록|\uE001)\s*(?:으로|로)\s*(?:바로\s*)?이동/;
 // "The label is …", "文言は「…」": what the button just named says, and nothing else
@@ -4303,7 +4306,8 @@ function joinButtonClauses(units: Unit[], pieces: Piece[], restore: (x: string) 
     const own = fields(text);
     const leads =
       u.lang === 'en'
-        ? (EN_LEADS.test(restore(text)) || (adds && EN_LINK_IS.test(text))) &&
+        ? (EN_LEADS.test(restore(text)) ||
+            (adds && (EN_MADE_LEAD.test(restore(text)) || EN_LINK_IS.test(text)))) &&
           own.every((x) => x === 'ctaAction')
         : own.length
           ? adds &&
