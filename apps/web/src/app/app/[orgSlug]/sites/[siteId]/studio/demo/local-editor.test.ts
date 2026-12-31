@@ -170,8 +170,21 @@ describe('editing without a server', () => {
     const r = await api.restore(a.revision.id, { baseRevisionId: b.revision.id });
     const at = { baseRevisionId: r.revision.id };
     // It has put back B, and left A alone
-    await expect(api.undo(b.revision.id, at)).rejects.toMatchObject({ code: 'undo_conflict' });
-    expect(headingOf((await api.undo(a.revision.id, at)).document)).toBe(headingOf(document));
+    const once = await api.undo(b.revision.id, at);
+    expect(once).toMatchObject({ changed: false, document: r.document });
+    const twice = await api.undo(a.revision.id, { baseRevisionId: once.revision.id });
+    expect(headingOf(twice.document)).toBe(headingOf(document));
+  });
+
+  it('asks before an undo takes back what a restored state has brought', async () => {
+    const api = start();
+    const { document, revision } = api.start;
+    const a = await api.edit({ baseRevisionId: revision.id, ops: heading(document, 'A') });
+    const b = await api.edit({ baseRevisionId: a.revision.id, ops: heading(document, 'B') });
+    const r = await api.restore(a.revision.id, { baseRevisionId: b.revision.id });
+    await expect(api.undo(a.revision.id, { baseRevisionId: r.revision.id })).rejects.toMatchObject({
+      code: 'undo_conflict',
+    });
   });
 
   it('gives an earlier state and the list before it, as the server does', async () => {

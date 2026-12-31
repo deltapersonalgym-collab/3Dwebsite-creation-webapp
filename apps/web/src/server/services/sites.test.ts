@@ -221,11 +221,38 @@ describe('サイトの編集と版', () => {
       await late([{ op: 'update_theme', changes: { colors: { primary: '#ff0000' } } }]),
     ).toMatchObject({ overlappingTargets: [] });
 
-    // What it has put back already is not taken back a second time without a question
-    for (const { revision } of [a, radius])
-      await expect(
-        undoRevision(ctx, siteId, revision.id, { baseRevisionId: head }),
-      ).rejects.toMatchObject({ status: 409, code: 'undo_conflict' });
+    // What it has put back already can be taken back, there is nothing left to run over
+    for (const { revision } of [a, radius]) {
+      const undone = await undoRevision(ctx, siteId, revision.id, { baseRevisionId: head });
+      head = undone.revision.id;
+      expect(undone).toMatchObject({ changed: false, document: restored.document });
+    }
+  });
+
+  it('does not take back unasked what a restored version or somebody after it has brought', async () => {
+    const texts = (props: Record<string, string>): EditOp[] => [
+      { op: 'update_section', pageId: homeId(), sectionId: heroId(), changes: { props } },
+    ];
+    const v1 = head;
+    const a = await edit(texts({ heading: 'A', subheading: 'A' }));
+    await edit(texts({ heading: 'B' }));
+    const back = await restoreRevision(ctx, siteId, a.revision.id, { baseRevisionId: head });
+    head = back.revision.id;
+    const undoA = () =>
+      undoRevision(ctx, siteId, a.revision.id, { baseRevisionId: head }).catch((e) => e);
+    const place = (field: string) => `section:${heroId()}#props.${field}`;
+    expect(await undoA()).toMatchObject({
+      code: 'undo_conflict',
+      details: { overlappingTargets: [place('heading')] },
+    });
+
+    // Both are back to what they were before A, and then one is written anew
+    head = (await restoreRevision(ctx, siteId, v1, { baseRevisionId: head })).revision.id;
+    await edit(texts({ subheading: 'C' }));
+    expect(await undoA()).toMatchObject({
+      code: 'undo_conflict',
+      details: { overlappingTargets: [place('subheading')] },
+    });
   });
 
   it('goes by its new name in the list once it is renamed, and by the old one after undo', async () => {

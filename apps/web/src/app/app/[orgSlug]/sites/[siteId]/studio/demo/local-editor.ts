@@ -141,16 +141,23 @@ export class LocalEditor implements EditorApi {
       const target = this.find(id);
       if (!target.inverse.length) throw this.error(400, 'not_undoable');
       if (this.undone().has(id)) throw this.error(409, 'already_undone');
-      const overlapping = overlappingTargets(target.targets, this.targetsSince(target));
-      if (overlapping.length && !force)
-        throw this.error(409, 'undo_conflict', { overlappingTargets: overlapping });
-      let result;
+      let result: ReturnType<typeof applyOps> | EditError;
       try {
         result = applyOps(head.document, target.inverse);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
-        throw this.error(409, 'undo_failed', e.details);
+        result = e;
       }
+      const overlapping = overlappingTargets(
+        // Only what would change now. A restored version may have taken it back already
+        result instanceof EditError
+          ? target.targets
+          : changedTargets(head.document, result.document),
+        this.targetsSince(target),
+      );
+      if (overlapping.length && !force)
+        throw this.error(409, 'undo_conflict', { overlappingTargets: overlapping });
+      if (result instanceof EditError) throw this.error(409, 'undo_failed', result.details);
       return this.add(diffDocuments(head.document, result.document), {
         source: 'undo',
         summary: this.words.undo(target.number),

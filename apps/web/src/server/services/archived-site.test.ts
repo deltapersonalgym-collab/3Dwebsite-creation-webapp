@@ -380,8 +380,6 @@ const CHANGES: Row[] = [
     async (a) =>
       undoRevision(a.ctx, a.siteId, a.edited, { baseRevisionId: await a.head(), force: true }),
   ],
-  // Before the older version, which takes the change of the fact back as well
-  ['take a changed fact back', (a) => revertFactSync(a.ctx, a.siteId, a.appliedSync)],
   [
     'go back to a version',
     async (a) => restoreRevision(a.ctx, a.siteId, a.edited, { baseRevisionId: await a.head() }),
@@ -426,6 +424,7 @@ const CHANGES: Row[] = [
     'choose which facts are published on their own',
     (a) => updateFactSyncSettings(a.ctx, a.siteId, { autoKeys: ['product.r1.power'] }),
   ],
+  ['take a changed fact back', (a) => revertFactSync(a.ctx, a.siteId, a.appliedSync)],
   ['install an extension', (a) => install(a.ctx, a.siteId, a.another.id)],
   [
     'update an extension',

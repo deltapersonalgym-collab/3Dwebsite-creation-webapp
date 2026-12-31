@@ -103,9 +103,10 @@ class FakeServer implements EditorApi {
       const target = this.find(id);
       if (target.undone) throw new ApiError(409, 'already_undone', 'already undone', null);
       const later = this.revs.filter((r) => r.number > target.number).flatMap((r) => r.targets);
-      if (!b.force && overlappingTargets(target.targets, later).length)
-        throw new ApiError(409, 'undo_conflict', 'overlap', null);
       const r = applyOps(this.head.document, target.inverse);
+      const changes = changedTargets(this.head.document, r.document);
+      if (!b.force && overlappingTargets(changes, later).length)
+        throw new ApiError(409, 'undo_conflict', 'overlap', null);
       target.undone = true;
       return this.answer(
         this.add({

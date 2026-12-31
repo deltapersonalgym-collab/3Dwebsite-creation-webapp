@@ -751,7 +751,7 @@ export async function restoreRevision(
 
 /**
  * 特定の版の変更だけを取り消す（後の版の変更は残す）。
- * 後の版が同じ対象を変更していれば競合として止める。force=true で上書きして取り消す。
+ * 取り消しで変わる箇所を後の版も変更していれば、競合として止める。force=true で上書きして取り消す。
  */
 export async function undoRevision(
   ctx: OrgContext,
@@ -780,9 +780,18 @@ export async function undoRevision(
       .where(and(eq(siteRevisions.siteId, site.id), eq(siteRevisions.undoOfRevisionId, target.id)));
     if (already) throw conflict('already_undone', 'この版はすでに取り消されています');
 
+    const headDoc = readDocument(head).document;
+    let result: ReturnType<typeof applyOps> | EditError;
+    try {
+      result = applyOps(headDoc, target.inverseOps);
+    } catch (err) {
+      if (!(err instanceof EditError)) throw err;
+      result = err;
+    }
     const later = await targetsSince(tx, site.id, target.number);
     const overlapping = overlappingTargets(
-      target.targets,
+      // Only what would change now. A restored version may have taken it back already
+      result instanceof EditError ? target.targets : changedTargets(headDoc, result.document),
       later.flatMap((l) => l.targets),
     );
     if (overlapping.length > 0 && !input.force) {
@@ -795,19 +804,12 @@ export async function undoRevision(
         },
       );
     }
-    const headDoc = readDocument(head).document;
-    let result;
-    try {
-      result = applyOps(headDoc, target.inverseOps);
-    } catch (err) {
-      if (err instanceof EditError)
-        throw conflict(
-          'undo_failed',
-          `取り消しを適用できませんでした: ${err.message}`,
-          err.details,
-        );
-      throw err;
-    }
+    if (result instanceof EditError)
+      throw conflict(
+        'undo_failed',
+        `取り消しを適用できませんでした: ${result.message}`,
+        result.details,
+      );
     const changes = diffDocuments(headDoc, result.document);
     const rev = await commitRevision(tx, ctx, {
       site,
