@@ -319,6 +319,10 @@ describe('links in the 3D', () => {
     expect(it.page.focus).toBe('link 1');
     await it.hear('onLost');
     expect(it.page.focus).toBe('link 1');
+    // A link behind the subject cannot take it. Then the reader goes on somewhere else
+    it.page.focus = 'field';
+    await it.hear('onReady');
+    expect(it.page.focus).toBe('field');
   });
 });
 

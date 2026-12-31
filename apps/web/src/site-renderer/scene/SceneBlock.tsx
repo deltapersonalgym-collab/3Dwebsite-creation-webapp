@@ -94,6 +94,9 @@ function settled(): Promise<void> {
   });
 }
 
+/** What had the keyboard has been taken out of the page, and the reader is nowhere else by now. */
+const keyboardIsFree = () => document.activeElement === document.body;
+
 /**
  * Nearest ancestor that scrolls (the studio's canvas), or null when the window does. The canvas says
  * so itself: inside another page it does not scroll all the time.
@@ -215,7 +218,8 @@ export function SceneBlock(props: SceneBlockProps) {
   /** Something else stands where the 3D should be. */
   const failed =
     !posterOnly &&
-    (fallbackByError || (state === 'fallback' && /^(error|context-lost)$/.test(reason ?? '')));
+    (fallbackByError ||
+      (state === 'fallback' && (reason === 'error' || reason === 'context-lost')));
 
   /** In the window, or near it. */
   const seenRef = useRef(false);
@@ -337,11 +341,10 @@ export function SceneBlock(props: SceneBlockProps) {
     };
   }, [near, posterOnly, held, waiting, starts]);
 
-  // The button that asked for the 3D is gone once it is there. The keyboard goes on with the 3D, unless
-  // the reader is somewhere else by now
+  // The button that asked for the 3D is gone once it is there. The keyboard goes on with the 3D
   useEffect(() => {
     if (!asked || !interactive) return;
-    if (document.activeElement === document.body) stageRef.current?.focus({ preventScroll: true });
+    if (keyboardIsFree()) stageRef.current?.focus({ preventScroll: true });
     setAsked(false);
   }, [asked, interactive]);
 
@@ -479,7 +482,8 @@ export function SceneBlock(props: SceneBlockProps) {
   // The list is put onto the 3D and taken off it again: whoever is in it stays there
   useEffect(() => {
     setHold(false);
-    spotsRef.current?.querySelectorAll('a')[linkRef.current]?.focus({ preventScroll: true });
+    const link = spotsRef.current?.querySelectorAll('a')[linkRef.current];
+    if (keyboardIsFree()) link?.focus({ preventScroll: true });
   }, [overlay]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
