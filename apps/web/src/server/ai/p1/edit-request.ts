@@ -6217,7 +6217,7 @@ const EN_ASIDE =
 const SOV_ASIDE = /(?:에서|에|[은는의]|では|に|[はの])\s*$/;
 /** "I love the hero", "メインビジュアルは気に入っているので": nothing should happen to it */
 const LIKES =
-  /\b(?:love|like|happy\s+with|nothing\s+wrong)\b|気に入|(?:良い|いい|よい|OK|オーケー|大丈夫|問題ない)(?:です|な)?(?:ね|よ)?(?:ので|から|けど)?\s*$|마음에\s*들|(?:좋|괜찮)(?:으니|아요|습니다|네요|지만)/i;
+  /\b(?:i|we)\s+(?:really\s+)?(?:love|like)\b|\bhappy\s+with\b|\bnothing\s+wrong\b|気に入|(?<!もう|[てで])(?:良い|いい|よい|OK|オーケー|大丈夫|問題ない)(?:です|な)?(?:ね|よ)?(?:ので|から|けど)?\s*$|마음에\s*들|(?:좋|괜찮)(?:으니|아요|습니다|네요|지만)/i;
 const says = (u: Unit): boolean =>
   !describes(u) &&
   !STATES.test(u.text) &&
