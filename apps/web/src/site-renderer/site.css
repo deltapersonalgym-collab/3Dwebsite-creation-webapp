@@ -804,8 +804,9 @@ h1.site-heading {
 .site-scene[data-scene-state='ready'] .site-scene__canvas {
   opacity: 1;
 }
+/* three.js writes a display of its own into the element */
 .site-scene[data-scene-state='fallback'] .site-scene__canvas {
-  display: none;
+  display: none !important;
 }
 .site-scene__poster {
   position: absolute;
