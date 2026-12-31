@@ -7,7 +7,7 @@ import { PAGE_LOCALE_HEADER } from '@/lib/public-pages';
 import { DEVICE_COOKIE_DAYS, rememberDevice } from './auth/known-device';
 import { consumeRateLimit } from './auth/rate-limit';
 import type { Permission } from './authz';
-import { readTextLimited } from './body-limit';
+import { isCutOff, readTextLimited } from './body-limit';
 import { getConfig } from './config';
 import { getDb } from './db/client';
 import { isDatabaseUnavailable } from './db/errors';
@@ -269,6 +269,10 @@ function errorBody(err: unknown, locale: UiLocale): NextResponse {
       },
       { status: 503, headers: { 'retry-after': '5' } },
     );
+  }
+  if (isCutOff(err)) {
+    log.info('request cut off');
+    return NextResponse.json({ error: { code: 'cut_off', details: null } }, { status: 499 });
   }
   log.error('unhandled api error', { err });
   return NextResponse.json(

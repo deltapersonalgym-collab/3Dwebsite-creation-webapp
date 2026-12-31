@@ -26,6 +26,15 @@ export function limitedBody(
   return { stream, exceeded: () => over };
 }
 
+/**
+ * The connection ended while its request was still arriving: a page was closed, or a phone lost its network. Nobody is
+ * left to read an answer, and nothing is wrong here.
+ */
+export const isCutOff = (err: unknown): boolean =>
+  err instanceof Error &&
+  err.message === 'aborted' &&
+  (err as NodeJS.ErrnoException).code === 'ECONNRESET';
+
 const declaredLength = (req: Pick<Request, 'headers'>) =>
   Number(req.headers.get('content-length') ?? '0') || 0;
 

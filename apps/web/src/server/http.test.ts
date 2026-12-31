@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, authCookie, clientIpFrom, readJson } from './http';
 import { readUpload } from './upload';
 
@@ -109,6 +109,37 @@ describe('api()', () => {
       expect(res.status, host).toBe(404);
       expect(await res.text()).not.toContain('value');
     }
+  });
+});
+
+describe('a request that is cut off on its way', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const route = api(async (req) => readJson(req));
+  /** The error is the one that Node gives to whoever reads the body */
+  const broken = (error: Error) =>
+    request('/api/v1/things', {
+      method: 'POST',
+      headers: { origin: 'http://localhost:3000' },
+      body: new ReadableStream({ pull: (c) => c.error(error) }),
+    });
+
+  it('is no error of the server, and every other failure is', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const lines = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const written = () => JSON.stringify([...errors.mock.calls, ...lines.mock.calls]);
+    const cut = await route(
+      broken(Object.assign(new Error('aborted'), { code: 'ECONNRESET' })),
+      ctx,
+    );
+    expect(cut.status).toBe(499);
+    expect(written()).not.toContain('unhandled');
+
+    const failed = await route(
+      broken(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })),
+      ctx,
+    );
+    expect(failed.status).toBe(500);
+    expect(written()).toContain('unhandled');
   });
 });
 
