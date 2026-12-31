@@ -27,13 +27,18 @@ const ja = textsOf('ja');
 /** The first screens of the templates are pictures of pages, and hidden from everybody but the eye. */
 const PICTURES = ['.home-screen'];
 
-/** Errors of the page itself. A software renderer complains about its own speed. */
+/**
+ * What is no error of the page: a software renderer complains about its own speed, and Firefox about typefaces that it
+ * cancelled itself (NS_BINDING_ABORTED) because somebody followed a link meanwhile.
+ */
+const NOISE =
+  /GL Driver Message|GPU stall|downloadable font: download failed .+ status=2152398850/s;
+
 function errorsOf(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/GL Driver Message|GPU stall/.test(m.text()))
-      errors.push(m.text());
+    if (m.type() === 'error' && !NOISE.test(m.text())) errors.push(m.text());
   });
   return errors;
 }
