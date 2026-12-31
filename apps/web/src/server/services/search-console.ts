@@ -389,6 +389,12 @@ export const searchSyncHandler: JobHandler = {
         : jstDay(-INITIAL_DAYS);
     const token = openSecret(conn.refreshTokenEnc);
     const range = { startDate, endDate };
+    // Google can take its time. Meanwhile somebody may connect again, choose another property or disconnect.
+    const sameConnection = and(
+      eq(siteSearchConnections.siteId, siteId),
+      eq(siteSearchConnections.refreshTokenEnc, conn.refreshTokenEnc),
+      eq(siteSearchConnections.property, conn.property),
+    );
     let pages, queries;
     try {
       pages = await provider.query(token, conn.property, range, 'page', sctx);
@@ -410,12 +416,21 @@ export const searchSyncHandler: JobHandler = {
               final || !e.retryable ? { code: e.code, message: e.message } : conn.lastError,
             updatedAt: new Date(),
           })
-          .where(eq(siteSearchConnections.siteId, siteId)),
+          .where(sameConnection),
       );
       throw new JobError(e.message, e.code, e.retryable);
     }
     const simulated = provider.simulated;
-    await withOrg(db, orgId, async (tx) => {
+    const kept = await withOrg(db, orgId, async (tx) => {
+      // One at a time per site: another fetch would write the same days, and disconnecting has to leave nothing behind
+      await tx
+        .select({ id: sites.id })
+        .from(sites)
+        .where(eq(sites.id, siteId))
+        .for('no key update');
+      const [now] = await tx.select().from(siteSearchConnections).where(sameConnection);
+      // Chosen again after another property: the days before `startDate` have gone, the next job fetches them all
+      if (!now || (conn.dataTo && !now.dataTo)) return false;
       // 取り直す期間を入れ替える（確定前の値を最新にする）
       await tx
         .delete(siteSearchDaily)
@@ -461,12 +476,14 @@ export const searchSyncHandler: JobHandler = {
         .set({
           lastSyncedAt: new Date(),
           lastError: null,
-          dataFrom: conn.dataFrom && conn.dataFrom < startDate ? conn.dataFrom : startDate,
+          dataFrom: now.dataFrom && now.dataFrom < startDate ? now.dataFrom : startDate,
           dataTo: endDate,
           updatedAt: new Date(),
         })
         .where(eq(siteSearchConnections.siteId, siteId));
+      return true;
     });
+    if (!kept) return { skipped: 'connection_changed' };
     return { pages: pages.length, queries: queries.length, startDate, endDate, simulated };
   },
 };

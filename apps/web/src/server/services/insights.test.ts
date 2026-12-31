@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { SiteDocument } from '@mirai/site-schema';
 import { createOwner } from '../../../test/factories';
@@ -16,15 +16,22 @@ import { signToken } from '../crypto/secrets';
 import {
   formDeliveries,
   formSubmissions,
+  jobs,
   siteRevisions,
   sites,
   siteSearchConnections,
   siteSearchDaily,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { enqueueJob } from '../jobs/queue';
 import { JobWorker } from '../jobs/worker';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
-import { googleProvider, SearchProviderError, setSearchProviderForTests } from '../search/provider';
+import {
+  getSearchProvider,
+  googleProvider,
+  SearchProviderError,
+  setSearchProviderForTests,
+} from '../search/provider';
 import { getStorage } from '../storage';
 import type { OrgContext } from './context';
 import { applyProposal, getInsights, updateAnalyticsSettings } from './insights';
@@ -505,6 +512,111 @@ describe('検索データ（模擬の Search Console）', () => {
     expect(v.search.state).toBe('error');
     expect(v.search.dataState).toBe('not_connected');
     expect(v.search.error?.code).toBe('search_auth');
+  });
+
+  describe('something else happens while the data is being fetched', () => {
+    afterEach(() => setSearchProviderForTests(null));
+    const rows = () =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.select().from(siteSearchDaily).where(eq(siteSearchDaily.siteId, siteId)),
+      );
+    const syncJobs = () =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx
+          .select()
+          .from(jobs)
+          .where(and(eq(jobs.type, 'search.sync'), sql`${jobs.payload}->>'siteId' = ${siteId}`)),
+      );
+    /** The answers of the provider wait until `then` is done. */
+    const answerAfter = (then: () => Promise<unknown>) => {
+      const real = getSearchProvider()!;
+      let done: Promise<unknown> | undefined;
+      setSearchProviderForTests({
+        ...real,
+        query: async (...args) => {
+          await (done ??= then());
+          return real.query(...args);
+        },
+      });
+    };
+
+    it('two fetches of a site at the same moment both succeed, and every day counts once', async () => {
+      await connect();
+      await chooseSearchProperty(owner.ctx, siteId, `sc-domain:${host}`);
+      await runJobs(['search.sync']);
+      const once = await rows();
+      expect(once.length).toBeGreaterThan(0);
+
+      // Both have their answers before either of them writes
+      let waiting = 0;
+      let go = () => {};
+      const both = new Promise<void>((ok) => (go = ok));
+      const real = getSearchProvider()!;
+      setSearchProviderForTests({
+        ...real,
+        query: async (...args) => {
+          if (args[3] === 'query' && ++waiting === 2) go();
+          if (args[3] === 'query') await both;
+          return real.query(...args);
+        },
+      });
+      await withOrg(db, owner.ctx.orgId, async (tx) => {
+        for (const n of [1, 2])
+          await enqueueJob(tx, {
+            type: 'search.sync',
+            orgId: owner.ctx.orgId,
+            payload: { siteId },
+            idempotencyKey: `twice:${siteId}:${n}`,
+          });
+      });
+      await Promise.all([runJobs(['search.sync']), runJobs(['search.sync'])]);
+      expect((await syncJobs()).map((j) => [j.status, j.attempts, j.lastError])).toEqual(
+        Array(3).fill(['succeeded', 1, null]),
+      );
+      expect(await rows()).toHaveLength(once.length);
+    });
+
+    it('nothing is kept of a site that was disconnected meanwhile', async () => {
+      await connect();
+      await chooseSearchProperty(owner.ctx, siteId, `sc-domain:${host}`);
+      answerAfter(() => disconnectSearch(owner.ctx, siteId));
+      await runJobs(['search.sync']);
+      expect(await rows()).toEqual([]);
+      expect((await syncJobs())[0]).toMatchObject({
+        status: 'succeeded',
+        result: { skipped: 'connection_changed' },
+      });
+    });
+
+    it('nor of a property that is not the chosen one any more', async () => {
+      await connect();
+      const [first, second] = (await listSearchProperties(owner.ctx, siteId)).map((p) => p.siteUrl);
+      await chooseSearchProperty(owner.ctx, siteId, first!);
+      answerAfter(() => chooseSearchProperty(owner.ctx, siteId, second!));
+      await runJobs(['search.sync']);
+      const results = (await syncJobs()).map((j) => j.result as Record<string, unknown>);
+      expect(results).toHaveLength(2);
+      expect(results.filter((r) => r.skipped === 'connection_changed')).toHaveLength(1);
+      expect((await rows()).length).toBeGreaterThan(0);
+    });
+
+    it('and a refusal of the old key is no error of the new connection', async () => {
+      await connect();
+      await chooseSearchProperty(owner.ctx, siteId, `sc-domain:${host}`);
+      const real = getSearchProvider()!;
+      setSearchProviderForTests({
+        ...real,
+        query: async () => {
+          setSearchProviderForTests(null);
+          await connect();
+          throw new SearchProviderError('revoked', 'search_auth', false);
+        },
+      });
+      await runJobs(['search.sync']);
+      const v = await getInsights(owner.ctx, siteId, 28);
+      expect(v.search.state).toBe('pending_property');
+      expect(v.search.error ?? null).toBeNull();
+    });
   });
 });
 

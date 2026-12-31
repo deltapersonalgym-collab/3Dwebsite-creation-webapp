@@ -1,4 +1,4 @@
-import type { SiteDocument } from '@mirai/site-schema';
+import { ID_PATTERN, type SiteDocument } from '@mirai/site-schema';
 
 /** 生成に渡す事業情報（M02 の business_facts） */
 export interface FactInput {
@@ -79,6 +79,8 @@ export function findUnsupportedClaims(
   const verified = facts.filter((f) => f.status === 'verified');
   const out: ClaimViolation[] = [];
   for (const { path, text } of texts) {
+    // IDs are random: "sec_4no1xk27qa" is not "No.1"
+    if (ID_PATTERN.test(text)) continue;
     for (const [re, kind] of [
       [PRICE, 'price'],
       [PROOF, 'proof'],
