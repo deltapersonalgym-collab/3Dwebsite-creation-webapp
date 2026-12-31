@@ -157,9 +157,12 @@ export interface EngineCallbacks {
   onInfo?(info: EngineInfo): void;
   onHotspots?(positions: HotspotPosition[]): void;
   onModelError?(error: unknown): void;
-  /** Everything the first settings asked for has been loaded and drawn (or failed). */
+  /**
+   * Everything the first settings asked for has been loaded and drawn (or failed). Comes again when the
+   * browser has given back the graphics context that it took away.
+   */
   onReady?(): void;
-  /** The browser took the graphics context away and did not give it back. */
+  /** The browser took the graphics context away, and has not given it back so far. */
   onLost?(): void;
   /** A file of the scene could not be loaded, and something else stands in its place. */
   onMissing?(): void;
@@ -726,6 +729,8 @@ export function createEngine(
 
   let pending = 0;
   let ready = false;
+  /** The browser has taken the graphics context away. */
+  let lost = false;
   function begin() {
     pending++;
   }
@@ -735,7 +740,7 @@ export function createEngine(
     refit();
     emitInfo();
     kick();
-    if (pending === 0 && !ready) void prepare();
+    if (pending === 0 && !ready && !lost) void prepare();
   }
 
   let preparing = false;
@@ -748,7 +753,7 @@ export function createEngine(
     // What has been added meanwhile brings us back here
     if (disposed || pending > 0) return;
     requestAnimationFrame(() => {
-      if (disposed || ready) return;
+      if (disposed || ready || lost) return;
       ready = true;
       goal = viewAt(position);
       view = { ...goal };
@@ -774,7 +779,7 @@ export function createEngine(
       const compiled = renderer.compileAsync(scene3, camera);
       renderer.setRenderTarget(null);
       await compiled;
-      if (disposed) break;
+      if (disposed || lost) break;
     }
     behind?.dispose();
   }
@@ -1200,17 +1205,28 @@ export function createEngine(
   }
 
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
+  function halt() {
+    if (raf) cancelAnimationFrame(raf);
+    if (resting) clearTimeout(resting);
+    if (idle) clearTimeout(idle);
+    if (lostTimer) clearTimeout(lostTimer);
+    raf = 0;
+    resting = idle = lostTimer = null;
+  }
   const onContextLost = (e: Event) => {
     e.preventDefault();
+    halt();
+    lost = true;
+    ready = false;
     lostTimer = setTimeout(() => callbacks.onLost?.(), 3000);
   };
   const onContextRestored = () => {
-    if (lostTimer) clearTimeout(lostTimer);
+    halt();
+    lost = preparing = false;
     lighting.reset();
     look = '';
+    // Like the first time: the shaders are compiled on the side, and then onReady tells of the picture
     applySettings();
-    dirty = true;
-    kick();
   };
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
@@ -1349,10 +1365,7 @@ export function createEngine(
     }),
     dispose() {
       disposed = true;
-      if (raf) cancelAnimationFrame(raf);
-      if (resting) clearTimeout(resting);
-      if (idle) clearTimeout(idle);
-      if (lostTimer) clearTimeout(lostTimer);
+      halt();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       main.clear();

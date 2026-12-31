@@ -5,6 +5,7 @@ import {
   type Page as SitePageDef,
 } from '@mirai/site-schema';
 import { expect, test, type BrowserContext, type Cookie, type Page } from '@playwright/test';
+import { SITE_STRINGS } from '../src/site-renderer/strings';
 import { buildTestGlb } from '../test/glb';
 import { PNG_1x1 } from '../test/factories';
 import { Studio, write } from './studio';
@@ -329,6 +330,48 @@ test('動きを減らす設定では静止表示になり、主要な操作は�
   await ready(page);
   await page.getByRole('button', { name: '次へ' }).click();
   await expect(s).toHaveAttribute('data-step', '1');
+});
+
+test('the 3D comes back when the browser gives back the graphics context, or when somebody asks', async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  const { base } = await sceneSite(page, '描画が失われたサイト');
+  await page.goto(`${base}/r1`);
+  await ready(page);
+  const s = sceneEl(page);
+  const S = SITE_STRINGS.ja.scene;
+  const stage = s.locator('.site-scene__stage');
+  const take = () =>
+    s.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const context = canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+      Object.assign(window, { giveBack: () => context.restoreContext() });
+      context.loseContext();
+    });
+  await stage.focus();
+  await take();
+  await expect(s).toHaveAttribute('data-scene-reason', 'context-lost');
+  await expect(s.locator('.site-scene__poster img')).toBeVisible();
+  await expect(s.locator('canvas')).toBeHidden();
+  await expect(s.getByText(S.failed)).toBeAttached();
+  await expect(stage).toBeFocused();
+  const again = s.getByRole('button', { name: S.again });
+  await expect(again).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { giveBack(): void }).giveBack());
+  await ready(page);
+  await expect(s.locator('canvas')).toBeVisible();
+  await expect(s.getByText(S.shown)).toBeAttached();
+  await expect(again).toHaveCount(0);
+  await expect(stage).toBeFocused();
+
+  // It does not have to come back: a new start takes a new context
+  await take();
+  await again.click();
+  await ready(page);
+  await expect(s.locator('canvas')).toHaveCount(1);
+  await expect(again).toHaveCount(0);
 });
 
 test('WebGL が使えない環境では代替画像・説明・CTAで閲覧できる', async ({ page, context }) => {

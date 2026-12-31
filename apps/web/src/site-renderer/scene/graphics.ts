@@ -34,14 +34,33 @@ function look(): Graphics {
 const ASKED = 'voxigon-3d';
 let asked = false;
 
-/** Somebody wants the 3D although this device is slow with it. Holds for the pages of this tab. */
-export function askFor3d() {
+function remember(value: 'on' | 'again') {
   asked = true;
   try {
-    sessionStorage.setItem(ASKED, 'on');
+    sessionStorage.setItem(ASKED, value);
   } catch {
     // Storage is blocked: it holds for this page
   }
+}
+
+/** Somebody wants the 3D although this device is slow with it. Holds for the pages of this tab. */
+export const askFor3d = () => remember('on');
+
+/** Loads the page anew for somebody who asked for the 3D. */
+export function reloadFor3d() {
+  remember('again');
+  location.reload();
+}
+
+/** Whether this page was loaded anew for the 3D. True only once. */
+export function reloadedFor3d(): boolean {
+  try {
+    if (sessionStorage.getItem(ASKED) !== 'again') return false;
+  } catch {
+    return false;
+  }
+  askFor3d();
+  return true;
 }
 
 /**
