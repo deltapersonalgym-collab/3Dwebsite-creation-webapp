@@ -11,7 +11,6 @@ import {
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { fixedAt } from '@/components/fixed';
 import { useT } from '@/i18n/client';
-import { useLabels } from '@/i18n/labels';
 import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { Segmented } from '../controls';
@@ -197,7 +196,6 @@ export const stillUrl = (kind: 'objects' | 'sets', key: string) => `/studio/${ki
 
 function SceneParts() {
   const t = useT();
-  const labels = useLabels();
   const act = useActions();
   const { source, page } = useDoc();
   const scene = page.scene;
@@ -250,7 +248,7 @@ function SceneParts() {
             <button
               type="button"
               className="vx-tile"
-              onClick={() => act.applySet(setFor(source, page.id, key, labels.section))}
+              onClick={() => act.applySet(setFor(source, page.id, key))}
             >
               <span className="vx-tile__picture vx-tile__picture--set">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

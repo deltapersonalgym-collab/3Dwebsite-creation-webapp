@@ -1,9 +1,11 @@
 import {
   applyOps,
   createScene,
+  createSection,
   createStarterDocument,
   type Scene,
   type ScenePreset,
+  type Section,
   type SiteDocument,
 } from '@mirai/site-schema';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -20,7 +22,7 @@ const template = (key: (typeof TEMPLATE_KEYS)[number]) => buildTemplate(key, { n
 const withSet = (doc: SiteDocument, key: (typeof SETS)[number]) => {
   const page = doc.pages[0]!;
   const { id, alt } = createScene('product_turntable', 'Hana');
-  const scene = { ...setFor(doc, page.id, key, (x) => x.type), id, alt };
+  const scene = { ...setFor(doc, page.id, key), id, alt };
   return applyOps(doc, [{ op: 'set_scene', pageId: page.id, scene }]).document;
 };
 const parts = (doc: SiteDocument) => {
@@ -228,6 +230,41 @@ describe('trying things out', () => {
     const ids = again.sections.map((x) => x.id);
     const told = stepsOf(again.scene).map((x) => ids.indexOf(x.sectionId!));
     expect(told).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('what a ready-made set writes onto the page', () => {
+  const page = (...sections: Section[]) => {
+    const doc = createStarterDocument({ name: 'Hana' });
+    doc.pages[0]!.sections = sections;
+    return doc;
+  };
+  const text = (heading?: string): Section => ({
+    id: createSection('text').id,
+    type: 'text',
+    props: { heading, body: '本文です' },
+  });
+  const headings = ['店のこと', '豆の\n選び方', undefined, '焼き方', '道順'];
+
+  it('names the points of a room by the headings that visitors read', () => {
+    const doc = page(...headings.map(text));
+    const { scene, sections } = parts(withSet(doc, 'room'));
+    // Neither the first section, which one sees already, nor one without a name
+    expect(scene.hotspots!.map((x) => [x.label, x.target])).toEqual([
+      ['豆の選び方', { type: 'section', sectionId: sections[1]!.id }],
+      ['焼き方', { type: 'section', sectionId: sections[3]!.id }],
+      ['道順', { type: 'section', sectionId: sections[4]!.id }],
+    ]);
+  });
+
+  it('describes the steps of the exploded view in the same way', () => {
+    const { scene } = parts(withSet(page(...headings.map(text)), 'exploded'));
+    expect(stepsOf(scene).map((x) => x.caption)).toEqual([
+      '豆の選び方',
+      '分解したところ',
+      '焼き方',
+      '道順',
+    ]);
   });
 });
 

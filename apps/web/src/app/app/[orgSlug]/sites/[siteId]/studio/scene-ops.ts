@@ -1,6 +1,7 @@
 import {
   createScene,
   defaultLang,
+  oneLine,
   openingOf,
   type ObjectTransform,
   type Scene,
@@ -478,27 +479,33 @@ export function setFor(
   doc: SiteDocument,
   pageId: string,
   key: (typeof SETS)[number],
-  labelOf: (section: Section) => string,
 ): sets.SceneDraft {
   const say = sets.sayIn(defaultLang(doc));
   const { sections } = doc.pages.find((p) => p.id === pageId)!;
-  const all = sections.map((x) => ({ sectionId: x.id, label: labelOf(x) }));
-  if (key === 'room') return sets.room(say, all.slice(1, 4));
+  // Visitors read these: the headings of the site, not the names that the studio has for its sections
+  const all = sections.map(({ id, props }) => ({
+    sectionId: id,
+    label: oneLine(('heading' in props && props.heading) || ''),
+  }));
+  if (key === 'room') {
+    const named = all.slice(1).filter((x) => x.label);
+    return sets.room(say, named.slice(0, 3));
+  }
   if (key !== 'exploded') return sets[key](say);
-  // The opening of the page takes a step only where there are not enough other sections
-  const told = all.slice(all.length > 4 ? 1 : 0).slice(0, 4);
-  if (told.length === 4)
-    return sets.exploded(
-      say,
-      told.map((x) => x.sectionId),
-      told.map((x) => x.label),
-    );
-  // Too few sections for its steps: the 3D gets a place of its own, with the words beside it
   const words = [
     say(['全体', 'Overview', '전체']),
     say(['分解したところ', 'Taken apart', '분해한 모습']),
     say(['中の部品', 'The parts inside', '안쪽 부품']),
     say(['組み立てたところ', 'Put back together', '다시 조립한 모습']),
   ];
+  // The opening of the page takes a step only where there are not enough other sections
+  const told = all.slice(all.length > 4 ? 1 : 0).slice(0, 4);
+  if (told.length === 4)
+    return sets.exploded(
+      say,
+      told.map((x) => x.sectionId),
+      told.map((x, i) => x.label || words[i]!),
+    );
+  // Too few sections for its steps: the 3D gets a place of its own, with the words beside it
   return { ...sets.exploded(say, [], words), display: { desktop: 'banner', mobile: 'banner' } };
 }
