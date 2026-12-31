@@ -137,6 +137,8 @@ export function stripClaims(value: unknown, facts: FactInput[], existing?: Set<s
     if (typeof v === 'string') {
       // 利用者が既に書いていた文章（編集で写しただけのもの）は対象外
       if (existing?.has(v)) return v;
+      // An address is no text of the page (flattenTexts), and half an address leads nowhere
+      if (/(^|\.)href$/.test(path)) return v;
       const found = findUnsupportedClaims([{ path, text: v }], facts);
       if (found.length === 0) return v;
       const sentences = v.split(/(?<=[。！？!?\n])/);
