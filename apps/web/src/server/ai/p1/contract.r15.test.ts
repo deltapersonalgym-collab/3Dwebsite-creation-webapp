@@ -2563,6 +2563,9 @@ describe('A clause that is not understood is asked about: never dropped, and nev
     for (const [l, t] of [
       ['ja', '見出しは飛ばして、説明文を短くして'],
       ['ja', 'ボタンは放っておいて、見出しを短くして'],
+      ['ja', 'ボタンをやめて、見出しを短くして'],
+      ['ja', 'ボタンをやめて'],
+      ['ko', '버튼을 빼 주세요'],
       ['en', 'Ignore the heading and shorten the subheading'],
       ['en', 'Get rid of the button and shorten the heading'],
       ['ko', '제목은 건너뛰고 부제목을 줄여 주세요'],
@@ -2577,6 +2580,9 @@ describe('A clause that is not understood is asked about: never dropped, and nev
     for (const [l, t] of [
       ['ja', 'ボタンを削除して'],
       ['ja', 'ボタンの文言を書き直して'],
+      ['ja', 'ボタンを目立たせて'],
+      ['ja', 'ボタンを見直して'],
+      ['ko', '버튼을 눈에 띄게 해 주세요'],
       ['en', 'Remove the button'],
       ['en', 'Rewrite the button text'],
       ['ko', '버튼을 삭제해 주세요'],

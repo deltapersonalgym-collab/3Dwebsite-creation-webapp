@@ -1774,11 +1774,16 @@ export function parseEditRequest(
       if (a.structure.length || a.literals.length) continue;
       if (a.modify.length) {
         // "見出しは飛ばして、本文を短くして", "제목은 건너뛰고 …": next to another clause a verb that isn't known can mean that the text stays. Alone,
-        // it can only be about the text itself (見出しをひねって). In English the verb of a change is known
+        // it can only be about the text itself (見出しをひねって). A button is more than its text (ボタンをやめて, "버튼을 빼 주세요"). In
+        // English the verb of a change is known
         const [first] = g;
-        const u =
-          groups.size > 1 && g.length === 1 && first!.lang !== 'en' && !first!.only ? first! : null;
-        const done = u && shortOrder({ ...u, text: u.text.replace(MARK, '項目') });
+        const button = fieldNames(first!.text, pieces).join() === 'cta';
+        const u = g.length === 1 && first!.lang !== 'en' && !first!.only ? first! : null;
+        const said = (u?.text ?? '').replace(MARK, '項目');
+        const topic = button
+          ? said.replace(/項目\s*を/, '項目は').replace(/項目\s*[을를]/, '項目은')
+          : said;
+        const done = u && (button || groups.size > 1) && shortOrder({ ...u, text: topic });
         const found = done && !reworks(done) && named(u, readAlone(u));
         if (found) return found;
         continue;
