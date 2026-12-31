@@ -304,9 +304,11 @@ function Items({
     ...x,
     place: placeOf(lang, x.key),
   }));
+  const { held } = s.store;
   const shown = states.filter(
-    (x) => all || x.state !== 'approved' || typed.includes(x.place) || s.store.held.has(x.place),
+    (x) => all || x.state !== 'approved' || typed.includes(x.place) || held.has(x.place),
   );
+  const visible = shown.filter((x, i) => i < limit || held.has(x.place));
   const title = t('studio.lang.items', { lang: NATIVE[lang] });
   return (
     <section className="vx-add__group" aria-label={title}>
@@ -318,7 +320,7 @@ function Items({
         </label>
       </header>
       <ul className="vx-tritems" data-testid="translation-items">
-        {shown.slice(0, limit).map((x) => (
+        {visible.map((x) => (
           <Item
             key={x.place}
             state={x}
@@ -331,9 +333,9 @@ function Items({
         ))}
       </ul>
       {shown.length === 0 && <p className="vx-note">{t('studio.lang.allApproved')}</p>}
-      {shown.length > limit && (
+      {shown.length > visible.length && (
         <button type="button" className="vx-btn" onClick={() => setLimit((n) => n + PAGE)}>
-          {t('panels.languages.more', { count: shown.length - limit })}
+          {t('panels.languages.more', { count: shown.length - visible.length })}
         </button>
       )}
     </section>
@@ -367,6 +369,12 @@ function Item({
   /** The translation that was there when the typing began. */
   const [before, setBefore] = useState(state.entry);
   const composing = useRef(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** Held back already when the list opens: this is the text somebody came back for. */
+  const [cameFor] = useState(!!held);
+  useEffect(() => {
+    if (cameFor) field.current?.scrollIntoView({ block: 'center' });
+  }, [cameFor]);
   const source = textOf(state.source);
   const leftOut = !!state.entry && !saved;
   const write = (text: string) => {
@@ -391,6 +399,7 @@ function Item({
       {canEdit ? (
         // Without a `maxLength`: the browser would cut a longer text without a word
         <textarea
+          ref={field}
           className="vx-textarea"
           rows={state.kind === 'text' ? 1 : 3}
           value={draft ?? held?.text ?? saved}
