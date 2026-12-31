@@ -27,6 +27,7 @@ import {
   adminCli,
   apiSignUp,
   ask3d,
+  byScreenshot,
   fetchSite,
   PASSWORD,
   SiteApi,
@@ -72,7 +73,9 @@ async function newAccount(
 /** Everything the policy blocked in the pages of this context, from the page's event and from the console */
 async function watchViolations(context: BrowserContext): Promise<string[]> {
   const found: string[] = [];
-  await context.exposeBinding('__cspViolation', (_source, v: string) => void found.push(v));
+  await context.exposeBinding('__cspViolation', (_source, v: string) => {
+    if (!byScreenshot(context, v)) found.push(v);
+  });
   await context.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) => {
       const w = window as unknown as { __cspViolation: (v: string) => void };
@@ -81,7 +84,8 @@ async function watchViolations(context: BrowserContext): Promise<string[]> {
   });
   // The console also carries what is blocked inside a worker or a frame
   context.on('console', (m) => {
-    if (/content security policy/i.test(m.text())) found.push(`console: ${m.text()}`);
+    if (/content security policy/i.test(m.text()) && !byScreenshot(context, m.text()))
+      found.push(`console: ${m.text()}`);
   });
   return found;
 }
@@ -320,8 +324,7 @@ test.describe('response headers', () => {
 
 /** What an authenticator app reads from the QR code on the screen */
 async function scan(qr: Locator): Promise<URL> {
-  // To hide the caret Playwright adds a style to the page, which the policy of the page refuses in WebKit
-  const { data, info } = await sharp(await qr.screenshot({ caret: 'initial' }))
+  const { data, info } = await sharp(await qr.screenshot())
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });

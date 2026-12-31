@@ -44,7 +44,9 @@ interface Overview {
   invoices: { id: string; total: number; amountPaid: number; status: string }[];
 }
 
-const xff = () => (test.info().project.name === 'desktop' ? '203.0.113.16' : '203.0.113.26');
+// An address may sign up ten times an hour. The second attempt of a failed group needs ten more
+const xff = () =>
+  `203.0.113.${(test.info().project.name === 'desktop' ? 16 : 26) + 100 * test.info().retry}`;
 const rand = () => Math.random().toString(36).slice(2, 8);
 
 /** 登録の回数制限の枠をほかの試験と分けて登録し、Cookie を返す */
@@ -489,7 +491,8 @@ test.describe.serial('契約・請求（R09）', () => {
     await expect(state(page)).toHaveText('契約中');
     await expect(page.getByTestId('contract-banner')).toHaveCount(0);
     await waitState(req, owner.org.id, 'active', 'team');
-    await page.reload();
+    // Firefox drops a reload when the page finishes a refresh of its own at that moment
+    await expect(async () => void (await page.reload())).toPass({ timeout: 20_000 });
     await expect(state(page)).toHaveText('契約中');
     await expect(page.getByTestId('contract-banner')).toHaveCount(0);
     expect((await createSite(req, owner.org.id, '回復後のサイト')).status()).toBe(200);

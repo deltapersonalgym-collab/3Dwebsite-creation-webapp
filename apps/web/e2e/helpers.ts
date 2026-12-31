@@ -127,6 +127,19 @@ export async function withoutChip(on: Page | BrowserContext) {
   });
 }
 
+/**
+ * Whether a line about the content policy comes from a screenshot. In WebKit Playwright puts a style of its own on
+ * the page for every one, which our policy refuses. Chromium and Firefox check the same pages without an exception.
+ */
+export function byScreenshot(on: Page | BrowserContext, line: string) {
+  const browser = 'browser' in on ? on.browser() : on.context().browser();
+  if (browser?.browserType().name() !== 'webkit') return false;
+  return (
+    line.startsWith('Refused to apply a stylesheet because') ||
+    line.endsWith('style-src-elem blocked inline')
+  );
+}
+
 /** サイトの下書きを API で編集する（基準版を追跡する） */
 export class SiteApi {
   head = '';

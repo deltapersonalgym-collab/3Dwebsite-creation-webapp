@@ -31,8 +31,8 @@ again timeout --kill-after=10 180 "${playwright[@]}" install "$browser" || exit 
 # As root from the start, so that the limit also reaches apt
 root=(sudo env "PATH=$PATH" DEBIAN_FRONTEND=noninteractive timeout --kill-after=10 180)
 again "${root[@]}" "${playwright[@]}" install-deps "$browser" || exit 1
-# Firefox draws 3D with the libraries of the system, the other two bring their own
-[[ $browser != firefox ]] || set -- "$@" libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+# Firefox draws 3D with the libraries of the system and needs a screen, the other two bring their own
+[[ $browser != firefox ]] || set -- "$@" xvfb libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
 if (($#)); then
   again "${root[@]}" apt-get install -y --no-install-recommends "$@" || exit 1
 fi

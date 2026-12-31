@@ -113,8 +113,9 @@ jobs:
         run: .github/scripts/install-browser.sh fonts-noto-cjk
         env:
           BROWSER: ${{ matrix.browser }}
+      # Firefox draws 3D only on a screen, so it gets a pretended one
       - name: E2E
-        run: pnpm test:e2e --shard=${{ matrix.part }}/3
+        run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a -s "-screen 0 1600x1200x24"' || '' }} pnpm test:e2e --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

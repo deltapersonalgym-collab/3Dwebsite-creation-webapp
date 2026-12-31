@@ -6,6 +6,7 @@ import {
   adminCli,
   apiSignUp,
   ask3d,
+  byScreenshot,
   expectNoHorizontalOverflow,
   expectUsable,
   ownAddress,
@@ -64,7 +65,8 @@ function errorsOf(page: Page) {
   const all: string[] = [];
   page.on('console', (m) => {
     // A software renderer complains about its own speed
-    if (m.type() === 'error' && !/GL Driver Message|GPU stall/.test(m.text())) all.push(m.text());
+    if (m.type() !== 'error' || /GL Driver Message|GPU stall/.test(m.text())) return;
+    if (!byScreenshot(page, m.text())) all.push(m.text());
   });
   page.on('pageerror', (e) => void all.push(e.message));
   return all;
@@ -73,7 +75,12 @@ function errorsOf(page: Page) {
 /** Everything that the page asks for, from now on. */
 function requestsOf(page: Page) {
   const all: { method: string; url: string }[] = [];
-  page.on('request', (r) => all.push({ method: r.method(), url: r.url() }));
+  page.on('request', (r) => {
+    // What the policy refuses is on the console as well, where only the style of a screenshot is let through
+    if (r.url().endsWith('/api/csp-report') && byScreenshot(page, 'style-src-elem blocked inline'))
+      return;
+    all.push({ method: r.method(), url: r.url() });
+  });
   return {
     /** What left the browser although nothing may: the page itself and its files are only read. */
     sent: () =>

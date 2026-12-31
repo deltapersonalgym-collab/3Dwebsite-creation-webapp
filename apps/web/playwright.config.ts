@@ -26,6 +26,8 @@ const BROWSERS: Record<string, object> = {
   chromium: devices['Desktop Chrome'],
   firefox: {
     ...devices['Desktop Firefox'],
+    // Without a screen Firefox has no 3D at all. xvfb-run gives it one
+    headless: !process.env.DISPLAY,
     // The machines of the tests have no graphics chip
     launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
   },
