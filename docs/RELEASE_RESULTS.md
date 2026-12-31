@@ -2,22 +2,22 @@
 
 [正式リリースの受け入れ試験](RELEASE_ACCEPTANCE.md)の出荷手順 1（候補版を固定し、R01〜R12 の記録を1枚の結果表からたどれるようにする）のための表。各行の詳細は工程の証跡にある。顧客のデータや個人情報を含む証跡はリポジトリに置かない（ここにあるのは架空のデータの試験の記録だけ）。
 
-<!-- RC2 -->
-## RC2（2026-12-23）
+<!-- RC3 -->
+## RC3（2026-12-31）
 
-> 下の表は `a5620d7` の結果。その後に積んだ `748a3a8`（公開したページの 3D をまとめて読む、T-152）と `5b24978`（画面の試験の道具だけ） は、全体の検証の途中で中断している（[証跡](evidence/launch/README.md) 3 章）。
+> RC2（2026-12-23、`a937f6d`〜`a5620d7`）に、独立監査 14 回目の修正の後の見直し（44 件）と、Firefox・Safari の仕組みでの修正を足したもの。違いは [見直しの記録](evidence/launch/self-review/README.md)。
 
-**判定：公開待ち。** 実装と、外部入力なしでできる自己検証は済んだ。独立監査 14 回目は差し戻しで、29 件の指摘を直した（[audit-14](evidence/launch/audit-14/README.md)）。再監査、実際のサービスと実機での確認、R01・R03 が残る。
+**判定：公開待ち。** 実装と、外部入力なしでできる自己検証は済んだ。独立監査 14 回目は差し戻しで、29 件の指摘を直した（[audit-14](evidence/launch/audit-14/README.md)）。その後の見直しの 44 件も直した。再監査、実際のサービスと実機での確認、R01・R03 が残る。
 
 | 項目 | 値 |
 |---|---|
-| コミット | `a5620d70ab521456e56b517b0380013cbf66f346`（ブランチ `claude/gallant-knuth-l4wfbn`） |
-| DB の移行 | `0000`〜`0029`。前進のみ |
+| コミット | `58f036d48d81f906e10f2aba4ced1669f9b11463`（ブランチ `claude/gallant-knuth-l4wfbn`） |
+| DB の移行 | `0000`〜`0030`。前進のみ |
 | 設計スキーマ | v3（v1・v2 のサイトは読み込むときに移行） |
 | 推論 | 使わない（`AI_DRIVER=none`、T-128）。付けるときの既定は `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off` |
 | 演出と拡張 | three.js 0.187.0。SDK `@voxigon/extension-sdk` 1.0.0、公式の拡張 `voxigon.ga4`・`voxigon.hubspot-forms`・`voxigon.slack-notify` |
 | 配備の案 | Fly.io `sin`・Neon・Tigris・Resend・Stripe（T-127、[LAUNCH.md](LAUNCH.md)） |
-| 試験 | 単体・結合 7,269 件、画面の試験 248 件が合格、失敗 0（端末限定の skip 50）。接続プール越しの結合試験とイメージの組み立ては CI。Neon は本物の一時プロジェクトでも確かめた。詳しくは [証跡](evidence/launch/README.md) |
+| 試験 | 単体・結合 8,168 件、画面の試験 305 件が合格、失敗 0（端末限定の skip 53）。CI では Firefox と WebKit でも画面の試験を流す。接続プール越しの結合試験とイメージの組み立ては CI。Neon は本物の一時プロジェクトでも確かめた。詳しくは [証跡](evidence/launch/README.md) |
 
 状態は「自己検証済み」（実装者の試験に合格。独立監査の合格ではない）、「一部」（外部入力が必要な部分を残す）、「未達」。AI を使わずに公開するので、AI の部分は R03 が合格してから付ける。
 
@@ -26,7 +26,7 @@
 | R01 初回制作 | 一部 | アカウントなしで作り始め、登録して引き継ぎ、公開するまで（`try.spec.ts`・`new-site.spec.ts`・[通し稽古](evidence/launch/rehearsal.md)）。模擬の推論での初稿（`ai.spec.ts`） | 初見の利用者3名（D-06）、実モデル（D-05） |
 | R02 部分編集・CMS | 自己検証済み（AI の部分は模擬） | `visual-editor.spec.ts`・`scene.spec.ts`・`cms.spec.ts`・`p1-render-review.spec.ts`、`server/ai/p1/` の契約の試験 | P1 の再監査、実モデル（D-05） |
 | R03 AI品質と原価 | **未達・保留** | 模擬の推論での扱いだけ（[P1-ai.md](evidence/P1-ai.md)） | 本番の候補のモデルでの評価（D-05） |
-| R04 デザイン・表示 | 一部 | 3系統と8つの見本を 390×664 から 1920×1080 まで（`scene.spec.ts`・`public-pages.spec.ts`）。動きの軽減・WebGL なし・キーボード・axe の重大 0 | 実機と Safari・Firefox、ブランド担当のレビュー（D-04） |
+| R04 デザイン・表示 | 一部 | 3系統と8つの見本を 390×664 から 1920×1080 まで（`scene.spec.ts`・`public-pages.spec.ts`）。動きの軽減・WebGL なし・キーボード・axe の重大 0。Firefox と WebKit でも同じ試験（[記録](evidence/launch/browsers.md)） | 実機（iPhone・Mac の Safari を含む）、ブランド担当のレビュー（D-04） |
 | R05 公開・復元 | 一部 | `publish.spec.ts`・`p0-reapproval.spec.ts`・`d14-approval.spec.ts`、代役の証明書での独自ドメイン（[通し稽古](evidence/launch/rehearsal.md)） | 実ドメインの HTTPS（D-01・D-07） |
 | R06 SEO・LLMO | 一部 | `growth.spec.ts`。言語ごとの題名・説明・404・サイトマップ | 実際の検索データ（D-08） |
 | R07 問い合わせ・計測 | 一部 | `growth.spec.ts`・`extensions.spec.ts`。通知の宛先の承諾、送った人の言語での返信 | 実メール（D-03）、公式連携の実サービス（D-09） |
@@ -36,7 +36,7 @@
 | R11 性能・可用性 | 自己検証済み（手元の環境） | 代表3サイト（launch・story・showroom）を各5回：LCP の中央値 0.76 秒、CLS 0。遅い回線・同時の閲覧と AI の編集・推論の停止・素材の失敗は `perf.spec.ts`。DB・保存先・メールの停止は結合試験 | 本番の配備先での値（D-01）、監視（D-12） |
 | R12 本番運用・災害復旧 | 一部 | 手順書だけで空の環境に配備した（[通し稽古](evidence/launch/rehearsal.md)）。消したファイルの復元（`files restore`）、データベースのバックアップと復元（[DATABASE.md](DATABASE.md) 4章）を、本物の Neon の一時プロジェクトで演習した（[記録](evidence/launch/db/README.md) 6章）。RC1 では、素材を含む復元の演習まで（下の表） | 本番のプロジェクトでの時刻を選んだ復元、Tigris での復元、連絡先（D-01・D-12） |
 
-<!-- /RC2 -->
+<!-- /RC3 -->
 
 ## RC1（2026-12-08）
 
