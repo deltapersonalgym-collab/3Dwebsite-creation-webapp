@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { getUiLocale } from '@/i18n/server';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { displayFont, textFont } from '@/lib/fonts';
+import { LostScripts } from './LostScripts';
 import './globals.css';
 
 /**
@@ -20,6 +21,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const locale = await getUiLocale();
   return (
     <html lang={locale} className={`${textFont.variable} ${displayFont.variable}`}>
+      <head>
+        <LostScripts />
+      </head>
       <body>{children}</body>
     </html>
   );

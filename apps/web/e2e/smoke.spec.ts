@@ -27,3 +27,24 @@ test('稼働確認APIが全項目 ok を返す', async ({ request }) => {
   });
   expect(res.headers()['cache-control']).toContain('no-store');
 });
+
+test('a page gets the scripts again that did not arrive, without being loaded anew', async ({
+  page,
+}) => {
+  const lost = new Set<string>();
+  const scripts = /\/_next\/static\/chunks\/.+\.js$/;
+  await page.route(scripts, async (route) => {
+    const url = route.request().url();
+    if (lost.has(url)) return route.continue();
+    lost.add(url);
+    return route.abort();
+  });
+  await page.goto('/login');
+  const submit = page.locator('form [type=submit]');
+  await expect(submit).toBeEnabled({ timeout: 15_000 });
+  expect(lost.size).toBeGreaterThan(3);
+  // Safari would keep on losing them
+  await page.unroute(scripts);
+  await page.reload();
+  await expect(submit).toBeEnabled();
+});
