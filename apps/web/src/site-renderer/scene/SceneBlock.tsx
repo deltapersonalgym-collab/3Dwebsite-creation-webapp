@@ -341,10 +341,13 @@ export function SceneBlock(props: SceneBlockProps) {
     };
   }, [near, posterOnly, held, waiting, starts]);
 
-  // The button that asked for the 3D is gone once it is there. The keyboard goes on with the 3D
+  /** The start button has the keyboard, or had it when it went away. */
+  const onStartRef = useRef(false);
+  // That button is gone once the 3D is there, also when it comes back by itself. The keyboard goes on with the 3D
   useEffect(() => {
-    if (!asked || !interactive) return;
+    if (!interactive || !(asked || onStartRef.current)) return;
     if (keyboardIsFree()) stageRef.current?.focus({ preventScroll: true });
+    onStartRef.current = false;
     setAsked(false);
   }, [asked, interactive]);
 
@@ -610,6 +613,8 @@ export function SceneBlock(props: SceneBlockProps) {
         className="site-scene__button site-scene__button--start"
         // A button that is really disabled would lose the keyboard
         aria-disabled={busy || undefined}
+        onFocus={() => (onStartRef.current = true)}
+        onBlur={() => (onStartRef.current = false)}
         onClick={() => {
           if (busy) return;
           askFor3d();

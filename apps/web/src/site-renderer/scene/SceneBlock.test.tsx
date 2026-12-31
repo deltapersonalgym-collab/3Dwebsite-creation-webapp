@@ -74,7 +74,8 @@ interface Props {
   'data-overlay'?: string;
   'data-scene-state'?: string;
   onClick?(): void;
-  onFocus?(e: object): void;
+  onFocus?(e?: object): void;
+  onBlur?(e?: object): void;
 }
 const elements = (node: ReactNode): ReactElement<Props>[] =>
   Children.toArray(node).flatMap((el) =>
@@ -221,6 +222,16 @@ async function open(
       part('site-scene__hotspots')!.props.onFocus!({ target: i, currentTarget });
       await settle();
     },
+    /** Goes to the button without pressing it. */
+    reach() {
+      page.focus = 'button';
+      part('site-scene__button--start')!.props.onFocus?.();
+    },
+    /** Goes on from the button. */
+    leave(to: string) {
+      page.focus = to;
+      part('site-scene__button--start')!.props.onBlur?.();
+    },
     /** Presses the button with the keyboard. */
     async press() {
       page.focus = 'button';
@@ -340,6 +351,24 @@ describe('3D whose graphics context is gone', () => {
     expect(it.page.focus).toBe('stage');
     expect(engines).toHaveLength(1);
     expect(engines[0]!.visible).toBe(true);
+  });
+
+  it('takes the keyboard from its button, which goes away then', async () => {
+    const it = await open('chip');
+    await it.hear('onReady');
+    await it.hear('onLost');
+    it.reach();
+    await it.hear('onReady');
+    expect(it.now()).toMatchObject({ state: 'ready', button: null });
+    expect(it.page.focus).toBe('stage');
+    // But not from somebody who has only passed by
+    for (const place of ['field', 'body']) {
+      await it.hear('onLost');
+      it.reach();
+      it.leave(place);
+      await it.hear('onReady');
+      expect(it.page.focus).toBe(place);
+    }
   });
 
   it('starts anew in the same page when somebody does not want to wait for that', async () => {
