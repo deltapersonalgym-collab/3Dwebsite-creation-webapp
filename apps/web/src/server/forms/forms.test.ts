@@ -39,7 +39,7 @@ import {
   setWebhookPaused,
   updateFormSettings,
 } from '../services/forms';
-import { deleteAsset, getAsset, uploadAsset } from '../services/assets';
+import { deleteAsset, getAsset, replaceAsset, uploadAsset } from '../services/assets';
 import { checkDraftForPublish, requestPublish } from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
@@ -130,8 +130,9 @@ async function submit(
   return serveSite(req, host, path, deps());
 }
 
-async function seedDoc() {
+async function seedDoc(edit: (doc: ReturnType<typeof editFixtureDoc>) => void = () => undefined) {
   const doc = editFixtureDoc();
+  edit(doc);
   await withOrg(db, owner.ctx.orgId, async (tx) => {
     const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
     const number = site!.draftRevisionNumber + 1;
@@ -704,6 +705,58 @@ describe('a document that is gone although a form is to send it', () => {
       expect(await codes()).toContain('form_document_missing');
     },
   );
+
+  it('does not keep the documents of the other forms from being chosen', async () => {
+    const OTHER = 'sec_form000002';
+    await seedDoc((doc) => {
+      const { sections } = doc.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+      const form = JSON.stringify(sections.find((s) => s.id === FORM));
+      // The fields have IDs of their own
+      sections.push(JSON.parse(form.replaceAll('000001', '000002')));
+    });
+    /** Like the page, which names the documents of the other forms too: a form that is not named sends nothing */
+    const choose = async (sectionId: string, assetId: string | null) => {
+      const { documents } = await getFormSettings(owner.ctx, siteId);
+      const chosen = Object.fromEntries(documents.map((d) => [d.sectionId, d.assetId]));
+      if (assetId) chosen[sectionId] = assetId;
+      else delete chosen[sectionId];
+      const { settings } = await updateFormSettings(owner.ctx, siteId, { documents: chosen });
+      return Object.fromEntries(
+        settings.documents.map((d) => [d.sectionId, d.missing ? 'missing' : d.assetId]),
+      );
+    };
+    const [first, second, next] = [await uploadPdf(), await uploadPdf(), await uploadPdf()];
+    await choose(FORM, first);
+    await choose(OTHER, second);
+
+    await lose(first, 'the asset');
+    expect(await choose(OTHER, next)).toEqual({ [FORM]: 'missing', [OTHER]: next });
+    await lose(next, 'the asset');
+    expect(await choose(OTHER, null)).toEqual({ [FORM]: 'missing' });
+    // A file that is not there cannot be chosen anew
+    await expect(choose(OTHER, next)).rejects.toMatchObject({ code: 'not_found' });
+    expect(await choose(OTHER, second)).toEqual({ [FORM]: 'missing', [OTHER]: second });
+    expect(await choose(FORM, second)).toEqual({ [FORM]: second, [OTHER]: second });
+  });
+
+  it('is replaced by the current version if only the version is gone and the file is chosen again', async () => {
+    const docId = await uploadPdf();
+    await configure({ document: docId });
+    await replaceAsset(owner.ctx, docId, { bytes: PDF, filename: 'new.pdf' });
+    const again = async () => (await configure({ document: docId })).settings.documents;
+    // Somebody who changes something else does not send the new version by that
+    expect(await again()).toMatchObject([{ version: 1, latestVersion: 2, missing: false }]);
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx
+        .update(assetVersions)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(assetVersions.assetId, docId), eq(assetVersions.version, 1))),
+    );
+    expect((await getFormSettings(owner.ctx, siteId)).documents).toMatchObject([
+      { version: 1, missing: true },
+    ]);
+    expect(await again()).toMatchObject([{ version: 2, latestVersion: null, missing: false }]);
+  });
 
   it('cannot come about while the form is online, even if the draft has lost it', async () => {
     const docId = await uploadPdf();

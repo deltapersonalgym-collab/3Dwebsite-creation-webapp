@@ -282,9 +282,14 @@ export async function updateFormSettings(
         .select()
         .from(assets)
         .where(and(eq(assets.id, assetId), eq(assets.orgId, ctx.orgId), isNull(assets.deletedAt)));
+      const prev = before?.documents[sectionId];
+      // The page names the documents of all forms: one that is gone does not keep the others from being chosen
+      if (!asset && prev?.assetId === assetId) {
+        documents[sectionId] = prev;
+        continue;
+      }
       if (!asset || (asset.siteId && asset.siteId !== siteId)) throw notFound('素材');
       if (asset.kind !== 'document') throw refusal(400, 'asset_not_document');
-      const prev = before?.documents[sectionId];
       documents[sectionId] = {
         assetId,
         // 同じ素材のままなら、明示して選び直したときだけ新しい版にする（下の refresh を参照）。
