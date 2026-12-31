@@ -1665,6 +1665,8 @@ export function parseEditRequest(
     if (p.some((u) => readAlone(u).references.length)) return true;
     const [ours, theirs] = [sectionsOf(p), sectionsOf(g)];
     if (theirs.length) return ours.some((x) => !theirs.includes(x));
+    // "메인 비주얼에 제품 페이지로 연결되는 버튼을 추가해 주세요": the verb is about the button, and the section is where it goes
+    if (p.every((u) => describes(u) && new RegExp(`^\\s*${F}`).test(u.follow!))) return false;
     // "Improve the FAQ and add an item" adds no FAQ. In "Shorten the FAQ heading, hide it and improve the hero", the FAQ is hidden
     const { modify, structure } = aggregate(g, ctx);
     return ours.length > 0 && (structure.includes('add') || (after && !modify.length));
@@ -5983,10 +5985,14 @@ const ORDER: Record<Lang, RegExp> = {
   ja: /(?:[てしりくに]|(?<!の)で|する|ます|ください|下さい|たい|ほしい|欲しい|お願い(?:し(?:ます|たい)|いたします|致します)?|しよう|ましょう)(?:です|ね|よ)*\s*$/,
   ko: /(?:[고며서여해줘게기]|주세요|하세요|바랍니다|부탁\S*|합시다|하자|주시고|주고|싶\S*|좋겠\S*)\s*$/,
 };
-/** In Japanese and Korean a verb right in front of a noun describes it ("特長を紹介するよくある質問") */
+/** In Japanese and Korean a verb right in front of a noun describes it ("特長を紹介するよくある質問", "연결되는 버튼") */
+const describes = (u: Unit): boolean =>
+  u.lang !== 'en' &&
+  !!u.follow &&
+  !/^、/.test(u.follow) &&
+  /(?:[るたいうむ]|[는은던한된할될])\s*$/.test(words(u.text));
 const isOrder = (u: Unit): boolean =>
-  ORDER[u.lang ?? 'en'].test(words(u.predText ?? u.text)) &&
-  (u.lang === 'en' || !u.follow || /^、/.test(u.follow) || !/[るたいうむ]\s*$/.test(words(u.text)));
+  ORDER[u.lang ?? 'en'].test(words(u.predText ?? u.text)) && !describes(u);
 /** The clause names a field or a section, and not the whole */
 const namesPart = (u: Unit): boolean =>
   new RegExp(FS).test(u.text) && !new RegExp('\uE000B').test(u.text);

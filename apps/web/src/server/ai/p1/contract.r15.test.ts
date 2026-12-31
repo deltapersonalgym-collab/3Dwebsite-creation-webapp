@@ -1050,6 +1050,19 @@ describe('A clause with a verb of its own is not drawn into the clause next to i
       expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
   });
 
+  it('a verb that describes what is added makes no clause of its own', async () => {
+    const toProduct = { label: 'ZZZ', action: { type: 'page', pageId: 'pg_prod000001' } };
+    for (const [l, t] of [
+      ['ja', 'メインビジュアルに、製品ページへ移動するボタンを1つ追加して'],
+      ['en', 'Add a button that links to the product page to the hero'],
+      ['ko', '메인 비주얼에 제품 페이지로 연결되는 버튼을 하나 추가해 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [update(HERO, { secondaryCta: toProduct })], l);
+      const heading: Output = ['the heading of the hero', [update(HERO, { heading: 'ZZZ' })]];
+      await rejects(site(l), t, ON_PAGE, [heading], l);
+    }
+  });
+
   it('a device that stands in no clause is asked back', () => {
     for (const t of [
       'On mobile, shorten the hero heading and hide the FAQ',
