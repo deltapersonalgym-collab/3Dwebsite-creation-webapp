@@ -2841,6 +2841,69 @@ describe('An exception is a list of parts: all of them stay, or the request is a
       expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
   });
 
+  /** Only one part may change, and a second clause changes the texts of everything: the two contradict each other */
+  const ONLY_ONE: Record<Loc, { part: string[]; limit: string[]; all: string[]; join: string }> = {
+    ja: {
+      part: ['見出し', 'ボタンの文言', 'ボタンの色', 'メインビジュアルの見出し', '見出しとボタン'],
+      limit: ['以外はそのままで', '以外は今のままで', '以外は変えないで', '以外は触らずに'],
+      all: ['全体の文章を丁寧に直して', '全体の文章を短い言葉に直して', '全部の文章を短くして'],
+      join: '、',
+    },
+    en: {
+      part: ['the heading', 'the button label', 'the button color', 'the hero heading'],
+      limit: [
+        'Leave everything alone except',
+        'Keep everything unchanged except',
+        'Change nothing but',
+      ],
+      all: ['rewrite all the texts politely', 'make all the texts shorter', 'rewrite everything'],
+      join: ', and ',
+    },
+    ko: {
+      part: ['제목', '버튼 문구', '버튼 색', '메인 비주얼의 제목'],
+      limit: [
+        ' 이외에는 그대로 두고',
+        ' 말고는 그대로 두고',
+        ' 말고는 바꾸지 말고',
+        ' 외에는 건드리지 말고',
+      ],
+      all: ['전체 문장을 정중하게 바꿔 주세요', '모든 글을 짧게 해 주세요'],
+      join: ' ',
+    },
+  };
+  for (const l of LANGS)
+    it(`${l}: a part that alone may change is not forgotten next to a change of everything`, () => {
+      const { part, limit, all, join } = ONLY_ONE[l];
+      const lost: string[] = [];
+      for (const x of part)
+        for (const y of limit)
+          for (const z of all) {
+            const only = l === 'en' ? `${y} ${x}` : `${x}${y}`;
+            const joined = l === 'ja' ? [`${only}${z}`] : [];
+            for (const t of [...joined, `${only}${join}${z}`, `${only}. ${z}`, `${z}. ${only}`])
+              if (!asked(decide(site(l), t, ON_PAGE, l))) lost.push(t);
+          }
+      expect(lost).toEqual([]);
+    });
+
+  it('controls: a limit goes on when nothing speaks against it', async () => {
+    for (const [l, t] of [
+      ['ja', '見出しだけ、ページ全体で短くして'],
+      ['ja', '見出しだけを、すべてのページで短くして'],
+      ['ja', '見出し以外は変えないで。見出しは全部短くして'],
+      ['en', 'Shorten only the headings on all pages'],
+      ['en', 'Change nothing but the headings. Make all of them shorter'],
+      ['en', 'Rewrite only the hero heading. Everything else stays'],
+      ['ko', '제목만 모든 페이지에서 짧게 해 주세요'],
+      ['ko', '제목 말고는 바꾸지 마세요'],
+      ['ko', '제목 말고는 바꾸지 마세요. 제목을 모두 짧게 해 주세요'],
+      ['ko', '메인 비주얼의 제목 말고는 아무것도 바꾸지 마세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [update(HERO, { heading: 'ZZZ' })], l);
+      await rejects(site(l), t, ON_PAGE, [['more', [update(HERO, { subheading: 'ZZZ' })]]], l);
+    }
+  });
+
   it('controls: an exception from a ban, and what the texts are to be like', async () => {
     for (const [l, t] of [
       ['ja', '今言ったところ以外は変えないで、見出しを短くして'],
