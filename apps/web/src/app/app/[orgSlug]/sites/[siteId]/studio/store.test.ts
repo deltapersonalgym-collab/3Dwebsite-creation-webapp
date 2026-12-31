@@ -1171,6 +1171,185 @@ describe('the question after others have saved', { timeout: 2_000 }, () => {
   });
 });
 
+describe('what is typed while the newest version is loading', { timeout: 2_000 }, () => {
+  const LOADING = 300;
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const page = (changes: object): EditOp[] => [
+    { op: 'update_page', pageId: home.id, changes } as EditOp,
+  ];
+  const { title } = home;
+  /** A question about the heading, and a server that takes its time to hand out the draft. */
+  async function asked() {
+    const all = open();
+    all.server.other(op({ heading: 'theirs' }));
+    all.store.commit(op({ heading: 'mine' }));
+    await settle();
+    expect(all.store.get().conflict).toEqual({ overlapping: [place('heading')] });
+    await wait(1000);
+    const { draft } = all.server;
+    all.server.draft = async () => {
+      const answer = await draft();
+      await new Promise((ok) => setTimeout(ok, LOADING));
+      return answer;
+    };
+    return all;
+  }
+  /** Both ways to give up the own change. */
+  const ways: [string, (store: EditorStore) => void][] = [
+    ['the button', (store) => void store.reload()],
+    ['an undo of the last waiting change', (store) => void store.undo()],
+  ];
+
+  describe.each(ways)('after %s', (_, giveUp) => {
+    it('goes on top of that version, and only the rest is given up', async () => {
+      const { server, store, types } = await asked();
+      giveUp(store);
+      store.commit(op({ subheading: 'since' }));
+      await wait(LOADING + 100);
+      expect(heading(store.get().doc)).toBe('theirs');
+      expect(sub(store.get().doc)).toBe('since');
+      expect(store.get()).toMatchObject({ save: 'saved', conflict: null });
+      expect(server.head.document).toEqual(store.get().doc);
+      expect(types()).toEqual(['reloaded']);
+      await store.undo();
+      await wait(100);
+      expect(sub(server.head.document)).toBe(sub(doc0));
+      expect(heading(server.head.document)).toBe('theirs');
+    });
+
+    it('stays when the typing still goes on', async () => {
+      const { server, store } = await asked();
+      giveUp(store);
+      await wait(LOADING - 50);
+      store.type('title', page({ title: 'sin' }));
+      await wait(100);
+      expect(store.get().doc.pages[0]!.title).toBe('sin');
+      store.type('title', page({ title: 'since' }));
+      await wait(1000);
+      expect(server.head.document.pages[0]!.title).toBe('since');
+      expect(heading(server.head.document)).toBe('theirs');
+    });
+
+    it('is asked about when it goes over what the others have saved', async () => {
+      const { server, store, types } = await asked();
+      giveUp(store);
+      store.commit(op({ subheading: 'since' }));
+      store.type('heading', op({ heading: 'since' }));
+      await wait(LOADING + 100);
+      expect(store.get().conflict).toEqual({ overlapping: [place('heading')] });
+      expect(heading(server.head.document)).toBe('theirs');
+      expect(types()).toEqual([]);
+      await wait(1000);
+      void store.merge();
+      await wait(LOADING + 100);
+      expect(heading(server.head.document)).toBe('since');
+      expect(sub(server.head.document)).toBe('since');
+    });
+
+    it('stays when that version cannot be loaded', async () => {
+      const { server, store, types } = await asked();
+      server.draft = async () => lost();
+      giveUp(store);
+      store.commit(op({ subheading: 'since' }));
+      await wait(LOADING + 100);
+      expect(types()).toEqual(['refused']);
+      expect(store.get().save).toBe('conflict');
+      expect(sub(store.get().doc)).toBe('since');
+    });
+  });
+
+  it('gives up what was being typed when the button was pressed', async () => {
+    const { server, store } = await asked();
+    store.type('title', page({ title: 'before' }));
+    void store.reload();
+    await wait(LOADING + 1000);
+    expect(store.get().doc).toEqual(server.head.document);
+    expect(server.head.document.pages[0]!.title).toBe(title);
+    expect(store.get().canUndo).toBe(true);
+    expect(server.calls.filter((c) => c === 'edit').length).toBe(1);
+  });
+
+  it('says when it had its place in what was given up', async () => {
+    const { server, store, types } = await asked();
+    const section = createSection('text');
+    store.commit([{ op: 'add_section', pageId: home.id, section, index: 1 } as EditOp]);
+    void store.reload();
+    store.commit([
+      {
+        op: 'update_section',
+        pageId: home.id,
+        sectionId: section.id,
+        changes: { props: { heading: 'since' } },
+      } as EditOp,
+    ]);
+    await wait(LOADING + 100);
+    expect(types()).toEqual(['mergedPartly']);
+    expect(store.get().save).toBe('saved');
+    expect(store.get().doc).toEqual(server.head.document);
+  });
+
+  it('is not given up by a second answer to a double click', async () => {
+    const { server, store, types } = await asked();
+    void store.reload();
+    await wait(50);
+    void store.reload();
+    await wait(LOADING - 30);
+    store.commit(op({ subheading: 'since' }));
+    await wait(1000);
+    expect(sub(server.head.document)).toBe('since');
+    expect(types()).toEqual(['reloaded']);
+  });
+
+  it('is asked about after "Overwrite with mine" too, also in the middle of a word', async () => {
+    const { server, store } = open();
+    server.other(op({ heading: 'theirs' }));
+    store.commit(op({ subheading: 'mine' }));
+    await settle();
+    expect(store.get().conflict).toEqual({ overlapping: [] });
+    const { draft } = server;
+    server.draft = async () => {
+      const answer = await draft();
+      await new Promise((ok) => setTimeout(ok, LOADING));
+      return answer;
+    };
+    void store.merge();
+    await wait(LOADING - 50);
+    store.type('heading', op({ heading: 'since' }));
+    await wait(2000);
+    expect(store.get().conflict).toEqual({ overlapping: [place('heading')] });
+    expect(heading(server.head.document)).toBe('theirs');
+  });
+
+  it('is asked about while it is under the pointer, and no longer once that is let go', async () => {
+    const { server, store, types } = await asked();
+    void store.reload();
+    store.preview(op({ heading: 'since' }));
+    await wait(LOADING + 100);
+    expect(store.get().conflict).toEqual({ overlapping: [place('heading')] });
+    expect(heading(store.get().doc)).toBe('since');
+    store.preview(null);
+    await wait(LOADING + 100);
+    expect(store.get()).toMatchObject({ save: 'saved', conflict: null });
+    expect(store.get().doc).toEqual(server.head.document);
+    expect(types()).toEqual(['reloaded']);
+  });
+
+  it('is asked about when a proposal comes back with what others have saved', async () => {
+    const { server, store } = open();
+    void store.adopt(async () => {
+      server.other(op({ heading: 'theirs' }));
+      const { id, number, document } = server.other(op({ subheading: 'proposal' }), 'ai');
+      await new Promise((ok) => setTimeout(ok, LOADING));
+      return { revision: { id, number }, document, changed: true };
+    });
+    await wait(LOADING - 50);
+    store.type('heading', op({ heading: 'since' }));
+    await wait(2000);
+    expect(store.get().conflict).toEqual({ overlapping: [place('heading')] });
+    expect(heading(server.head.document)).toBe('theirs');
+  });
+});
+
 describe('a connection that loses answers', { timeout: 2_000 }, () => {
   it('takes back on the server what may have arrived there', async () => {
     const { server, store, events } = open();
@@ -1549,8 +1728,9 @@ describe('random sessions', () => {
     }
 
     private look() {
-      const { settled, save, head } = this.store.get();
-      for (const [, text] of texts(settled)) this.knows.add(text);
+      const { doc, settled, save, head } = this.store.get();
+      // What is being typed hides the text below it
+      for (const [, text] of texts(doc)) this.knows.add(text);
       if (save === 'saved' && !deepEqual(settled, this.server.revs[head.number - 1]!.document))
         this.harm(`${this.name} reads "saved" and sees something else than version ${head.number}`);
     }

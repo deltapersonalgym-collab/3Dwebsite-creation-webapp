@@ -131,8 +131,13 @@ export class EditorStore {
   private queue: Job[] = [];
   private past: Step[] = [];
   private future: Step[] = [];
-  /** Change under the pointer or being typed, and the document that shows it. */
-  private gesture: { ops: EditOp[]; on: SiteDocument; doc: SiteDocument } | null = null;
+  /** Change under the pointer or being typed, with its places and the document that shows it. */
+  private gesture: {
+    ops: EditOp[];
+    targets: Target[];
+    on: SiteDocument;
+    doc: SiteDocument;
+  } | null = null;
   private burst: { key: string; ops: EditOp[]; summary?: string; timer: Timer } | null = null;
   private running = false;
   /** The server is making a revision on its own. Changes wait until it is done. */
@@ -201,8 +206,6 @@ export class EditorStore {
   }
 
   private publish(patch: Partial<EditorState> = {}) {
-    // The document changed under the gesture: put the gesture on the new one, if it still fits
-    if (this.gesture && this.gesture.on !== this.local) this.show(this.gesture.ops);
     this.state = {
       ...this.state,
       ...patch,
@@ -225,16 +228,14 @@ export class EditorStore {
 
   private setLocal(doc: SiteDocument) {
     this.local = share(this.local, doc);
+    // The document changed under the gesture: put the gesture on the new one, if it still fits
+    if (this.gesture && this.gesture.on !== this.local) this.show(this.gesture.ops);
   }
 
-  private show(ops: EditOp[] | null): boolean {
-    if (!ops) {
-      this.gesture = null;
-      return true;
-    }
+  private show(ops: EditOp[]): boolean {
     try {
-      const doc = applyOps(this.local, ops).document;
-      this.gesture = { ops, on: this.local, doc: share(this.state.doc, doc) };
+      const { document, targets } = applyOps(this.local, ops);
+      this.gesture = { ops, targets, on: this.local, doc: share(this.state.doc, document) };
       return true;
     } catch {
       if (this.gesture?.on !== this.local) this.gesture = null;
@@ -247,7 +248,10 @@ export class EditorStore {
   /** Shows a change while a pointer is down. Pass null to take it away again. */
   preview(ops: EditOp[] | null): boolean {
     if (this.burst) this.finish();
-    if (!ops && !this.gesture) return true;
+    if (!ops) {
+      if (this.gesture) this.cancel();
+      return true;
+    }
     if (!this.show(ops)) return false;
     this.publish();
     return true;
@@ -261,12 +265,12 @@ export class EditorStore {
     try {
       result = applyOps(this.local, ops);
     } catch (e) {
-      this.publish();
+      this.goAhead();
       this.emit({ type: 'invalid', error: e });
       return false;
     }
     if (deepEqual(result.document, this.local)) {
-      this.publish();
+      this.goAhead();
       return true;
     }
     const step: Local = { kind: 'local', ops, inverse: result.inverse, summary };
@@ -316,7 +320,7 @@ export class EditorStore {
     if (this.burst) clearTimeout(this.burst.timer);
     this.burst = null;
     this.gesture = null;
-    this.publish();
+    this.goAhead();
   }
 
   /** Undoes a running burst. The server never hears of it, and redo brings it back. */
@@ -364,7 +368,7 @@ export class EditorStore {
     // A change that was never sent disappears. One the server has, or may have, is undone there.
     if (at >= 0) this.queue.splice(at, 1);
     else this.enqueue('undo', step, result.targets);
-    this.afterQueueChange();
+    this.goAhead();
   }
 
   async redo(): Promise<void> {
@@ -398,10 +402,11 @@ export class EditorStore {
       this.past.push(again);
       this.enqueue('edit', again, result.targets);
     }
-    this.afterQueueChange();
+    this.goAhead();
   }
 
-  private afterQueueChange() {
+  /** Goes on after something of one's own was taken back or done again. */
+  private goAhead() {
     const conflict = this.halted === 'conflict';
     if (!this.queue.length && !conflict) {
       // Nothing waits for a connection or a login any more
@@ -410,7 +415,7 @@ export class EditorStore {
     }
     this.publish();
     // Nothing of one's own is left to protect
-    if (!this.queue.length && conflict) void this.reload();
+    if (!this.queue.length && !this.gesture && conflict) void this.reload();
     else void this.drain();
   }
 
@@ -810,17 +815,22 @@ export class EditorStore {
     this.publish();
   }
 
-  /** Every waiting change counts, and what others did is only known since the question was asked. */
+  /**
+   * Every waiting change counts, also the one that is being made. What others did is only known since
+   * the question was asked.
+   */
   private overlapping(): Target[] | null {
     const mine = new Set(this.queue.flatMap((j) => j.targets));
-    return this.theirs && clashingTargets([...mine], this.theirs, this.confirmed.doc, this.local);
+    this.gesture?.targets.forEach((t) => mine.add(t));
+    const doc = this.gesture?.doc ?? this.local;
+    return this.theirs && clashingTargets([...mine], this.theirs, this.confirmed.doc, doc);
   }
 
   private question(): EditorState['conflict'] {
     if (this.halted !== 'conflict') return null;
     const before = this.state.conflict;
     // Everything was taken back, and the newest version is on its way
-    if (before && !this.queue.length) return before;
+    if (before && !this.queue.length && !this.gesture) return before;
     const overlapping = this.overlapping();
     if (before && overlapping?.some((t) => !before.overlapping?.includes(t)))
       this.deafUntil = Date.now() + READING;
@@ -870,21 +880,33 @@ export class EditorStore {
     if ((await this.flush()) && complete) this.emit({ type: 'merged' });
   }
 
-  /** Gives up the waiting changes and shows what is on the server. */
-  async reload(): Promise<DraftPayload | null> {
+  /**
+   * Gives up the waiting changes and shows what is on the server. What is done while that is loading
+   * comes after this decision, so it goes on top.
+   */
+  async reload(): Promise<void> {
+    this.finish();
+    const given = new Set(this.queue);
     while (this.running) await new Promise<void>((ok) => this.waiters.push(ok));
     let latest;
     try {
       latest = await this.api.draft();
     } catch (e) {
-      this.refuse(e);
-      return null;
+      return this.refuse(e);
     }
-    this.begin(latest, { savedAt: Date.now() });
+    // Decided in another way in the meantime
+    if (this.halted !== 'conflict' || latest.revision.number < this.confirmed.head.number) return;
+    this.queue = this.queue.filter((j) => !given.has(j));
+    this.keepOnlyWaiting();
+    // What was done to something that is given up goes with it
+    const complete = this.replay();
+    if (!complete) this.emit({ type: 'mergedPartly' });
+    const joined = this.join(latest);
+    this.publish(joined ? { savedAt: Date.now() } : {});
+    if (complete && joined) this.emit({ type: 'reloaded', number: latest.revision.number });
     this.wake();
     void this.loadRevisions();
-    this.emit({ type: 'reloaded', number: latest.revision.number });
-    return latest;
+    void this.drain();
   }
 
   /** Starts from a draft of the server, without anything that was done before. */
