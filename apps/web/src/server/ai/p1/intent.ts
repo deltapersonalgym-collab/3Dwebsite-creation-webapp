@@ -158,6 +158,10 @@ export interface EditIntent {
   prohibit: Prohibition[];
   /** 変えないように頼まれたが、項目として読めなかったもの */
   keepUnknown: string[];
+  /** Exceptions with a part that isn't read */
+  unreadExceptions: string[];
+  /** Bans that no check comes out of */
+  unguarded: EditRequest['unguarded'];
   /** 名指ししたページと役割 */
   pageRefs: PageRef[];
   /** 「URL を変えて」（ページの URL かボタンのリンク先か決まらない） */
@@ -269,6 +273,8 @@ function intentOf(req: EditRequest): EditIntent {
     quantity: req.quantity,
     prohibit: req.prohibit,
     keepUnknown: req.keepUnknown,
+    unreadExceptions: req.unreadExceptions,
+    unguarded: req.unguarded,
     pageRefs: req.pageRefs,
     urlAmbiguous: req.urlAmbiguous,
     clauses: req.clauses.map(intentOf),
@@ -341,6 +347,8 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     quantity: { min: 1, max: 1, explicit: false },
     prohibit: [],
     keepUnknown: [],
+    unreadExceptions: [],
+    unguarded: [],
     pageRefs: [],
     urlAmbiguous: false,
     clauses: [],

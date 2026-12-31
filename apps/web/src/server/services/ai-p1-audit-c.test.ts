@@ -2068,3 +2068,41 @@ describe('Round 15: a part of the request that is not understood', () => {
     await expectAsks({ instruction, scope: [on] }, longPage());
   });
 });
+
+describe('Round 15: exceptions with more than one part, and bans without a check', () => {
+  const on = `page:${HOME}`;
+  const right = out([update(TEXT, { body: '新しい本文です' })], on);
+  const delta = [P(TEXT, 'props.body')];
+  cases([
+    {
+      name: 'the second excepted field is not the only thing that may change',
+      doc: longPage,
+      body: {
+        instruction: 'Rewrite everything except the headings and the buttons',
+        scope: [on],
+      },
+      wrong: out([update(HERO, { primaryCta: cta('新しいボタン') })], on),
+      right,
+      delta,
+    },
+    {
+      name: 'the second excepted section is not removed',
+      doc: longPage,
+      body: { instruction: 'Rewrite everything excluding the hero and the FAQ', scope: [on] },
+      wrong: out([removed(FAQ)], on),
+      right,
+      delta,
+    },
+  ]);
+
+  it.each([
+    'Rewrite everything aside from the first section',
+    '全体を書き直して。最初の部品は除外して',
+    '営業時間を除いて全体を書き直して',
+    'Rewrite the whole page. Do not delete anything.',
+    'ページ全体を書き直して。何も消さないで',
+    '페이지 전체를 다시 써 주세요. 섹션 수는 그대로 두세요',
+  ])('asks before anything is generated: %s', async (instruction) => {
+    await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});

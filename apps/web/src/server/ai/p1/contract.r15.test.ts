@@ -2607,3 +2607,254 @@ describe('A clause that is not understood is asked about: never dropped, and nev
     await accepts(site('ja'), 'よくある質問をなくして', ON_PAGE, [removed(FAQ)], 'ja');
   });
 });
+
+describe('An exception is a list of parts: all of them stay, or the request is asked back', () => {
+  /** What may change after "everything except the headings and the buttons" and "… except the hero and the FAQ" */
+  const button = { primaryCta: cta('ZZZ') };
+  const FIELDS: Record<Loc, string[]> = {
+    ja: [
+      '見出しとボタンを除いて全体を書き直して',
+      '見出し、ボタンを除いて全体を書き直して',
+      '見出しとボタン以外を書き直して',
+      '全体を書き直して。見出しとボタンは除いて',
+      '全体を書き直して。見出しとボタン以外で',
+    ],
+    en: [
+      'Rewrite everything except the headings and the buttons',
+      'Rewrite everything besides the headings and the buttons',
+      'Rewrite everything aside from the headings and the buttons',
+      'Rewrite everything save for the headings and the buttons',
+      'Rewrite everything excluding the headings and the buttons',
+      'Rewrite everything outside of the headings and the buttons',
+      'Rewrite everything except for the headings, and the buttons',
+      'Except for the headings and the buttons, rewrite everything',
+    ],
+    ko: [
+      '제목과 버튼을 제외하고 전체를 다시 써 주세요',
+      '제목, 버튼을 제외하고 전체를 다시 써 주세요',
+      '제목과 버튼 빼고 전체를 다시 써 주세요',
+    ],
+  };
+  const SECTIONS: Record<Loc, string[]> = {
+    ja: [
+      'メインビジュアルとよくある質問以外を書き直して',
+      'メインビジュアル、よくある質問を除いて全体を書き直して',
+      '全体を短く、メインビジュアルとよくある質問は除いて',
+    ],
+    en: [
+      'Rewrite everything except the hero and the FAQ',
+      'Rewrite everything excluding the hero and the FAQ',
+      'Rewrite everything except the hero, the call to action and the FAQ',
+    ],
+    ko: ['메인 비주얼과 자주 묻는 질문을 제외하고 전체를 다시 써 주세요'],
+  };
+  for (const l of LANGS) {
+    it(`${l}: every field of the list stays, and the rest changes`, async () => {
+      for (const t of FIELDS[l]) {
+        await accepts(site(l), t, ON_PAGE, [update(TEXT, { body: 'ZZZ' })], l);
+        await rejects(
+          site(l),
+          t,
+          ON_PAGE,
+          [
+            ['a heading changes', [update(TEXT, { heading: 'ZZZ' })]],
+            ['a button changes', [update(HERO, button)]],
+          ],
+          l,
+        );
+      }
+    });
+    it(`${l}: every section of the list stays, and the rest changes`, async () => {
+      for (const t of SECTIONS[l]) {
+        await accepts(site(l), t, ON_PAGE, [update(TEXT, { body: 'ZZZ' })], l);
+        await rejects(
+          site(l),
+          t,
+          ON_PAGE,
+          [
+            ['the hero changes', [update(HERO, { subheading: 'ZZZ' })]],
+            ['the FAQ changes', [update(FAQ, { heading: 'ZZZ' })]],
+            ['the FAQ is removed', [removed(FAQ)]],
+          ],
+          l,
+        );
+      }
+    });
+  }
+
+  it('a page of the list stays, wherever it stands', async () => {
+    for (const [l, t] of [
+      ['ja', '製品ページとお問い合わせページを除いて全体を書き直して'],
+      ['ja', '全体を書き直して。お問い合わせページ以外で'],
+      ['en', 'Except for the contact page, rewrite everything'],
+      ['en', 'Rewrite everything minus the contact page'],
+      ['ko', '문의 페이지를 제외하고 전체를 다시 써 주세요'],
+    ] as const) {
+      const form = site(l).pages.find((p) => p.id === CONT)!.sections[0]!.id;
+      await accepts(site(l), t, 'site', [update(TEXT, { body: 'ZZZ' })], l);
+      await rejects(
+        site(l),
+        t,
+        'site',
+        [['the page changes', [{ ...update(form, { heading: 'ZZZ' }), pageId: CONT }]]],
+        l,
+      );
+    }
+  });
+
+  /** A part that names nothing of the site */
+  const UNREAD: Record<Loc, string[]> = {
+    ja: [
+      '営業時間',
+      '最初の部品',
+      '最後のセクション',
+      '見出しと営業時間',
+      '営業時間、見出し',
+      'フッター',
+    ],
+    en: [
+      'the opening hours',
+      'the first section',
+      'the last section',
+      'the headings and the opening hours',
+      'the opening hours and the headings',
+      'the hero, the footer and the FAQ',
+    ],
+    ko: ['영업시간', '제목과 영업시간', '영업시간, 제목', '마지막 섹션'],
+  };
+  const AROUND: Record<Loc, ((x: string) => string)[]> = {
+    ja: [
+      (x) => `${x}を除いて全体を書き直して`,
+      (x) => `${x}以外の全体を書き直して`,
+      (x) => `全体を書き直して。${x}は除外して`,
+      (x) => `全体を書き直して。${x}以外で`,
+      (x) => `すべての文章を短くして、${x}を除いて`,
+    ],
+    en: [
+      ...['except', 'besides', 'aside from', 'save for', 'excluding', 'minus', 'other than'].map(
+        (w) => (x: string) => `Rewrite everything ${w} ${x}`,
+      ),
+      (x) => `Except for ${x}, rewrite everything`,
+      (x) => `Shorten all the texts except ${x}`,
+    ],
+    ko: [
+      (x) => `${x}을 제외하고 전체를 다시 써 주세요`,
+      (x) => `전체를 다시 써 주세요. ${x}은 제외해 주세요`,
+      (x) => `${x} 빼고 전체를 다시 써 주세요`,
+      (x) => `전체를 다시 써 주세요. ${x}은 빼 주세요`,
+    ],
+  };
+  for (const l of LANGS)
+    it(`${l}: a part that is not read is asked about, whatever word introduces the list`, () => {
+      for (const part of UNREAD[l])
+        for (const say of AROUND[l])
+          for (const scope of [ON_PAGE, null])
+            expect(asked(decide(site(l), say(part), scope, l)), say(part)).toBe(true);
+    });
+
+  it('the question names the list', () => {
+    for (const [l, t, list] of [
+      ['ja', '見出しと営業時間以外を書き直して', '「見出しと営業時間」'],
+      ['en', 'Rewrite everything except the opening hours', '"the opening hours"'],
+      ['ko', '제목과 영업시간을 제외하고 전체를 다시 써 주세요', '"제목과 영업시간"'],
+    ] as const) {
+      const d = decide(site(l), t, ON_PAGE, l);
+      expect(d, t).toMatchObject({ reason: 'protect_unrecognized' });
+      expect(asked(d) && d.question, t).toContain(list);
+    }
+  });
+
+  it('an order to skip something is asked about next to a change of everything', () => {
+    for (const [l, t] of [
+      ['en', 'Rewrite everything. Skip the opening hours.'],
+      ['ja', '全体を書き直して。営業時間は飛ばして'],
+      ['ko', '전체를 다시 써 주세요. 영업시간은 넘어가 주세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+
+  it('controls: an exception from a ban, and what the texts are to be like', async () => {
+    for (const [l, t] of [
+      ['ja', '今言ったところ以外は変えないで、見出しを短くして'],
+      ['ja', '見出しを短くして。それ以外は変えないで'],
+      ['en', "Don't change anything except what I said. Shorten the hero heading."],
+      ['en', "Don't change anything except the hero heading"],
+    ] as const) {
+      await accepts(site(l), t, on(HERO), [update(HERO, { heading: 'ZZZ' })], l);
+      await rejects(site(l), t, on(HERO), [['more', [update(HERO, { subheading: 'ZZZ' })]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', '全体を書き直して。難しい言葉は避けて'],
+      ['ja', '全体を書き直して。語尾は統一して'],
+      ['ja', '全体を書き直して。あとは任せます'],
+      ['en', 'Rewrite everything. Mention the opening hours.'],
+      ['en', 'Rewrite everything. Use our slogan.'],
+      ['ko', '전체를 다시 써 주세요. 어려운 말은 줄여 주세요'],
+    ] as const)
+      await accepts(site(l), t, ON_PAGE, [update(TEXT, { body: 'ZZZ' })], l);
+  });
+});
+
+describe('A ban that no check comes out of is asked about next to a change of everything', () => {
+  const ALL: Record<Loc, string> = {
+    ja: 'ページ全体を書き直して',
+    en: 'Rewrite the whole page',
+    ko: '페이지 전체를 다시 써 주세요',
+  };
+  const BANS: Record<Loc, string[]> = {
+    ja: [
+      '。何も消さないで',
+      '。何も隠さないで',
+      '。部品の数は変えないで',
+      '。部品の入れ替えはなしで',
+      '。入れ替えはなしで',
+      '。削除禁止',
+      '。営業時間は変えないで',
+    ],
+    en: [
+      '. Do not delete anything.',
+      '. Do not add anything.',
+      ". Don't rearrange anything.",
+      ' without deleting anything',
+      '. Nothing should disappear.',
+      '. No section may go missing.',
+      '. No deletions.',
+      '. The opening hours stay.',
+    ],
+    ko: [
+      '. 섹션 수는 그대로 두세요',
+      '. 아무것도 지우지 마세요',
+      '. 섹션 이동은 없이',
+      '. 영업시간은 그대로 두세요',
+    ],
+  };
+  for (const l of LANGS)
+    it(`${l}: asked, and the wording that the question names works`, async () => {
+      for (const ban of BANS[l])
+        for (const scope of [ON_PAGE, null])
+          expect(asked(decide(site(l), ALL[l] + ban, scope, l)), ALL[l] + ban).toBe(true);
+      const d = decide(site(l), ALL[l] + BANS[l][0], ON_PAGE, l);
+      const works = {
+        ja: '部品は削除しないで',
+        en: "Don't remove any sections",
+        ko: '섹션은 삭제하지 마세요',
+      }[l];
+      expect(asked(d) && d.question).toContain(works);
+      const t = `${ALL[l]}. ${works}`;
+      await accepts(site(l), t, ON_PAGE, [update(TEXT, { body: 'ZZZ' })], l);
+      await rejects(site(l), t, ON_PAGE, [['a section is removed', [removed(FAQ)]]], l);
+    });
+
+  it('controls: a ban next to one part, and what no check can tell, go on', async () => {
+    for (const [l, t] of [
+      ['ja', '見出しを短くして。何も消さないで'],
+      ['en', 'Shorten the heading. Do not delete anything.'],
+      ['ko', '제목을 줄여 주세요. 섹션 수는 그대로 두세요'],
+      ['ja', 'ページ全体を書き直して。事実は変えないで'],
+      ['en', 'Rewrite the whole page. Keep the meaning.'],
+      ['en', 'Rewrite the whole page. Don\'t use the word "cheap".'],
+      ['ko', '페이지 전체를 다시 써 주세요. 사실은 바꾸지 마세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(false);
+  });
+});

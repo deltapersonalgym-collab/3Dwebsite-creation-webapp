@@ -600,20 +600,21 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       question: prohibitionConflictQuestion()[input.responseLocale],
     };
   if (unread) return unread;
-  // 変えないように頼まれたが、項目として読めなかったもの（「brand slogan は変えないで」）：範囲を狭めない契約・広い依頼では
-  // 守れないまま推論しない（読めない禁止で契約を開かない）
-  if (intent.keepUnknown.length && (r.contract.permit === null || intent.broad)) {
-    const what = intent.keepUnknown.map((w) => `「${w}」`).join('、');
-    const en = intent.keepUnknown.map((w) => `"${w}"`).join(', ');
+  // The same for a limit that can't be checked: an exception with a part that isn't read, and, when the request can change a whole section or
+  // more, a ban ("何も消さないで") and a thing that is to stay ("brand slogan は変えないで")
+  const { permit } = r.contract;
+  const limits = [
+    ...intent.unreadExceptions,
+    ...(permit === null || intent.broad ? intent.keepUnknown : []),
+    ...intent.unguarded
+      .filter((x) => !permit || (!x.layout && permit.some((path) => path.endsWith('.props'))))
+      .map((x) => x.said),
+  ];
+  if (limits.length)
     return {
       reason: 'protect_unrecognized',
-      question: {
-        ja: `依頼では${what}を変えないように書かれていますが、サイトのどの項目か決められないため、変えないことを確かめられません。変えない項目を、見出し・ボタン・画像・ページの URL などの項目の名前か、部品の今の文言で書いて、もう一度依頼してください。`,
-        en: `The request says to keep ${en} unchanged, but it isn't clear which field on the site that is, so it can't be protected. Name it as a field (heading, button, image, page URL, …) or by its current wording, and ask again.`,
-        ko: `요청에는 ${en}을(를) 바꾸지 말라고 되어 있지만 사이트의 어느 항목인지 정할 수 없어 지킬 수 없습니다. 그대로 둘 것을 항목 이름(제목, 버튼, 이미지, 페이지 주소 등)이나 현재 문구로 적어서 다시 요청해 주세요.`,
-      }[input.responseLocale],
+      question: limitQuestion(limits)[input.responseLocale],
     };
-  }
   return r;
 }
 
@@ -5666,6 +5667,20 @@ function unresolvedQuestion(fields: FieldKind[], sectionIds: string[] = []): Rec
     ko: named
       ? `요청의 ${labels(fields, 'ko')}을(를) 바꾸는지 그대로 두는지 알 수 없습니다. 바꿀 항목과 새 내용(그대로 둘 항목이 있으면 그것도)을 적어서 다시 요청해 주세요.`
       : '무엇을 어떻게 바꿀지 알 수 없습니다. 바꿀 항목과 새 내용을 적어서 다시 요청해 주세요.',
+  };
+}
+
+/** "except the opening hours", "Do not delete anything": the words, and wordings that can be checked */
+function limitQuestion(said: string[]): Record<Loc, string> {
+  const list = (l: Loc) =>
+    listed(
+      [...new Set(said)].map((x) => inQuotes(x, l)),
+      l,
+    );
+  return {
+    ja: `依頼の${list('ja')}がサイトのどこを指すか決められないため、守られたことを確かめられません。残すものを、部品（特長・よくある質問など）、項目（見出し・ボタン・画像など）、今の文言、または「部品は削除しないで」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear which part of the site ${list('en')} refers to, so nothing can check that it stays. Name what must stay as a section (features, FAQ, …), a field (heading, button, image, …) or by its current wording, or write, for example, "Don't remove any sections", and ask again.`,
+    ko: `요청의 ${list('ko')}이(가) 사이트의 어디를 가리키는지 정할 수 없어 지켜졌는지 확인할 수 없습니다. 그대로 둘 것을 섹션(특징, 자주 묻는 질문 등), 항목(제목, 버튼, 이미지 등), 현재 문구로 적거나 "섹션은 삭제하지 마세요"처럼 적어서 다시 요청해 주세요.`,
   };
 }
 
