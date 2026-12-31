@@ -76,6 +76,15 @@ const problems = (env: Record<string, string>) => {
 };
 
 describe('the files for the deployment', () => {
+  it('give the web server the time to close the connections that it keeps open', () => {
+    const docker = readFileSync(path.join(process.cwd(), '../../Dockerfile'), 'utf8');
+    const kept = Number(/^ENV KEEP_ALIVE_TIMEOUT=(\d+)$/m.exec(docker)![1]) / 1000;
+    // More than the 5 seconds of Node. Measured: the server ends about a second after that time
+    expect(kept).toBeGreaterThan(5);
+    for (const file of ['fly.staging.toml', 'fly.production.toml'])
+      expect(kept + 5, file).toBeLessThan(Number(/^kill_timeout = (\d+)$/m.exec(read(file))![1]));
+  });
+
   it('name settings that exist', () => {
     const known = [...SETTING_NAMES, 'HOSTNAME', 'PORT']; // these two belong to Next.js
     for (const file of ['fly.production.toml', 'fly.staging.toml'])

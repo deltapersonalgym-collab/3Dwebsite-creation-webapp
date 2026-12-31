@@ -32,6 +32,9 @@ ARG APP_VERSION=dev
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
     APP_VERSION=${APP_VERSION} MIGRATIONS_DIR=/app/apps/web/drizzle \
     SITE_RUNTIME_DIR=/app/apps/web/dist/site-runtime FONTS_DIR=/app/apps/web/dist/fonts
+# 前に立つ中継サーバーが使い回す接続を、アプリの側から早く閉じない（既定は5秒。閉じるのと送信が重なると、その送信が失敗する）。
+# 終了にも同じだけかかるので、infra/fly/ の kill_timeout より短くする
+ENV KEEP_ALIVE_TIMEOUT=30000
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /repo/apps/web/dist ./apps/web/dist
