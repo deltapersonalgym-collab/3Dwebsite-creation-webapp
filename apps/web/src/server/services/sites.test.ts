@@ -272,6 +272,24 @@ describe('サイトの編集と版', () => {
     expect((await undo(true)).document.navigation.items).toEqual(items);
   });
 
+  it('names the translation that would go with an entry, when an older version is edited', async () => {
+    const { items } = doc.navigation;
+    const more = { id: 'nav_more000001', label: 'もっと', pageId: homeId() };
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } }]);
+    const old = (await edit([{ op: 'set_navigation', items: [...items, more] }])).revision.id;
+    const key = `nav:${more.id}.label`;
+    const entry = { v: 'More', s: 'approved' as const, h: sourceHash(more.label) };
+    await edit([{ op: 'set_translations', lang: 'en', entries: { [key]: entry } }]);
+    const refused = (ops: EditOp[]) =>
+      applyEdit(ctx, siteId, { baseRevisionId: old, ops }).then(
+        () => null,
+        (e) => e.details.overlappingTargets,
+      );
+    expect(await refused([{ op: 'set_navigation', items }])).toEqual([`translation:en#${key}`]);
+    // It stays with an entry that only moves
+    expect(await refused([{ op: 'set_navigation', items: [more, ...items] }])).toEqual([]);
+  });
+
   it('goes by its new name in the list once it is renamed, and by the old one after undo', async () => {
     const names = async () => (await listSites(ctx)).map((s) => s.name);
     const renamed = await edit([{ op: 'update_meta', changes: { name: '葉と缶' } }]);

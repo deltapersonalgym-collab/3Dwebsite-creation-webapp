@@ -566,7 +566,7 @@ export async function applyEdit(
   source: EditSource = 'manual',
   opts: {
     /** 同じトランザクションの最後に実行する（AI実行の完了記録など、版の保存と同時に確定させる処理） */
-    within?: (tx: Tx, result: EditResult) => Promise<void>;
+    within?: (tx: Tx, result: EditResult, before: SiteDocument) => Promise<void>;
     /** 必要な権限（既定は編集。事業情報の反映の承認は site.approve で行う） */
     permission?: Permission;
   } = {},
@@ -578,20 +578,22 @@ export async function applyEdit(
   const input = EditInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const result = await applyEditIn(tx, ctx, siteId, input, source);
-    await opts.within?.(tx, result);
-    return result;
+    await opts.within?.(tx, result.edit, result.before);
+    return result.edit;
   });
 }
 
+/** `before` is the draft that the edit went on top of. */
 async function applyEditIn(
   tx: Tx,
   ctx: OrgContext,
   siteId: string,
   input: z.infer<typeof EditInput>,
   source: EditSource,
-): Promise<EditResult> {
+): Promise<{ edit: EditResult; before: SiteDocument }> {
   const site = await lockSite(tx, ctx, siteId);
   const head = await loadRevision(tx, ctx, site.id, site.draftRevisionId!);
+  const headDoc = readDocument(head).document;
   let rebased = false;
 
   if (input.baseRevisionId !== head.id) {
@@ -605,11 +607,15 @@ async function applyEditIn(
     } catch {
       // 基準版にも適用できない操作は、下の再適用で検出する
     }
-    const overlapping = overlappingTargets(
-      myTargets,
-      since.flatMap((s) => s.targets),
-    );
     if (!input.rebase) {
+      const theirs = since.flatMap((s) => s.targets);
+      let overlapping;
+      try {
+        const after = applyOps(headDoc, input.ops).document;
+        overlapping = clashingTargets(myTargets, theirs, headDoc, after);
+      } catch {
+        overlapping = overlappingTargets(myTargets, theirs);
+      }
       throw conflict(
         'revision_conflict',
         '編集中に他の変更が保存されました。最新を読み込むか、変更を最新版に再適用してください',
@@ -626,7 +632,6 @@ async function applyEditIn(
     rebased = true;
   }
 
-  const headDoc = readDocument(head).document;
   let result;
   try {
     result = applyOps(headDoc, input.ops);
@@ -642,7 +647,8 @@ async function applyEditIn(
   }
   const changes = diffDocuments(headDoc, result.document);
   if (changes.length === 0) {
-    return { revision: revisionMeta(head), document: headDoc, changes, changed: false, rebased };
+    const same = { revision: revisionMeta(head), document: headDoc, changes };
+    return { edit: { ...same, changed: false, rebased }, before: headDoc };
   }
   const rev = await commitRevision(tx, ctx, {
     site,
@@ -659,13 +665,14 @@ async function applyEditIn(
         .map((c) => c.label)
         .join('、'),
   });
-  return {
+  const edit = {
     revision: revisionMeta(rev),
     document: result.document,
     changes,
     changed: true,
     rebased,
   };
+  return { edit, before: headDoc };
 }
 
 export async function listRevisions(

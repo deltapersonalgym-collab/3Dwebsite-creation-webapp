@@ -294,6 +294,30 @@ describe('P1：日本語の管理画面から韓国語の見出しだけを直�
     const now = (await getDraft(owner.ctx, siteId)).document;
     expect(now.translations!.ko![HEADING_KEY]!.v).toBe('사람이 고친 제목');
   });
+
+  it('a proposal that takes out an entry is stale once somebody has translated that entry', async () => {
+    const run = await proposeKoHeading();
+    const { navigation } = (await getDraft(owner.ctx, siteId)).document;
+    const last = navigation.items.at(-1)!;
+    const ops = [{ op: 'set_navigation' as const, items: navigation.items.slice(0, -1) }];
+    await withOrg(db, owner.ctx.orgId, async (tx) => {
+      const [row] = await tx.select().from(aiRuns).where(eq(aiRuns.id, run.id));
+      const proposal = { ...row!.proposal!, ops, targets: ['navigation'] };
+      await tx.update(aiRuns).set({ proposal }).where(eq(aiRuns.id, run.id));
+    });
+    const key = `nav:${last.id}.label`;
+    const entry = { v: '문의하기', s: 'approved' as const, h: sourceHash(last.label) };
+    await applyEdit(owner.ctx, siteId, {
+      baseRevisionId: (await getDraft(owner.ctx, siteId)).revision.id,
+      ops: [{ op: 'set_translations', lang: 'ko', entries: { [key]: entry } }],
+    });
+    await expect(applyProposal(owner.ctx, siteId, run.id)).rejects.toMatchObject({
+      code: 'ai_stale',
+    });
+    const now = (await getDraft(owner.ctx, siteId)).document;
+    expect(now.navigation).toEqual(navigation);
+    expect(now.translations!.ko![key]!.v).toBe('문의하기');
+  });
 });
 
 /** 中止の合図が来るまで終わらない描画（P1-A-005）。始まったこと・受けた合図・後片付けを記録する */

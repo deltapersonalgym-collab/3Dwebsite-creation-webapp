@@ -4,11 +4,11 @@ import {
   ALLOWED_PATH,
   applyOps,
   changedLeafPaths,
+  clashingTargets,
   defaultLang,
   localizeDocument,
   migrateDocument,
   TRANSLATION_KEY,
-  overlappingTargets,
   staleTranslationWrites,
   type EditOp,
   type SiteDocument,
@@ -1508,7 +1508,7 @@ export async function applyProposal(ctx: OrgContext, siteId: string, runId: stri
       },
       'ai',
       {
-        within: async (tx, saved) => {
+        within: async (tx, saved, before) => {
           const [locked] = await tx
             .select()
             .from(aiRuns)
@@ -1530,9 +1530,11 @@ export async function applyProposal(ctx: OrgContext, siteId: string, runId: stri
                 lt(siteRevisions.number, saved.revision.number),
               ),
             );
-          const overlap = overlappingTargets(
+          const overlap = clashingTargets(
             proposal.targets,
             later.flatMap((l) => l.targets),
+            before,
+            saved.document,
           );
           if (overlap.length > 0) throw new StaleProposal(overlap.join(','));
           // 訳の提案は、依頼の後に原文が変わっていれば適用しない（古い原文の訳を新しい訳として入れない）
