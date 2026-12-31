@@ -3559,11 +3559,14 @@ function namesIn(
   isPage: (head: string, ahead: boolean) => boolean,
 ): { names: OwnerName[]; unread: string | null } {
   const { pieces, headings, adds, restore } = ctx;
+  const verbs = words(ctx.s);
+  // A part can't be laid next to a section (見出し「速い」を「私たちについて」の上に置いて)
+  const laysSection = LAYS.test(verbs) && !new RegExp(F).test(u.text);
   const own = [...u.text.matchAll(MARK)].flatMap((m) => {
     const { term, text } = pieces[Number(m[2])]!;
     const place = m[1] === 'P';
     // A place only counts for a move or an addition ('Change the heading above "Testimonials"')
-    if (place && (adds || [MOVES, LAYS].some((re) => re.test(words(ctx.s))))) return [];
+    if (place && (adds || MOVES.test(verbs) || laysSection)) return [];
     const name = term?.k === 'S' ? term.name : place && !term ? text : undefined;
     return name ? [{ name, at: m.index, end: m.index + m[0].length, place }] : [];
   });

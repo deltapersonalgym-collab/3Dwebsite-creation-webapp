@@ -1659,6 +1659,14 @@ describe('Putting a section somewhere adds one or moves the one that is there, a
         await rejects(site(l), t, null, [['the one that is there moves', [move]]], l);
       }
     }
+    // Only a section stands next to a section
+    for (const [l, t] of [
+      ['ja', '見出し「速い」を「私たちについて」の上に置いて'],
+      ['ja', '「私たちについて」の上に見出し「速い」を配置して'],
+      ['ja', '「私たちについて」の下に置いてある特長の見出しを短くして'],
+      ['ko', '"회사 소개" 위에 제목 "빠름"을 놓아 주세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, null, l)), t).toBe(true);
   });
 
   it('controls: a place moves the one that is there, and a verb of writing changes it', async () => {
