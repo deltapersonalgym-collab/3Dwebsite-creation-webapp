@@ -1,6 +1,7 @@
 /** Manual contracts of organizations that Stripe knows too: from a subscription to a manual contract, and back */
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { formatDateTime } from '@/i18n/format';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner } from '../../../test/factories';
 import { FAKE_PRICES } from '../../../test/fake-stripe';
@@ -366,6 +367,54 @@ describe('a subscription that goes on next to a manual contract', () => {
     });
     expect(await b.account(o.org.id)).toMatchObject({ stripeSubscriptionId: sub.id });
     expect(await reconcile(o)).toMatchObject({ mismatched: [], double: [] });
+  });
+
+  it('is not chosen among several: the operator is told which ones run and has to end the wrong one first', async () => {
+    const { o, subscriptionId } = await leavingTeam('古い契約と作り直した契約');
+    const { stripeCustomerId: customer } = await b.account(o.org.id);
+    await grantManualPlan(db, o.org.id, 'enterprise', null);
+    const renewed = await b.fake.createSubscriptionDirect(customer!, FAKE_PRICES.personal.year, {
+      org_id: o.org.id,
+    });
+    await b.runJobs();
+    const before = { state: await b.state(o.org.id), charged: b.charged(customer!) };
+    const revoke = () => runAdminCommand(db, ['plan', 'revoke', o.org.slug]);
+
+    const refused = await revoke();
+    expect(refused.code).toBe(1);
+    const day = (seconds: number) =>
+      formatDateTime(new Date(seconds * 1000), 'ja', { style: 'long', dateOnly: true });
+    const until = (id: string) =>
+      day(b.fake.subscriptions.get(id)!.items.data[0]!.current_period_end);
+    const lines = refused.message.split('\n');
+    expect(lines[0]).toBe('決済サービスに、続いている契約が2件あります。残す契約を決めてください');
+    expect(lines.slice(1, -1).sort()).toEqual(
+      [
+        `  ${subscriptionId}：Team（月払い）。${until(subscriptionId)}に終了`,
+        `  ${renewed.id}：Personal（年払い）。${until(renewed.id)}に更新`,
+      ].sort(),
+    );
+    expect(lines.at(-1)).toContain('残さない契約をStripeのダッシュボードですぐに解約してから');
+    // Nothing was changed, here or at Stripe, and no money went back
+    expect({ state: await b.state(o.org.id), charged: b.charged(customer!) }).toEqual(before);
+    for (const id of [subscriptionId, renewed.id])
+      expect(b.fake.subscriptions.get(id)!.status).toBe('active');
+    const [alert] = await alerts(renewed.id);
+    expect(String(alert!.payload.text)).toContain(
+      '続いている契約がほかにもあるときは、残さない契約を先に',
+    );
+
+    await b.client().cancelSubscriptionNow(subscriptionId);
+    await b.runJobs();
+    expect(await revoke()).toMatchObject({ code: 0 });
+    expect(await b.state(o.org.id)).toMatchObject({
+      state: 'active',
+      plan: 'personal',
+      interval: 'year',
+      servesPublicSites: true,
+    });
+    expect(b.fake.subscriptions.get(renewed.id)!.status).toBe('active');
+    expect(b.charged(customer!)).toBe(before.charged);
   });
 
   it('is no matter for them while it is set to end, but is if that is withdrawn at Stripe', async () => {

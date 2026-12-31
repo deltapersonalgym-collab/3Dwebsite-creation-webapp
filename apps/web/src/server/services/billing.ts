@@ -16,6 +16,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isUiLocale, type UiLocale } from '@/i18n/locales';
+import { formatDateTime } from '@/i18n/format';
 import { overLimitText, planLabel, type OverLimit } from '@/i18n/plan-text';
 import type { Translate } from '@/i18n/t';
 import { orgReturnPath } from '@/lib/return-path';
@@ -1188,7 +1189,8 @@ async function syncNextToManual(
       text: [
         '個別の契約（plan grant）の組織に、Stripeの有料の契約もあり、更新のたびに請求が起きます。',
         '個別の契約が正しければ、Stripeのダッシュボードでこの契約を解約し、重なった分を返金してください。',
-        'Stripeの契約が正しければ、plan revokeを実行してください。個別の契約が終わり、Stripeの契約に切り替わります（docs/OPERATIONS.md 13章）。',
+        'Stripeの契約が正しければ、plan revokeを実行してください。個別の契約が終わり、Stripeの契約に切り替わります。',
+        'Stripeに続いている契約がほかにもあるときは、残さない契約を先にダッシュボードですぐに解約してください（docs/OPERATIONS.md 13章）。',
         '',
         `組織ID：${orgId}`,
         `Stripeの契約ID：${id}`,
@@ -1311,6 +1313,17 @@ function planOfUnlistedPrice(
   return isPaidPlanKey(sub.metadata?.plan) ? sub.metadata.plan : null;
 }
 
+/** The plan and the interval of a subscription. null: cannot be known from its price */
+function soldAs(before: BillingAccount, sub: StripeSubscription, config: AppConfig) {
+  const price = sub.items.data[0]?.price;
+  const listed = planForPrice(price?.id, config);
+  const every = price?.recurring?.interval;
+  return {
+    plan: listed?.plan ?? (price ? planOfUnlistedPrice(before, sub, price) : null),
+    interval: listed?.interval ?? (isBillingInterval(every) ? every : null),
+  };
+}
+
 /** The public sites stop, and what is in the organization is deleted after the retention period */
 const endOfContract = (endedAt: Date, config: AppConfig) => ({
   endedAt,
@@ -1345,15 +1358,10 @@ function applySubscription(
       billingInterval: null,
     };
   }
-  const price = sub.items.data[0]?.price;
-  const priceId = price?.id ?? null;
+  const priceId = sub.items.data[0]?.price.id ?? null;
   const period = subscriptionPeriod(sub);
   const endsAt = subscriptionEndsAt(sub);
-  const mapped = planForPrice(priceId, config);
-  const plan = mapped?.plan ?? (price ? planOfUnlistedPrice(before, sub, price) : null);
-  const interval =
-    mapped?.interval ??
-    (isBillingInterval(price?.recurring?.interval) ? price.recurring.interval : null);
+  const { plan, interval } = soldAs(before, sub, config);
   if (!plan && priceId)
     log.warn('billing.unknown_price', { orgId: before.orgId, priceId, subscription: sub.id });
   const wasPaid = before.plan !== 'free' || LIVE_PAID.has(before.subscriptionStatus ?? '');
@@ -2030,6 +2038,33 @@ export async function setPlanLimits(
 }
 
 /**
+ * Which of several subscriptions stays is for the operator to say. The rule for a second checkout, to undo the newer
+ * one, would here refund the right contract as easily as the wrong one.
+ */
+function severalSubscriptions(
+  before: BillingAccount,
+  running: StripeSubscription[],
+  config: AppConfig,
+): AppError {
+  const t = translatorFor('ja');
+  const lines = running.map((sub) => {
+    const { plan, interval } = soldAs(before, sub, config);
+    const endsAt = subscriptionEndsAt(sub);
+    const next = endsAt ?? subscriptionPeriod(sub).end;
+    const day = next && formatDateTime(next, 'ja', { style: 'long', dateOnly: true });
+    return `  ${sub.id}：${plan ? planLabel(t, plan, interval) : 'プラン不明'}。${day ?? '日付不明'}に${endsAt ? '終了' : '更新'}`;
+  });
+  return conflict(
+    'several_subscriptions',
+    [
+      `決済サービスに、続いている契約が${running.length}件あります。残す契約を決めてください`,
+      ...lines,
+      '残さない契約をStripeのダッシュボードですぐに解約してから、もう一度plan revokeを実行してください（docs/OPERATIONS.md 13章）',
+    ].join('\n'),
+  );
+}
+
+/**
  * 個別の契約をやめる. With a subscription that runs at Stripe, the organization goes back to it. Without one the
  * contract ends now and the whole retention period begins, whenever an earlier subscription ended. A manual contract
  * for Free leaves nothing to end.
@@ -2079,6 +2114,8 @@ export async function revokeManualPlan(
     const done = await withBillingLease(db, orgId, IN_JOB, async ({ account, stripe, write }) => {
       const customer = account.source === 'manual' ? account.stripeCustomerId : null;
       const subs = customer ? await stripe.listSubscriptions(customer) : [];
+      const running = subs.filter((s) => LIVE_PAID.has(s.status));
+      if (running.length > 1) throw severalSubscriptions(account, running, config);
       return write((tx, a) => revoke(tx, a, subs));
     });
     // Back at Stripe: its card counts again, and so does the rule of one subscription. If this fails, the next
