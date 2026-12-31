@@ -3085,8 +3085,14 @@ function ownerQuestion(o: NonNullable<EditIntent['unclearOwner']>): Record<Loc, 
   };
 }
 
-/** A part or a quoted text goes somewhere, and it isn't clear whether it is new */
+/** A section, a part or a quoted text goes somewhere, and it isn't clear whether it is new */
 function addOrChangeQuestion(what: PutPart): Record<Loc, string> {
+  if (what === 'section')
+    return {
+      ja: '新しい部品を追加するのか、今ある部品を動かすのかが読み取れませんでした。追加するなら「追加して」、動かすなら「一番上に移動して」のように場所も書いて、もう一度依頼してください。',
+      en: 'It isn\'t clear whether to add a new section or to move the one that is already there. To add one, write "add". To move it, say where (for example: to the top). Then ask again.',
+      ko: '새 섹션을 추가할지, 지금 있는 섹션을 옮길지 알 수 없습니다. 추가하려면 "추가해 주세요", 옮기려면 "맨 위로 옮겨 주세요"처럼 위치도 적어서 다시 요청해 주세요.',
+    };
   if (what === 'wording')
     return {
       ja: 'かっこの中の文言を、新しい項目として追加するのか、今ある文言と入れ替えるのかが読み取れませんでした。「「…」という項目を追加して」や「見出しを「…」に変えて」のように書いて、もう一度依頼してください。',

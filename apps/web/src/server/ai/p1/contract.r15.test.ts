@@ -1466,3 +1466,140 @@ describe('"It" after a part that is added or changed is that part, not the secti
     }
   });
 });
+
+describe('Putting a section somewhere adds one or moves the one that is there, and never rewrites it', () => {
+  const KINDS = ['faq', 'cta'] as const;
+  const ID = { faq: FAQ, cta: CTA };
+  const NAME = {
+    ja: { faq: 'よくある質問', cta: 'CTA' },
+    en: { faq: 'FAQ', cta: 'CTA' },
+    ko: { faq: '자주 묻는 질문', cta: 'CTA' },
+  };
+  /** What was accepted before in place of the new section */
+  const wrong = (id: string): [string, unknown[]][] => [
+    ['its texts are rewritten', [update(id, { heading: 'ZZZ' })]],
+    ['the one that is there moves', [moved(id, 0)]],
+  ];
+
+  it('with a count or a word for "new" it is an addition', async () => {
+    /** S: the name of the kind */
+    const TEXTS: Record<Loc, string[]> = {
+      ja: [
+        'Sの部品を1つ置いて',
+        'Sの部品を1つ配置して',
+        '新しいSの部品を置いて',
+        '新しいSの部品を配置してください',
+        'Sの部品をもう1つ置いて',
+      ],
+      en: [
+        'Put a S section on the page',
+        'Place one more S section',
+        'Put a new S section on the page',
+      ],
+      ko: [
+        'S 섹션을 하나 배치해 주세요',
+        'S 섹션을 하나 놓아 주세요',
+        '새 S 섹션을 배치해 주세요',
+        '새로운 S 섹션을 배치해 주세요',
+      ],
+    };
+    for (const l of LANGS)
+      for (const kind of KINDS)
+        for (const x of TEXTS[l]) {
+          const t = x.replace('S', NAME[l][kind]);
+          await accepts(site(l), t, ON_PAGE, [added(kind, 'ZZZ')], l);
+          await rejects(
+            site(l),
+            t,
+            ON_PAGE,
+            [['nothing new', [update(HERO, { heading: 'Z' })]]],
+            l,
+          );
+          await rejects(site(l), t, ON_PAGE, wrong(ID[kind]), l);
+        }
+  });
+
+  it('the count is kept, and so is the place', async () => {
+    const two = [added('cta', 'A'), added('cta', 'B')].map((x, i) => ({
+      ...x,
+      section: { ...x.section, id: `sec_new000000${i + 1}` },
+    }));
+    for (const [l, t] of [
+      ['ja', 'CTAの部品を2つ置いて'],
+      ['en', 'Place two CTA sections'],
+      ['ko', 'CTA 섹션을 두 개 배치해 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, two, l);
+      await rejects(site(l), t, ON_PAGE, [['only one', two.slice(0, 1)]], l);
+    }
+    const top = { ...added('cta', 'A'), index: 0 };
+    const below = { ...added('cta', 'A'), index: 2 };
+    for (const [l, t, right, elsewhere] of [
+      ['ja', 'CTAの部品を一番上に1つ置いて', top, below],
+      ['ja', 'CTAの部品を1つ一番上に置いて', top, below],
+      ['ja', '特長の下にCTAの部品を1つ置いて', below, top],
+      ['ja', 'CTAの部品を特長の下に1つ置いて', below, top],
+      ['ko', '맨 위에 새 CTA 섹션을 배치해 주세요', top, below],
+      ['ko', 'CTA 섹션을 특징 아래에 하나 놓아 주세요', below, top],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [right], l);
+      await rejects(site(l), t, ON_PAGE, [['elsewhere', [elsewhere]], ...wrong(CTA)], l);
+    }
+  });
+
+  it('without a count, a word for "new" and a place it asks which of the two is meant', () => {
+    const TEXTS: Record<Loc, string[]> = {
+      ja: [
+        'よくある質問の部品を置いて',
+        'よくある質問を置いて',
+        'よくある質問の部品を配置して',
+        'よくある質問の部品を並べて',
+        'よくある質問の部品を掲載して',
+        'よくある質問の部品を1つ上に置いて',
+        'よくある質問の部品を置いて、よくある質問の見出しを短くして',
+        'CTAの部品を置いて',
+      ],
+      en: ['Put the FAQ section on the page', 'Put the FAQ here', 'Put in the FAQ section'],
+      ko: [
+        '자주 묻는 질문 섹션을 배치해 주세요',
+        '자주 묻는 질문 섹션을 놓아 주세요',
+        '자주 묻는 질문 섹션을 올려 주세요',
+      ],
+    };
+    for (const l of LANGS)
+      for (const t of TEXTS[l])
+        for (const scope of [ON_PAGE, on(/CTA/.test(t) ? CTA : FAQ), null])
+          expect(decide(site(l), t, scope, l), `${scope} ${t}`).toMatchObject({
+            reason: 'add_or_change',
+          });
+    for (const t of [
+      'よくある質問の部品を置いて、メインビジュアルの見出しを短くして',
+      'よくある質問の部品を置いて、特長を一番上に移動して',
+    ])
+      expect(asked(decide(site('ja'), t, ON_PAGE)), t).toBe(true);
+    expect(decide(site('ja'), '部品を置いて', ON_PAGE)).toMatchObject({ reason: 'add_or_change' });
+  });
+
+  it('controls: a place moves the one that is there, and a verb of writing changes it', async () => {
+    for (const [l, t] of [
+      ['ja', 'よくある質問の部品を一番上に置いて'],
+      ['ja', 'よくある質問の部品を一番上に配置して'],
+      ['en', 'Put the FAQ section at the top'],
+      ['ko', '자주 묻는 질문 섹션을 맨 위에 배치해 주세요'],
+    ] as const) {
+      await accepts(site(l), t, ON_PAGE, [moved(FAQ, 0)], l);
+      await rejects(site(l), t, ON_PAGE, [['a new one', [added('faq', 'ZZZ')]]], l);
+    }
+    for (const [l, t] of [
+      ['ja', 'よくある質問を書き直して'],
+      ['ko', '자주 묻는 질문을 다시 써 주세요'],
+      ['en', 'Put the FAQ into plain words'],
+    ] as const)
+      await accepts(site(l), t, ON_PAGE, [update(FAQ, { heading: 'ZZZ' })], l);
+    for (const [l, t] of [
+      ['ja', 'よくある質問の部品を置かないで'],
+      ['en', "Don't put a FAQ section on the page"],
+    ] as const)
+      expect(asked(decide(site(l), t, ON_PAGE, l)), t).toBe(true);
+  });
+});

@@ -1299,15 +1299,36 @@ function markWords(
   s = s.replace(SOV_INTO_LIST, (m: string, object: string, place: string, list: string) =>
     LIST_WORD.test(pieces[Number(/\d+/.exec(list)![0])]!.text) ? `${place} ${object}` : m,
   );
-  // With "ほしい" and "置いて" a place alone is where to move an existing section, so a new one has to be said ("もう1つ", "新しい")
-  for (const [re, verb, needsNew] of SOV_WANT_SECTION)
+  // With "ほしい" and "置いて" a place alone is where to move an existing section, so a new one has to be said ("もう1つ", "新しい", "1つ").
+  // Without a place, "部品を置いて" can mean both
+  s = s.replace(SOV_LAID_SECTION, (m: string, mark: string) => {
+    const { text } = pieces[Number(/\d+/.exec(mark)![0])]!;
+    return /^(?:配置|배치)$/.test(text) ? m.slice(0, -mark.length) + text : m;
+  });
+  const hasPlace = (text: string, lang: Lang) => {
+    const at = placeOf(text, lang);
+    return !!(at.place || at.nth || at.unclear) || /\uE000P\d+\uE001/.test(text);
+  };
+  const put = EN_LAID_SECTION.exec(s);
+  let laid = !!put && !hasPlace(enRest(s, put.index).split(/\b(?:and|then)\b/i)[0]!, 'en');
+  for (const [re, verb, kind] of SOV_WANT_SECTION)
     s = s.replace(
       re,
       (m: string, before: string | undefined, object: string, at: number, all: string) => {
-        const isNew = SOV_ANOTHER.test(`${before ?? ''} ${words(object)}`);
+        const counted = SOV_COUNTED.test(object);
+        const isNew =
+          SOV_ANOTHER.test(`${before ?? ''} ${words(object)}`) || (kind === 'lay' && counted);
+        const clause = sovClause(all.slice(0, at)) + object;
         const plain =
-          !needsNew && !SOV_PLACE_WORD.test(object) && SOV_OBJECT_START.test(all.slice(0, at));
-        return isNew || plain ? `${before ?? ''}${object}${verb}` : m;
+          kind === 'want' &&
+          !SOV_PLACE_WORD.test(object) &&
+          !SOV_NEAR_WORD.test(object) &&
+          SOV_OBJECT_START.test(all.slice(0, at));
+        if (isNew || plain) return `${before ?? ''}${object}${verb}`;
+        const asks = kind === 'lay' || (kind === 'write' && (counted || !SOV_WRITING.test(m)));
+        const placed = hasPlace(clause, /[가-힣]/.test(verb) ? 'ko' : 'ja');
+        if (asks && !placed && !SOV_NOT.test(all.slice(at + m.length))) laid = true;
+        return m;
       },
     );
   // "追加してほしいのは …です", "追加：…": the thing to add stands after the verb
@@ -1345,7 +1366,7 @@ function markWords(
         ? m
         : `${section}${said.slice(0, cut)}、${said.slice(cut)}`;
     });
-  return { s, addedBefore };
+  return { s, addedBefore, laid };
 }
 
 /** pageTitles: the titles of the pages of this site, so that a page can be named by any title */
@@ -1379,7 +1400,7 @@ export function parseEditRequest(
   const marks: Marks = { pieces, push, restore, headings: nameHeadings(sections, titles) };
   const { headings } = marks;
   const quotes = pieces.map((p) => ({ ...p }));
-  let { s, addedBefore } = markWords(said, marks);
+  let { s, addedBefore, laid } = markWords(said, marks);
   // Next to a verb of adding the names of sections are read in another way than next to a change. When the verb was another one than
   // "add" ("Put a button in …", "…にボタンを入れて"), that is only known now: the text is read again as the same request with "add"
   if (!ADD_VERB.test(words(said)) && ADD_VERB.test(words(s))) {
@@ -1393,8 +1414,9 @@ export function parseEditRequest(
     const next = markWords(text, marks);
     s = next.s;
     addedBefore ||= next.addedBefore;
+    laid ||= next.laid;
   }
-  const unclearPut = unreadPut(s, pieces);
+  const unclearPut = unreadPut(s, pieces) ?? (laid ? 'section' : null);
   // 3d. 'a button with the text "…"', "文言が「…」のボタン": the word next to the quoted wording means the label of the new button, not
   //     the body text of a section
   for (const re of LABEL_NOUN)
@@ -4797,7 +4819,10 @@ const SOV_PLACE_WORD = new RegExp(SOV_PLACE);
 /** What stands before the section in "…がほしい". After an adjective it can be an existing section ("もっと明るい…がほしい") */
 const SOV_OBJECT_START =
   /(?:^|[。．.、,，！!？?\n;；]|に|へ|にも|には|では?|は|あと|それと|そして|また|さらに|에(?:는|도|서)?|(?:우리|저희?)(?:는|도)|그리고|또한?|추가로)\s*$/;
-const SOV_WANTED_OBJECT = `(${SOV_NEW}\\s*)?((?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:が|を|も|は|이|가|을|를|도|은|는)?\\s*${SOV_FILL})`;
+/** "特長の下に", "1つ上に": a place next to another section, or one step away */
+const SOV_NEAR = `(?:\uE000P\\d+\uE001[^、,。\uE000]{0,6}?|${SOV_COUNT}\\s*[上下前後])\\s*(?:に|へ|에)\\s*`;
+const SOV_NEAR_WORD = new RegExp(SOV_NEAR);
+const SOV_WANTED_OBJECT = `(${SOV_NEW}\\s*)?((?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:が|を|も|は|이|가|을|를|도|은|는)?\\s*${SOV_FILL}(?:${SOV_NEAR}${SOV_FILL})?)`;
 /** "…がほしい", "…が必要です" */
 const SOV_WANTS: Forms = [
   ['(?:ほし|欲し)い(?!\\s*わけ)', '追加したい'],
@@ -4811,17 +4836,33 @@ const SOV_WANTS: Forms = [
   ],
   ['있(?:었)?으면(?=\\s*(?:좋|합|해|하))', '추가했으면'],
 ];
-/** The verb in the same form as an add verb, and whether the section has to be named as a new one */
-const SOV_WANT_SECTION: [RegExp, string, boolean][] = [
-  ...SOV_WANTS.map(([form, add]): [RegExp, string, boolean] => [
+/** The verb in the same form as an add verb. Next to "want" the section is a new one, next to the others that has to be said */
+type Wanting = 'want' | 'lay' | 'write' | 'set';
+const SOV_WANT_SECTION: [RegExp, string, Wanting][] = [
+  ...SOV_WANTS.map(([form, add]): [RegExp, string, Wanting] => [
     new RegExp(`${SOV_WANTED_OBJECT}(?:${form})`, 'g'),
     add,
-    false,
+    'want',
   ]),
-  ...adding(SOV_WANTED_OBJECT, 'lay', 'write', 'set').map(
-    ([re, add]): [RegExp, string, boolean] => [re, add, true],
+  ...(['lay', 'write', 'set'] as const).flatMap((kind) =>
+    adding(SOV_WANTED_OBJECT, kind).map(([re, add]): [RegExp, string, Wanting] => [re, add, kind]),
   ),
 ];
+/** "部品を1つ置いて" lays a new one. "1つ上に置いて" is one step up */
+const SOV_COUNTED = new RegExp(`${SOV_COUNT}(?!\\s*(?:だけ)?\\s*(?:[上下前後左右]|위|아래|앞|뒤))`);
+/** The verbs of writing among them can also mean the text that is there ("よくある質問を書いて") */
+const SOV_WRITING = /書|記(?!載)|적|[써쓰썼]/;
+const SOV_NOT = /^\s*(?:しな|せず|な[いく]|ず|하지|지\s*(?:마|말|않))/;
+/** "部品を配置して": the verb, not the arrangement of the page */
+const SOV_LAID_SECTION = new RegExp(
+  `(?:${S_MARK}|${SOV_SECTION_NOUN})\\s*(?:(?:の\\s*)?${SOV_SECTION_NOUN}\\s*)?(?:を|も|을|를|도)\\s*${SOV_FILL}(${F})(?=${JA_SURU}|\\s*(?:해${KO_REQUEST}|하고))`,
+  'g',
+);
+/** "Put the FAQ section on the page": no new one, and no place */
+const EN_LAID_SECTION = new RegExp(
+  `\\b(?:put|place|bring|position)\\s+(?:in\\s+)?(?:(?:the|our|my|this|that)\\s+)?${S_MARK}(?:\\s+${EN_SECTION_NOUN})?\\s*(?:(?:on|onto|in|into|to)\\s+(?:the|this|our|my)\\s+(?:page|site|website|homepage)|here|there|in|back)?\\s*(?:$|[.,;!?\\n]|(?:and|then|please)\\b)`,
+  'i',
+);
 
 /** Where a part is: "フッターにある…", "푸터에 있는 …" */
 const SOV_LOCATED =
@@ -5058,7 +5099,7 @@ function doubtNextToAll(units: Unit[], pieces: Piece[]): void {
 // have are read, kept and asked about in the same way for every verb
 
 /** What a request puts somewhere. `wording`: only a quoted text is said */
-export type PutPart = FieldKind | 'cta' | 'wording';
+export type PutPart = FieldKind | 'cta' | 'wording' | 'section';
 /** The fields that hold a wording: a quoted text that is put into one of them is its new wording */
 const WORDED: readonly (FieldKind | 'cta' | 'url')[] = [
   'heading',

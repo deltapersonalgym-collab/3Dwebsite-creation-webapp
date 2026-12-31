@@ -1937,3 +1937,29 @@ describe('Round 15: "it" after an addition', () => {
     await expectAsks({ instruction, scope: [on] }, longPage());
   });
 });
+
+describe('Round 15: a section that is put on the page', () => {
+  const on = `page:${HOME}`;
+  const faq = {
+    id: 'sec_newfaq0001',
+    type: 'faq',
+    props: { heading: 'ご質問', items: [NEW_QUESTION] },
+  };
+  cases([
+    {
+      name: 'a counted section is a new one, and the FAQ that is there stays as it is',
+      doc: longPage,
+      body: { instruction: 'よくある質問の部品を1つ置いて', scope: [on] },
+      wrong: out([update(FAQ, { heading: '書き直した見出し' })], on),
+      right: out([{ op: 'add_section', pageId: HOME, section: faq }], on),
+      delta: [`pages[${HOME}].sections[]`],
+    },
+  ]);
+
+  it.each(['よくある質問の部品を置いて', 'Put the FAQ section on the page'])(
+    'asks before anything is generated: %s',
+    async (instruction) => {
+      await expectAsks({ instruction, scope: [on] }, longPage());
+    },
+  );
+});
