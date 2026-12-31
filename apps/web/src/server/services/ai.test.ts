@@ -197,7 +197,7 @@ describe('部分修正（R02）', () => {
     expect(undone.document.pages[1]!.scene!.motion.rotateSpeed).toBe(6);
   });
 
-  it('確認の質問に回答すると、元の依頼と回答をあわせて再依頼する', async () => {
+  it('確認の質問には、直した依頼の全体で再依頼する（元の依頼は付けない）', async () => {
     const first = await ask(owner.ctx, siteId, { kind: 'edit', instruction: 'いい感じにして' });
     await runJob();
     const q = await getAiRun(owner.ctx, siteId, first.run.id);
@@ -210,7 +210,7 @@ describe('部分修正（R02）', () => {
       instruction: '製品ページの回転を半分の速さにしてください',
     });
     expect(second.run.kind).toBe('edit');
-    expect(second.run.instruction).toContain('【確認への回答】');
+    expect(second.run.instruction).toBe('製品ページの回転を半分の速さにしてください');
     await runJob();
     expect((await getAiRun(owner.ctx, siteId, second.run.id)).status).toBe('succeeded');
   });

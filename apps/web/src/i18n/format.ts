@@ -33,7 +33,7 @@ export function interpolate(
 }
 
 const PARTICLE =
-  /([가-힣]|\d|[A-Za-z]{1,2})(["'”’]*(?:\([^()]*\))?)(을\(를\)|이\(가\)|은\(는\)|\(으\)로)/g;
+  /([가-힣]|\d|[A-Za-z]{1,2})(["'”’)]*(?:\([^()]*\))?)(을\(를\)|이\(가\)|은\(는\)|\(으\)로)/g;
 
 /**
  * Korean particles depend on the sound before them: 버전 5를, but 버전 6을. The texts hold both forms, 을(를), and the

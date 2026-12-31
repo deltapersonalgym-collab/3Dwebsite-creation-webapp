@@ -436,6 +436,11 @@ export async function runEditP1(
   const maxRepairs = opts.maxRepairs ?? 1;
   const responseLocale = opts.responseLocale ?? 'ja';
   const contentLocale = opts.contentLocale ?? defaultLang(opts.doc);
+  const asks = (question: string): Outcome => ({
+    status: 'needs_input',
+    questions: [question],
+    totals,
+  });
   if (opts.structured && !(opts.scope?.length && opts.allowedPaths?.length))
     throw new Error('仕組みの部分修正には、範囲（scope）と項目の指定（allowedPaths）が必要です');
   const read = opts.structured
@@ -443,7 +448,7 @@ export async function runEditP1(
     : editIntent(opts.instruction, opts.doc);
   // 画面で選んだ部品と依頼の文の部品の種類が食い違えば、推論せずに確かめる（P1-A-004 の 7 回目）
   const mismatch = selectionConflict(read, opts.scope, opts.doc, responseLocale);
-  if (mismatch) return { status: 'needs_input', questions: [mismatch.question], totals };
+  if (mismatch) return asks(mismatch.question);
   // 利用者が部品を選んだときは、その選択が対象（依頼の文の部品の種類で、選んだ部品を否定しない）。これから足す部品の
   // 種類は対象ではないので残す（P1-C-001）
   const intent = opts.scope?.some((r) => r.startsWith('section:'))
@@ -456,7 +461,7 @@ export async function runEditP1(
     doc: opts.doc,
     responseLocale,
   });
-  if (conflict) return { status: 'needs_input', questions: [conflict], totals };
+  if (conflict) return asks(conflict);
   // 範囲を選ばないページの追加は、対象の特定の推論をせずに pages を対象にする（既存のページに部品を足す取り違えを防ぐ。P1-A-004）
   if ((!focus?.length || focus.includes('site')) && intent.addPage) focus = ['pages'];
   if (!focus?.length || focus.includes('site')) {
@@ -511,8 +516,7 @@ export async function runEditP1(
     doc: opts.doc,
     responseLocale,
   });
-  if ('question' in pageFocus)
-    return { status: 'needs_input', questions: [pageFocus.question], totals };
+  if ('question' in pageFocus) return asks(pageFocus.question);
   focus = pageFocus.focus ?? focus;
   // 対象がはっきりしない（ページを追加できない範囲でのページの追加・見出しの候補が複数）ときは、推論せずに確かめる
   const question = clarifyQuestion(intent, {
@@ -522,7 +526,7 @@ export async function runEditP1(
     doc: opts.doc,
     responseLocale,
   });
-  if (question) return { status: 'needs_input', questions: [question], totals };
+  if (question) return asks(question);
   // 編集の契約（P1-A-004 の 4 回目）：変えてよいパス・変えない項目・新しい文言を、推論の前に依頼の文・利用者の範囲・
   // 変えてよい項目・文書から決める。限定した依頼で決まらなければ、推論せずに確かめる（版を作らない）。契約はモデルの
   // 出力・直しで広げない。部品が 1 つに決まれば、その部品の項目だけを文脈・使える操作にする
@@ -535,8 +539,7 @@ export async function runEditP1(
     responseLocale,
     contentLocale,
   });
-  if ('question' in resolved)
-    return { status: 'needs_input', questions: [resolved.question], totals };
+  if ('question' in resolved) return asks(resolved.question);
   const contract = resolved.contract;
   const single = contract.kind === 'fields' ? contract.target : null;
   if (single) focus = [`section:${single.sectionId}`];

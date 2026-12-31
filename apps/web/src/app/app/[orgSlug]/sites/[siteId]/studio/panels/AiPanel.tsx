@@ -7,7 +7,7 @@ import { useLabels } from '@/i18n/labels';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { RequestIds } from '@/lib/request-ids';
 import { useDoc, useStudio } from '../context';
-import { scopeFor } from '../model';
+import { findSection, otherAreas, scopeFor } from '../model';
 import { SeePlans } from '../SeePlans';
 
 /** What the screen uses of the server's AiRunView. */
@@ -16,6 +16,10 @@ interface AiRun {
   kind: 'draft' | 'edit';
   status: 'queued' | 'running' | 'needs_input' | 'refused' | 'succeeded' | 'failed' | 'cancelled';
   instruction: string;
+  mode: 'apply' | 'propose';
+  scope: string[] | null;
+  /** The fields of a request about a part, which only make sense for that part. */
+  allowedPaths: string[] | null;
   resultRevisionId: string | null;
   questions: string[] | null;
   summary: string | null;
@@ -57,6 +61,13 @@ const PLAN_ERROR: Record<NonNullable<Usage['blocked']>, string | null> = {
   org_budget_exceeded: 'ai_budget_exceeded',
 };
 
+/** What a request can be about. Without a scope the area of the earlier request stays. */
+interface Area {
+  id: 'before' | 'site' | 'page' | 'selection';
+  label: string;
+  scope?: string[] | null;
+}
+
 const isActive = (r: AiRun | null): r is AiRun & { status: 'queued' | 'running' } =>
   !!r && (r.status === 'queued' || r.status === 'running');
 
@@ -75,7 +86,7 @@ export function AiPanel() {
   const [kind, setKind] = useState<'edit' | 'draft'>(state.head.number <= 1 ? 'draft' : 'edit');
   const [text, setText] = useState('');
   const [answer, setAnswer] = useState('');
-  const [target, setTarget] = useState<'site' | 'page' | 'selection'>('site');
+  const [target, setTarget] = useState<Area['id']>('site');
   const [run, setRun] = useState<AiRun | null>(null);
   const [recent, setRecent] = useState<AiRun[]>([]);
   const [usage, setUsage] = useState<Usage | null>(null);
@@ -167,8 +178,31 @@ export function AiPanel() {
     }
   }
 
-  const scope = target === 'selection' ? scopeFor(s.selection, page.id) : null;
-  const where = target === 'selection' && !scope ? 'site' : target;
+  const selected =
+    s.selection && 'sectionId' in s.selection
+      ? page.sections.find((x) => x.id === (s.selection as { sectionId: string }).sectionId)
+      : undefined;
+  const picked = selected ? labels.section(selected) : s.selection ? t('canvas.scene') : null;
+  const areas: Area[] = [
+    { id: 'site', label: t('panels.ai.wholeSite'), scope: null },
+    { id: 'page', label: page.title, scope: [`page:${page.id}`] },
+    ...(picked
+      ? [{ id: 'selection' as const, label: picked, scope: scopeFor(s.selection, page.id) }]
+      : []),
+  ];
+  const area = areas.find((a) => a.id === target) ?? areas[0]!;
+  /** The area of an earlier request, in the words of the screen. */
+  const areaOf = (scope: string[] | null) => {
+    if (!scope) return t('panels.ai.wholeSite');
+    const names = scope.map((ref) => {
+      const [kind, id = ''] = ref.split(':');
+      if (kind === 'page') return source.pages.find((p) => p.id === id)?.title;
+      if (kind === 'scene') return t('canvas.scene');
+      const found = findSection(source, id);
+      return found && labels.section(found.section);
+    });
+    return names.filter(Boolean).join(', ') || t('editor.ai.target');
+  };
   async function submit() {
     const instruction = text.trim();
     if (!instruction) return setError(t('editor.ai.error.instructionRequired'));
@@ -177,12 +211,7 @@ export function AiPanel() {
       instruction,
       // Without a language the site's own language is meant
       ...(s.translating && kind === 'edit' ? { contentLocale: s.lang } : {}),
-      scope:
-        kind === 'draft' || where === 'site'
-          ? null
-          : where === 'page'
-            ? [`page:${page.id}`]
-            : scope,
+      scope: kind === 'draft' ? null : area.scope,
     });
     if (ok) setText('');
   }
@@ -195,11 +224,6 @@ export function AiPanel() {
 
   const blocked = usage?.blocked ?? null;
   const busy = sending || active || !!blocked;
-  const selected =
-    s.selection && 'sectionId' in s.selection
-      ? page.sections.find((x) => x.id === (s.selection as { sectionId: string }).sectionId)
-      : undefined;
-  const picked = selected ? labels.section(selected) : s.selection ? t('canvas.scene') : null;
 
   return (
     <section className="vx-ai" aria-label={t('editor.ai.ask')}>
@@ -240,18 +264,7 @@ export function AiPanel() {
         />
         <div className="vx-prompt__foot">
           {kind === 'edit' ? (
-            <span className="vx-select vx-select--quiet">
-              <select
-                value={where}
-                aria-label={t('editor.ai.target')}
-                onChange={(e) => setTarget(e.target.value as typeof target)}
-              >
-                <option value="site">{t('panels.ai.wholeSite')}</option>
-                <option value="page">{page.title}</option>
-                {picked && <option value="selection">{picked}</option>}
-              </select>
-              <Icon name="chevronDown" size={12} />
-            </span>
+            <AreaSelect value={area.id} areas={areas} onChange={setTarget} />
           ) : (
             <span />
           )}
@@ -320,6 +333,26 @@ export function AiPanel() {
             </>
           )}
           {run.status === 'needs_input' && (
+            <>
+              <p>{t('editor.ai.questions')}</p>
+              <ul className="vx-changes" aria-label={t('editor.ai.questions')}>
+                {run.questions?.map((q, i) => (
+                  <li key={i}>{q}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {run.status === 'needs_input' && run.kind === 'edit' && (
+            <AskAgain
+              key={run.id}
+              request={run.instruction}
+              // Another area can be chosen, because a question can ask to select a section or a page
+              areas={[{ id: 'before', label: areaOf(run.scope) }, ...otherAreas(run, areas)]}
+              busy={busy}
+              onAsk={(instruction, scope) => void send({ parentRunId: run.id, instruction, scope })}
+            />
+          )}
+          {run.status === 'needs_input' && run.kind === 'draft' && (
             <form
               method="post"
               className="vx-form"
@@ -329,12 +362,6 @@ export function AiPanel() {
                 void send({ parentRunId: run.id, instruction: answer.trim() });
               }}
             >
-              <p>{t('editor.ai.questions')}</p>
-              <ul className="vx-changes" aria-label={t('editor.ai.questions')}>
-                {run.questions?.map((q, i) => (
-                  <li key={i}>{q}</li>
-                ))}
-              </ul>
               <textarea
                 className="vx-textarea"
                 rows={2}
@@ -400,6 +427,75 @@ export function AiPanel() {
         </details>
       )}
     </section>
+  );
+}
+
+function AreaSelect({
+  value,
+  areas,
+  onChange,
+}: {
+  value: Area['id'];
+  areas: Area[];
+  onChange: (id: Area['id']) => void;
+}) {
+  const t = useT();
+  return (
+    <span className="vx-select vx-select--quiet">
+      <select
+        value={value}
+        aria-label={t('editor.ai.target')}
+        onChange={(e) => onChange(e.target.value as Area['id'])}
+      >
+        {areas.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.label}
+          </option>
+        ))}
+      </select>
+      <Icon name="chevronDown" size={12} />
+    </span>
+  );
+}
+
+/** A request that could not be read comes back into the field. It is corrected and sent whole. */
+function AskAgain({
+  request,
+  areas,
+  busy,
+  onAsk,
+}: {
+  request: string;
+  areas: Area[];
+  busy: boolean;
+  onAsk: (instruction: string, scope: Area['scope']) => void;
+}) {
+  const t = useT();
+  const [text, setText] = useState(request);
+  const [target, setTarget] = useState<Area['id']>('before');
+  const area = areas.find((a) => a.id === target) ?? areas[0]!;
+  return (
+    <form
+      className="vx-prompt"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onAsk(text.trim(), area.scope);
+      }}
+    >
+      <textarea
+        rows={3}
+        maxLength={2000}
+        value={text}
+        aria-label={t('editor.ai.correct')}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="vx-prompt__foot">
+        <AreaSelect value={area.id} areas={areas} onChange={setTarget} />
+        <button className="vx-btn vx-btn--main" disabled={busy || !text.trim()}>
+          {t('editor.ai.askAgain')}
+        </button>
+      </div>
+    </form>
   );
 }
 

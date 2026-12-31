@@ -9,7 +9,7 @@ import {
   type Section,
 } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
-import { fieldChanges, readPath, stillThere, textFieldsOf } from './model';
+import { fieldChanges, otherAreas, readPath, stillThere, textFieldsOf } from './model';
 
 const asset = { assetId: '5f0c1f3e-0a61-4c53-9a39-1f4b8f3f7a10' };
 /** One of every section, with every optional text filled in. */
@@ -115,5 +115,29 @@ describe('selection', () => {
     expect(at(features, `props.items[${items[0]!.id}].title`)).toBe(true);
     expect(at(features, 'props.items[itm_missing01].title')).toBe(false);
     expect(stillThere({ kind: 'section', sectionId: 'sec_missing01' }, page)).toBe(false);
+  });
+});
+
+describe('the areas for a request that ended in a question', () => {
+  const site = { id: 'site', scope: null };
+  const page = { id: 'page', scope: ['page:p1'] };
+  const section = { id: 'selection', scope: ['section:s1'] };
+  const areas = [site, page, section];
+  const ids = (run: Parameters<typeof otherAreas>[0]) => otherAreas(run, areas).map((a) => a.id);
+
+  it('offers every other area for a request of the AI panel', () => {
+    expect(ids({ mode: 'apply', scope: ['page:p1'], allowedPaths: null })).toEqual([
+      'site',
+      'selection',
+    ]);
+    expect(ids({ mode: 'apply', scope: null, allowedPaths: null })).toEqual(['page', 'selection']);
+  });
+
+  it('does not offer the whole site for a proposal, which the server refuses without an area', () => {
+    expect(ids({ mode: 'propose', scope: ['page:p1'], allowedPaths: null })).toEqual(['selection']);
+  });
+
+  it('keeps a request about a part with its part', () => {
+    expect(ids({ mode: 'propose', scope: ['section:s1'], allowedPaths: ['props'] })).toEqual([]);
   });
 });

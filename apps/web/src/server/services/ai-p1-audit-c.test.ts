@@ -1674,3 +1674,471 @@ describe('the questions in Korean', () => {
     expect(run.questions?.join(' ')).toContain(text);
   });
 });
+
+/*
+ * Round 15: requests whose contract itself was wrong, through the same path. The right output was refused, and the wrong one was saved
+ * after the repair. The tables of sentences are in ai/p1/contract.r15.test.ts.
+ */
+describe('Round 15: words of a text, and what a text is to be like', () => {
+  cases([
+    {
+      name: 'a language is not the new wording of the heading',
+      body: { instruction: '見出しを英語にして', scope: [`section:${HERO}`] },
+      wrong: out([update(HERO, { subheading: '英語' })], `section:${HERO}`),
+      right: out([update(HERO, { heading: 'Quiet light for your room' })], `section:${HERO}`),
+      delta: [P(HERO, 'props.heading')],
+    },
+    {
+      name: 'the heading that is to stay is not called "変更なし"',
+      body: {
+        instruction: '本文を短くして、見出しは変更なしで',
+        scope: [`section:${TEXT}`],
+      },
+      wrong: out([update(TEXT, { body: '短い本文です', heading: '変更なし' })], `section:${TEXT}`),
+      right: out([update(TEXT, { body: '短い本文です' })], `section:${TEXT}`),
+      delta: [P(TEXT, 'props.body')],
+    },
+    {
+      name: 'words that leave the body do not take the section with them',
+      body: {
+        instruction: '本文から「照明設計から施工まで、」を削除して',
+        scope: [`section:${TEXT}`],
+      },
+      wrong: out([{ op: 'remove_section', pageId: HOME, sectionId: TEXT }], `section:${TEXT}`),
+      right: out([update(TEXT, { body: 'ひとつのチームで担当します。' })], `section:${TEXT}`),
+      delta: [P(TEXT, 'props.body')],
+    },
+  ]);
+
+  it('words to include in the body are asked back without inference, and the text stays', async () => {
+    for (const instruction of [
+      '本文の最後に「創業50年」と書いて',
+      '本文に「創業50年」を含めて',
+      'Include "Since 1970" in the body',
+      'End the body with "Since 1970"',
+      '본문에 "50년 전통"을 포함해 주세요',
+    ])
+      await expectAsks({ instruction, scope: [`section:${TEXT}`] });
+  });
+});
+
+/** The home page of the fixture with a FAQ and a text that has the name as its heading */
+const longPage = (named = 'お客様の声') => {
+  const d = editFixtureDoc();
+  const s = (id: string, type: string, p: Props) =>
+    ({ id, type, props: p }) as unknown as SiteDocument['pages'][number]['sections'][number];
+  d.pages[0]!.sections.push(
+    s(PEOPLE, 'text', { heading: named, body: '使った人の話です' }),
+    s(FAQ, 'faq', {
+      heading: 'よくあるご質問',
+      items: [
+        { id: 'itm_faq0000001', question: '納期は？', answer: '4 週間です' },
+        { id: 'itm_faq0000002', question: '保証は？', answer: '2 年です' },
+      ],
+    }),
+  );
+  return d;
+};
+const PEOPLE = 'sec_peop000001';
+const FAQ = 'sec_faq0000001';
+const laidOut = (sectionId: string, device: 'mobile' | 'desktop', layout: Props) => ({
+  op: 'set_section_layout',
+  pageId: HOME,
+  sectionId,
+  device,
+  layout,
+});
+const removed = (sectionId: string) => ({ op: 'remove_section', pageId: HOME, sectionId });
+const hidden = (id: string) => [
+  laidOut(id, 'mobile', { hidden: true }),
+  laidOut(id, 'desktop', { hidden: true }),
+];
+const toTop = (sectionId: string) => ({
+  op: 'move_section',
+  pageId: HOME,
+  sectionId,
+  toIndex: 0,
+});
+const NEW_QUESTION = { id: 'itm_newfaq0001', question: '送料は？', answer: '確認中です' };
+/** The FAQ gets a new item, at the end or at an index */
+const withItem = (at?: number) => {
+  const items = [
+    ...(longPage().pages[0]!.sections.find((x) => x.id === FAQ)!.props as { items: unknown[] })
+      .items,
+  ];
+  items.splice(at ?? items.length, 0, NEW_QUESTION);
+  return update(FAQ, { items });
+};
+
+describe('Round 15: exceptions and bans next to a change of the whole page', () => {
+  const on = `page:${HOME}`;
+  const right = out([update(TEXT, { body: '新しい本文です' })], on);
+  const delta = [P(TEXT, 'props.body')];
+  cases([
+    {
+      name: 'the excepted section is not removed',
+      doc: longPage,
+      body: { instruction: 'よくある質問を除いて、全体を書き直して', scope: [on] },
+      wrong: out([removed(FAQ)], on),
+      right,
+      delta,
+    },
+    {
+      name: 'the excepted headings are not the only thing that may change',
+      body: { instruction: 'Rewrite everything besides the headings', scope: [on] },
+      wrong: out([update(TEXT, { heading: '新しい見出し' })], on),
+      right,
+      delta,
+    },
+    {
+      name: 'no new sections',
+      body: { instruction: '페이지를 차분하게 바꿔 주세요. 새 섹션 없이요', scope: [on] },
+      wrong: out([addText()], on),
+      right,
+      delta,
+    },
+    {
+      name: 'the sections do not move on one device either',
+      body: { instruction: "Make the page calmer. Don't move the sections.", scope: [on] },
+      wrong: out([laidOut(TEXT, 'mobile', { order: -5 })], on),
+      right,
+      delta,
+    },
+  ]);
+
+  it('a part whose direction nobody can read is asked back', async () => {
+    for (const instruction of [
+      '全体を書き直して、見出しは飛ばして',
+      'Rewrite everything bar the headings',
+      '전체를 다시 써 주세요. 제목은 빼 주세요',
+    ])
+      await expectAsks({ instruction, scope: [on] });
+  });
+});
+
+describe('Round 15: two clauses about two sections', () => {
+  const on = `page:${HOME}`;
+  const layout = (d: SiteDocument, id: string) =>
+    d.pages[0]!.sections.find((s) => s.id === id)!.layout ?? null;
+  cases([
+    {
+      name: 'the hero is improved, and only the FAQ is hidden',
+      doc: longPage,
+      body: { instruction: 'Improve the hero and hide the FAQ', scope: [on] },
+      wrong: out([...hidden(HERO), ...hidden(FAQ)], on),
+      right: out([update(HERO, { subheading: '新しい説明です' }), ...hidden(FAQ)], on),
+      delta: [P(HERO, 'props.subheading'), P(FAQ, 'layout')],
+      check: (d) => {
+        expect(layout(d, FAQ)).toEqual({ mobile: { hidden: true }, desktop: { hidden: true } });
+        expect(layout(d, HERO)).toBeNull();
+      },
+    },
+    {
+      name: 'only the FAQ moves',
+      doc: longPage,
+      body: {
+        instruction: '特長を分かりやすくして、よくある質問は一番上に移動して',
+        scope: [on],
+      },
+      wrong: out([toTop(FEAT), toTop(FAQ)], on),
+      right: out([toTop(FAQ)], on),
+      delta: [`pages[${HOME}].sections[]`],
+    },
+  ]);
+
+  it('a clause that only tells something is asked back', async () => {
+    for (const instruction of [
+      'メインビジュアルを直したので、よくある質問を隠して',
+      'We rewrote the hero. Hide the FAQ.',
+      '메인 비주얼을 바꿨으니 자주 묻는 질문을 숨겨 주세요',
+    ])
+      await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});
+
+describe('Round 15: a section named by its heading, next to a clause that adds something', () => {
+  const on = `page:${HOME}`;
+  const items = `${P(FAQ, 'props.items')}[]`;
+  cases([
+    {
+      name: 'the quoted section is hidden, not the FAQ that gets the item',
+      doc: longPage,
+      body: {
+        instruction: 'よくある質問に項目を1つ入れて、「お客様の声」の部品を隠して',
+        scope: [on],
+      },
+      wrong: out([withItem(), ...hidden(FAQ)], on),
+      right: out([withItem(), ...hidden(PEOPLE)], on),
+      delta: [items, P(PEOPLE, 'layout')],
+    },
+    {
+      name: 'the quoted section is hidden, also when it comes first',
+      doc: longPage,
+      body: {
+        instruction: 'Hide the "お客様の声" section and put an item in the FAQ',
+        scope: [on],
+      },
+      wrong: out([...hidden(FAQ), withItem()], on),
+      right: out([...hidden(PEOPLE), withItem()], on),
+      delta: [items, P(PEOPLE, 'layout')],
+    },
+    {
+      name: 'the quoted section stays as it is',
+      doc: longPage,
+      body: {
+        instruction: '자주 묻는 질문에 항목을 추가하고 "お客様の声" 섹션은 그대로 두세요',
+        scope: [on],
+      },
+      wrong: out([withItem(), update(PEOPLE, { body: '新しい本文です' })], on),
+      right: out([withItem()], on),
+      delta: [items],
+    },
+    {
+      name: 'a wording is replaced in the section that has it',
+      doc: longPage,
+      body: {
+        instruction: 'Hide the FAQ and rename "お客様の声" to "みんなの声"',
+        scope: [on],
+      },
+      wrong: out([...hidden(FAQ), update(TEXT, { heading: 'みんなの声' })], on),
+      right: out([...hidden(FAQ), update(PEOPLE, { heading: 'みんなの声' })], on),
+      delta: [P(FAQ, 'layout'), P(PEOPLE, 'props.heading')],
+    },
+  ]);
+});
+
+describe('Round 15: "it" after an addition', () => {
+  const on = `page:${HOME}`;
+  const items = `${P(FAQ, 'props.items')}[]`;
+  cases([
+    {
+      name: 'the new item is second, and the section stays where it is',
+      doc: longPage,
+      body: { instruction: 'よくある質問に項目を1つ追加して、2番目に置いて', scope: [on] },
+      wrong: out([withItem(), toTop(FAQ)], on),
+      right: out([withItem(1)], on),
+      delta: [items],
+    },
+    {
+      name: 'the new item is first, not last',
+      doc: longPage,
+      body: { instruction: 'Add an item to the FAQ and put it at the top', scope: [on] },
+      wrong: out([withItem()], on),
+      right: out([withItem(0)], on),
+      delta: [items],
+    },
+  ]);
+
+  it.each([
+    'メインビジュアルにボタンを追加して、スマホでは隠して',
+    'Add a button to the hero and hide it on mobile',
+    'Put an image in the hero and hide it on mobile',
+  ])('asks before anything is generated: %s', async (instruction) => {
+    await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});
+
+describe('Round 15: a section that is put on the page', () => {
+  const on = `page:${HOME}`;
+  const faq = {
+    id: 'sec_newfaq0001',
+    type: 'faq',
+    props: { heading: 'ご質問', items: [NEW_QUESTION] },
+  };
+  cases([
+    {
+      name: 'a counted section is a new one, and the FAQ that is there stays as it is',
+      doc: longPage,
+      body: { instruction: 'よくある質問の部品を1つ置いて', scope: [on] },
+      wrong: out([update(FAQ, { heading: '書き直した見出し' })], on),
+      right: out([{ op: 'add_section', pageId: HOME, section: faq }], on),
+      delta: [`pages[${HOME}].sections[]`],
+    },
+  ]);
+
+  it.each(['よくある質問の部品を置いて', 'Put the FAQ section on the page'])(
+    'asks before anything is generated: %s',
+    async (instruction) => {
+      await expectAsks({ instruction, scope: [on] }, longPage());
+    },
+  );
+});
+
+describe('Round 15: a question is answered with the corrected request', () => {
+  const on = `page:${HOME}`;
+  /** Asks, then sends the request again the way the question asks for, as the studio does: only what the person wrote */
+  async function correct(first: Body, instruction: string, replies: unknown[]) {
+    const asked = await edit(first);
+    expect(asked.status).toBe('needs_input');
+    requests.length = 0;
+    scripted = [...replies];
+    const d = await getDraft(owner.ctx, siteId);
+    const { run } = await requestAiRun(owner.ctx, siteId, {
+      parentRunId: asked.id,
+      instruction,
+      requestId: rid(),
+      baseRevisionId: d.revision.id,
+    });
+    await runJobs('ai.run');
+    return { asked, run: await getAiRun(owner.ctx, siteId, run.id) };
+  }
+
+  it.each([
+    {
+      locale: 'en' as Loc,
+      ask: 'Shorten the text',
+      again: 'Shorten the body of the "私たちについて" section',
+      op: update(TEXT, { body: '短い本文' }),
+      delta: [P(TEXT, 'props.body')],
+    },
+    {
+      locale: 'ja' as Loc,
+      ask: '部品を一番上に移動して',
+      again: 'よくある質問の部品を一番上に移動して',
+      op: toTop(FAQ),
+      delta: [`pages[${HOME}].sections[]`],
+    },
+    {
+      locale: 'ko' as Loc,
+      ask: '제목을 파란색으로 바꿔 주세요',
+      again: '메인 비주얼의 제목을 짧게 해 주세요',
+      op: update(HERO, { heading: '光' }),
+      delta: [P(HERO, 'props.heading')],
+    },
+  ])(
+    '$locale: "$again" is applied, with the area and the languages of before',
+    async ({ locale, ask, again, op, delta }) => {
+      await site(longPage());
+      const was = await snapshot();
+      const { asked, run } = await correct(
+        { instruction: ask, scope: [on], responseLocale: locale, contentLocale: 'ja' },
+        again,
+        [out([op], on)],
+      );
+      expect({ status: run.status, error: run.error }).toEqual({
+        status: 'succeeded',
+        error: null,
+      });
+      expect(run).toMatchObject({
+        instruction: again,
+        parentRunId: asked.id,
+        kind: 'edit',
+        mode: 'apply',
+        scope: [on],
+        responseLocale: locale,
+        contentLocale: 'ja',
+      });
+      expect(requests).toHaveLength(1);
+      expect((await result(was, run.id, 'apply')).delta).toEqual(delta);
+    },
+  );
+
+  it('the words that had to be asked about are not read again', async () => {
+    await site(longPage());
+    const { run } = await correct(
+      { instruction: 'Move a section to the top', scope: [on], responseLocale: 'en' },
+      'Move the FAQ to the top',
+      [out([toTop(FAQ)], on)],
+    );
+    expect(run.status).toBe('succeeded');
+    expect(JSON.stringify(requests)).not.toContain('Move a section');
+  });
+
+  it('a first draft keeps the brief and the answer, and shows no mark of ours', async () => {
+    await site();
+    const draft = { kind: 'draft' as const, instruction: '照明器具の会社のサイト' };
+    scripted = [{ status: 'needs_input', questions: ['どんな行動をしてほしいですか？'] }];
+    const { asked, run } = await correct(draft, '資料請求です', []);
+    expect(asked.questions).toHaveLength(1);
+    const saved = (await runRow(run.id)).instruction;
+    expect(saved).toBe('照明器具の会社のサイト\n\n【確認への回答】資料請求です');
+    expect(run.instruction).toBe('照明器具の会社のサイト\n\n資料請求です');
+  });
+});
+
+describe('Round 15: a part of the request that is not understood', () => {
+  const on = `page:${HOME}`;
+  it.each([
+    'よくある質問をやめて、メインビジュアルの見出しを短くして',
+    'メインビジュアルは放っておいて、よくある質問を隠して',
+    'Turn off the FAQ and shorten the hero heading',
+    'Get rid of the FAQ. Also put a photo in the hero',
+    '자주 묻는 질문은 무시해 주세요. 메인 비주얼의 제목을 줄여 주세요',
+  ])('asks before anything is generated: %s', async (instruction) => {
+    await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});
+
+describe('Round 15: exceptions with more than one part, and bans without a check', () => {
+  const on = `page:${HOME}`;
+  const right = out([update(TEXT, { body: '新しい本文です' })], on);
+  const delta = [P(TEXT, 'props.body')];
+  cases([
+    {
+      name: 'the second excepted field is not the only thing that may change',
+      doc: longPage,
+      body: {
+        instruction: 'Rewrite everything except the headings and the buttons',
+        scope: [on],
+      },
+      wrong: out([update(HERO, { primaryCta: cta('新しいボタン') })], on),
+      right,
+      delta,
+    },
+    {
+      name: 'the second excepted section is not removed',
+      doc: longPage,
+      body: { instruction: 'Rewrite everything excluding the hero and the FAQ', scope: [on] },
+      wrong: out([removed(FAQ)], on),
+      right,
+      delta,
+    },
+  ]);
+
+  it.each([
+    'Rewrite everything aside from the first section',
+    '全体を書き直して。最初の部品は除外して',
+    '営業時間を除いて全体を書き直して',
+    'Rewrite the whole page. Do not delete anything.',
+    'ページ全体を書き直して。何も消さないで',
+    '페이지 전체를 다시 써 주세요. 섹션 수는 그대로 두세요',
+  ])('asks before anything is generated: %s', async (instruction) => {
+    await expectAsks({ instruction, scope: [on] }, longPage());
+  });
+});
+
+describe('Round 15: a thing in a section, a description of a text, and the link of a new button', () => {
+  const on = `page:${HOME}`;
+  it.each([
+    ['よくある質問の最後の質問を消して', on],
+    ['Delete a question from the FAQ', on],
+    ['자주 묻는 질문의 마지막 질문을 지워 주세요', on],
+    ['Remove the last question', `section:${FAQ}`],
+    ['本文を「創業50年」を軸に書き直して', `section:${TEXT}`],
+    ['Change the ending of the body to "Call us today"', `section:${TEXT}`],
+    ['본문의 분위기를 "친근함"으로 바꿔 주세요', `section:${TEXT}`],
+  ])('asks before anything is generated: %s', async (instruction, scope) => {
+    await expectAsks({ instruction, scope: [scope] }, longPage());
+  });
+
+  cases([
+    {
+      name: 'the link goes to the new button, and the old one keeps its own',
+      body: {
+        instruction: 'Add a button to the hero and make it link to the product page',
+        scope: [on],
+      },
+      wrong: out(
+        [
+          update(HERO, {
+            primaryCta: cta('資料を請求', PROD),
+            secondaryCta: cta('相談する', PROD),
+          }),
+        ],
+        on,
+      ),
+      right: out([update(HERO, { secondaryCta: cta('相談する', PROD) })], on),
+      delta: [P(HERO, 'props.secondaryCta')],
+    },
+  ]);
+});

@@ -156,6 +156,11 @@ const CREATE_FIELDS: Record<keyof CreateSpec, Rule> = {
     refine: 'kept',
     validate: 'per type min/max (navigation items by destination pageId)',
   },
+  at: {
+    merge: 'two additions with a place → clarify create_binding_unresolved',
+    refine: 'kept',
+    validate: 'the added items begin at this place of the list',
+  },
   count: { merge: 'summed', refine: 'kept', validate: 'total added min/max' },
   appendOnly: { merge: 'any', refine: 'kept', validate: 'added items only after existing ones' },
   nav: { merge: 'any', refine: 'kept', validate: 'one appended navigation item per added page' },
@@ -279,8 +284,8 @@ describe('P1-A-004（9 回目）：契約の項目の有限の表', () => {
     }
   });
 
-  it('追加の決まり・顔ぶれの決まりの表は、9 つ（10 回目に文言の項目と義務の数を足した）と 5 つの項目', () => {
-    expect(Object.keys(CREATE_FIELDS)).toHaveLength(9);
+  it('追加の決まり・顔ぶれの決まりの表は、10 個（10 回目に文言の項目と義務の数を、15 回目に足す場所を足した）と 5 つの項目', () => {
+    expect(Object.keys(CREATE_FIELDS)).toHaveLength(10);
     expect(Object.keys(MEMBERSHIP_FIELDS)).toHaveLength(5);
   });
 });

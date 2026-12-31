@@ -163,7 +163,7 @@ export const panels = defineMessages({
       draft: '初稿を作る',
       draftExample:
         '例：店舗向けのLED照明「リングライト R1」を設備担当者に紹介し、資料請求につなげたい。',
-      editExample: '例：施工事例のページを追加して。スマホでは料金表を先頭に。',
+      editExample: '例：施工事例のページを追加して',
       wholeSite: 'サイト全体',
       draftNote: '価格や実績は、事業情報で「確認済み」のものだけを載せます。',
       draftReplaces: '今の下書きと入れ替わります。取り消せば元に戻ります。',
@@ -381,7 +381,7 @@ export const panels = defineMessages({
       draft: 'Create a first draft',
       draftExample:
         'Example: Introduce our “Ring Light R1” LED lamp to facility managers and get them to request a brochure.',
-      editExample: 'Example: Add a page with case studies. On phones, show the prices first.',
+      editExample: 'Example: Add a case studies page',
       wholeSite: 'Whole site',
       draftNote: 'Only prices and results marked “Confirmed” in Business info are used.',
       draftReplaces: 'It replaces the current draft. Undo brings the draft back.',
@@ -598,7 +598,7 @@ export const panels = defineMessages({
       draft: '초안 만들기',
       draftExample:
         '예: 매장용 LED 조명 “링라이트 R1”을 설비 담당자에게 소개하고 자료 요청으로 이어지게 하고 싶습니다.',
-      editExample: '예: 시공 사례 페이지를 추가해 주세요. 모바일에서는 요금표를 맨 앞에.',
+      editExample: '예: 시공 사례 페이지를 추가해 주세요',
       wholeSite: '사이트 전체',
       draftNote: '가격과 실적은 사업 정보에서 “확인됨”인 것만 싣습니다.',
       draftReplaces: '지금 초안과 바뀝니다. 취소하면 원래대로 돌아옵니다.',

@@ -225,12 +225,45 @@ export function allowedPathsFor(sel: Selection): string[] | null {
   return null;
 }
 
+/**
+ * Requests that the studio offers for the selected part. They are sent as they are written, so each of them has to work
+ * everywhere it is offered (server/ai/p1/contract.r15.test.ts)
+ */
+export function suggestionsFor(sel: Selection, page: Page): MessageKey[] {
+  if (!sel || sel.kind === 'object') return [];
+  if (sel.kind === 'scene') return ['studio.ai.suggest.halfRotate', 'studio.ai.suggest.warmLight'];
+  if (sel.kind === 'element')
+    return BUTTON_PATH.test(sel.path)
+      ? ['studio.ai.suggest.ctaAction']
+      : ['studio.ai.suggest.shorter', 'studio.ai.suggest.concrete'];
+  const heading = (s: Section | undefined) => !!s && readPath(s, 'props.heading');
+  const named =
+    sel.kind === 'section'
+      ? heading(page.sections.find((s) => s.id === sel.sectionId))
+      : page.sections.some(heading);
+  return named ? ['studio.ai.suggest.headingShorter'] : [];
+}
+
 export function scopeFor(sel: Selection, pageId: string): string[] | null {
   if (!sel) return null;
   if (sel.kind === 'section' || sel.kind === 'element') return [`section:${sel.sectionId}`];
   if (sel.kind === 'scene' || sel.kind === 'object') return [`scene:${pageId}`];
   if (sel.kind === 'page') return [`page:${pageId}`];
   return null;
+}
+
+/**
+ * The other areas that a request which ended in a question can be asked for again. A request about a part stays with that part, and
+ * the server takes a proposal for a page or a section only, never for the whole site
+ */
+export function otherAreas<A extends { scope?: string[] | null }>(
+  run: { mode: 'apply' | 'propose'; scope: string[] | null; allowedPaths: string[] | null },
+  areas: A[],
+): A[] {
+  if (run.allowedPaths) return [];
+  return areas.filter(
+    (a) => String(a.scope) !== String(run.scope) && (a.scope || run.mode !== 'propose'),
+  );
 }
 
 /** 文書の中のセクションを探す */

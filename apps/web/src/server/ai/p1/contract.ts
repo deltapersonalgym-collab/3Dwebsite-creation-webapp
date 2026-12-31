@@ -3,6 +3,7 @@ import {
   changedLeafPaths,
   oneLine,
   pathAllowed,
+  pathLabelIn,
   translatableFields,
   type EditOp,
   type SiteDocument,
@@ -11,6 +12,7 @@ import {
   familyDetail,
   FIELD_LABEL,
   hasName,
+  LAY_VERB,
   nameKey,
   norm,
   quoted,
@@ -34,9 +36,20 @@ import {
   type SectionKind,
   type Structure,
   type Trend,
+  type UnreadClause,
 } from './edit-request';
 import { FIELD_PLACES, WORD_PLACES, fieldsOfPath, pathsAt, placesOf } from './field-places';
-import { fieldPaths, mainHeading, shortPath, type EditIntent } from './intent';
+import {
+  areaLabel,
+  fieldPaths,
+  listed,
+  mainHeading,
+  quoted as inQuotes,
+  sectionLabel,
+  shortPath,
+  WHOLE_SITE,
+  type EditIntent,
+} from './intent';
 
 /**
  * 部分修正の「編集の契約」（P1-A-004 の 4 回目）。依頼の文（edit-request.ts）・利用者の選んだ範囲（scope）・変えてよい
@@ -102,6 +115,8 @@ export interface CreateSpec {
   count?: { min: number; max: number | null };
   /** 既存の要素の後ろにだけ足す（メニューの項目） */
   appendOnly?: boolean;
+  /** The index in the list where the new elements begin ("…に項目を追加して、2番目に置いて" is 1) */
+  at?: number;
   /** pages[]：足したページごとに、メニューの末尾に足した項目がちょうど 1 つ */
   nav?: boolean;
   /** navigation.items[]：足した項目は、足したページへのものだけ */
@@ -447,6 +462,22 @@ export function opClarifies(f: FamilyKey, op: OpKind): boolean {
 const labels = (fields: FieldKind[], loc: Loc) =>
   [...new Set(fields)].map((f) => FIELD_LABEL[f][loc]).join(loc === 'ja' ? '・' : ', ');
 
+/**
+ * The questions whose answer can be a new wording, or that can come from a word of it ("제목을 빛, 색, 형태로": the color). Elsewhere the
+ * advice to quote it leads away from what is asked
+ */
+const WORDING_REASONS = new Set([
+  'already_present',
+  'ambiguous_literal',
+  'field_required',
+  'outside_user_scope',
+  'protect_only',
+  'unresolved',
+  'unresolved_exclusive',
+  'unresolved_field',
+  'unresolved_restricted',
+]);
+
 /** 顔ぶれの変更（追加・削除・並べ替え）の呼び名（項目の名前で書けない、確かめの質問の一部） */
 const STRUCTURE_LABEL: Record<Loc, string> = {
   ja: '部品・ページ・項目の追加・削除・並べ替え',
@@ -481,6 +512,12 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'owner_unclear',
       question: ownerQuestion(intent.unclearOwner)[input.responseLocale],
     };
+  // "Remove the last question in the FAQ": never the whole section
+  if (intent.partActedOn)
+    return {
+      reason: 'member_unresolved',
+      question: partQuestion(intent.partActedOn, intent, input)[input.responseLocale],
+    };
   // "In the contact form, change the heading": the form is named, and none of its parts
   const ofSection: FieldKind[] = ['heading', 'subheading', 'ctaLabel', 'ctaAction', 'image'];
   if (
@@ -499,6 +536,11 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     question: addOrChangeQuestion(intent.unclearPut)[input.responseLocale],
   };
   if (addOrChange && intent.unreadName) return addOrChange;
+  // A clause that isn't understood is never dropped, and opens nothing
+  let unread = intent.unreadClause && {
+    reason: 'unresolved_field',
+    question: unreadClauseQuestion(intent.unreadClause)[input.responseLocale],
+  };
   if (intent.unreadName) {
     // The section is named, but not as the one to change ("お客様の声が長いので、見出しを短くして"): only its selection makes that clear
     const name = intent.unreadName;
@@ -511,7 +553,9 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
     const question = ids.length
       ? unresolvedQuestion([], ids)
       : ownerMissingQuestion(name, intent, input, all);
-    if (!selected)
+    if (!selected && ids.length && unread) return unread;
+    if (selected) unread = null;
+    else
       return {
         reason: ids.length ? 'unresolved_field' : 'section_not_found',
         question: question[input.responseLocale],
@@ -519,7 +563,7 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
   }
   const r =
     intent.clauses.length >= 2 ? resolveCompound(intent, input) : resolveContract(intent, input);
-  if ('question' in r) return r;
+  if ('question' in r) return unread && r.reason === unread.reason ? unread : r;
   // 追加の決まりが、足す要素ごとの結び付けを保てているか（P1-A-004 の 9 回目）。保てなければ推論の前に確かめる
   if (r.contract.membership.some((m) => m.create && createBindingLost(m.create)))
     return {
@@ -561,20 +605,36 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'prohibition_conflict',
       question: prohibitionConflictQuestion()[input.responseLocale],
     };
-  // 変えないように頼まれたが、項目として読めなかったもの（「brand slogan は変えないで」）：範囲を狭めない契約・広い依頼では
-  // 守れないまま推論しない（読めない禁止で契約を開かない）
-  if (intent.keepUnknown.length && (r.contract.permit === null || intent.broad)) {
-    const what = intent.keepUnknown.map((w) => `「${w}」`).join('、');
-    const en = intent.keepUnknown.map((w) => `"${w}"`).join(', ');
+  if (unread) return unread;
+  // A quote of a text that is on the site can say which text is meant
+  const existing = new Set(allStrings(input.doc).map(quoted));
+  const described = intent.described.find((x) => !existing.has(quoted(x.said)));
+  if (described)
+    return {
+      reason: 'wording_unclear',
+      question: describedQuestion(described)[input.responseLocale],
+    };
+  // "Change the colors to blue, but not the FAQ": the theme belongs to the whole site
+  if (intent.exceptsSection && r.contract.permit?.some((path) => path.startsWith('theme')))
+    return {
+      reason: 'outside_named_section',
+      question: themeLimitQuestion(intent.keepSections)[input.responseLocale],
+    };
+  // The same for a limit that can't be checked: an exception with a part that isn't read, and, when the request can change a whole section or
+  // more, a ban ("何も消さないで") and a thing that is to stay ("brand slogan は変えないで")
+  const { permit } = r.contract;
+  const limits = [
+    ...intent.unreadExceptions,
+    ...(permit === null || intent.broad ? intent.keepUnknown : []),
+    ...intent.unguarded
+      .filter((x) => !permit || (!x.layout && permit.some((path) => path.endsWith('.props'))))
+      .map((x) => x.said),
+  ];
+  if (limits.length)
     return {
       reason: 'protect_unrecognized',
-      question: {
-        ja: `依頼では${what}を変えないように書かれていますが、サイトのどの項目か決められないため、変えないことを確かめられません。変えない項目を、見出し・ボタン・画像・ページの URL などの項目の名前か、部品の今の文言で書いて、もう一度依頼してください。`,
-        en: `The request says to keep ${en} unchanged, but it isn't clear which field on the site that is, so it can't be protected. Name it as a field (heading, button, image, page URL, …) or by its current wording, and ask again.`,
-        ko: `요청에는 ${en}을(를) 바꾸지 말라고 되어 있지만 사이트의 어느 항목인지 정할 수 없어 지킬 수 없습니다. 그대로 둘 것을 항목 이름(제목, 버튼, 이미지, 페이지 주소 등)이나 현재 문구로 적어서 다시 요청해 주세요.`,
-      }[input.responseLocale],
+      question: limitQuestion(limits)[input.responseLocale],
     };
-  }
   return r;
 }
 
@@ -585,10 +645,8 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   const layoutOps = (c: EditIntent) =>
     c.structure.some((k) => k === 'move' || k === 'hide' || k === 'show') ||
     c.modify.includes('layout');
-  if (
-    intent.clauses.some((c) => c.devices.length) &&
-    intent.clauses.some((c) => !c.devices.length && layoutOps(c))
-  )
+  // "On mobile, shorten the heading and hide the FAQ": the device can stand in no clause at all
+  if (intent.devices.length && intent.clauses.some((c) => !c.devices.length && layoutOps(c)))
     return {
       reason: 'device_scope_ambiguous',
       question: {
@@ -653,17 +711,61 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   let lastPages: PageRef[] = [];
   let lastSections: SectionKind[] = [];
   let lastNames: OwnerName[] = [];
+  // What "it" can mean after the clauses before: a part they add or change, or the section they add
+  let said: 'part' | 'section' | null = null;
+  let made: SectionKind | null = null;
+  let placed: EditIntent | null = null;
   const names = (c: EditIntent) => [...c.ownerNames, ...c.targetNames];
+  const everywhere = focusComponents(null, input.doc);
+  const named = (name: string): OwnerName => ({ name, said: name, sure: true });
   const byName = intent.clauses.some((c) => names(c).some((o) => o.sure));
-  for (const c of intent.clauses) {
+  for (const [i, c] of intent.clauses.entries()) {
+    if (c === placed) continue;
     const ownPages = c.pageRefs.filter(locator);
     const pageRefs = ownPages.length ? ownPages : lastPages;
     // 部品を足す節（項目のない追加）の部品の種類は、足す部品の種類で、対象の名指しではない。ほかの節から引き継がず、
     // ほかの節に引き継がせない（「よくある質問を足して、部品を 1 つ足して」の 2 つ目を、よくある質問の追加にしない）
-    const creating = c.structure.includes('add') && !c.modify.length;
+    const creating: boolean = c.structure.includes('add') && !c.modify.length;
     // A section that a clause names is its own target, whether it is found or asked about. The one before never takes its place
     const owned = ownersByName(c, input) !== null;
-    const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating;
+    // 'Replace "Fast" with "Quick"': the wording that is there tells the place
+    const quotes =
+      c.references.length > 0 &&
+      (!c.modify.length ||
+        c.references.some((x) => sectionsNamed(everywhere, named(x), input.doc).length));
+    const nameless = !c.sectionTypes.length && !owned && !ownPages.length && !creating && !quotes;
+    // "Add a button to the hero and hide it on mobile": "it" is the button, not the hero. Only the place of a new element in its
+    // list can be kept (newPlaceOf)
+    const about =
+      nameless && actsOnly(c) && (said === 'section' || !SAID_SECTION.test(c.changeText));
+    const ofNew = said === 'section' && nameless && c.modify.length > 0 && OF_IT.test(c.changeText);
+    // "Add a gallery section and put it (or: the gallery section) at the top": the new section and its place belong in one sentence
+    const notYet =
+      made !== null &&
+      c.sectionTypes.length === 1 &&
+      c.sectionTypes[0] === made &&
+      !everywhere.some((x) => x.section.type === made);
+    if (
+      made &&
+      actsOnly(c) &&
+      c.structure.every((k) => k === 'move') &&
+      (notYet || (said === 'section' && about))
+    )
+      return { reason: 'clause_unresolved', question: placeOfNewQuestion(made, c)[loc] };
+    if (ofNew || (said && about))
+      return { reason: 'clause_unresolved', question: clauseQuestion()[loc] };
+    // "Add a button to the hero and change the link to …": the new button's or that of the one that is there?
+    const newButton = intent.clauses[i - 1]?.fieldOps.cta?.includes('add');
+    if (
+      newButton &&
+      nameless &&
+      !c.structure.includes('add') &&
+      c.modify.length &&
+      c.modify.every((f) => f === 'ctaLabel' || f === 'ctaAction')
+    ) {
+      const q = buttonPartsQuestion(true, input.doc);
+      return { reason: q.reason, question: q.question[loc] };
+    }
     // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
     if (
       byName &&
@@ -677,7 +779,13 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       nameless && (!lastNames.length || (c.modify.length > 0 && !c.targetNames.length));
     const sectionTypes = inherits ? lastSections : c.sectionTypes;
     const taken = inherits && c.modify.some((f) => !SITE_FIELDS.includes(f)) ? lastNames : [];
-    const adding = c.structure.includes('add');
+    const adding: boolean = c.structure.includes('add');
+    const next: EditIntent | undefined = adding && !creating ? intent.clauses[i + 1] : undefined;
+    const newPlace = next && !ownersByName(next, input) ? newPlaceOf(next) : null;
+    if (newPlace) placed = next!;
+    if (creating) made = c.createdTypes[0] ?? null;
+    if (adding || c.modify.length) said = creating ? 'section' : 'part';
+    else if (!nameless) said = null;
     if (ownPages.length) lastPages = pageRefs;
     if (ownPages.length || ((c.sectionTypes.length || owned) && !creating)) {
       lastSections = creating ? [] : sectionTypes;
@@ -693,6 +801,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       sectionTypes,
       ownerNames: taken.length && adding ? taken : c.ownerNames,
       targetNames: taken.length && !adding ? taken : c.targetNames,
+      newPlace: newPlace ?? c.newPlace,
       keep: intent.keep,
       keepWords: intent.keepWords,
       keepSections: intent.keepSections,
@@ -742,13 +851,56 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
       }
     }
     if ('question' in r) return r;
+    if (quotes && r.contract.permit === null)
+      return { reason: 'reference_not_found', question: referenceQuestion(c.references)[loc] };
     parts.push(r.contract);
   }
   return mergeContracts(parts, loc);
 }
 
+/** The clause hides, shows, moves or removes something, and that is all it says */
+const actsOnly = (c: EditIntent) =>
+  !c.modify.length && c.structure.length > 0 && !c.structure.includes('add');
+/** "hide the section", "この部品を隠して": the section itself, not a part of it */
+const SAID_SECTION =
+  /(?<!\b(?:above|below|under|after|before|beneath|behind|beside|to|of|than|from|in|into|on)\s)\b(?:the|this|that)\s+(?:(?:whole|entire|same)\s+)?(?:section|block)\b|(?:部品|セクション|ブロック)\s*(?:ごと|全体)?\s*(?:[をはも]|だけ)|(?:섹션|블록)\s*(?:째|전체)?\s*[을은도만]/i;
+/** "Add a text section and change its heading": the heading of the section that isn't there yet */
+const OF_IT = /\b(?:its|their)\b|その|それ(?:の|ら)|(?:^|\s)그(?:것|\s)/i;
+/**
+ * "…, and put it in second place", "…して、一番上に置いて" after an addition: the place of what is new, in the list it goes to. "Move it" can also
+ * mean the section, so that is asked about
+ */
+function newPlaceOf(c: EditIntent): EditIntent['newPlace'] {
+  if (c.sectionTypes.length || c.pageRefs.length || c.references.length) return null;
+  if (!actsOnly(c) || !LAY_VERB.test(c.changeText) || SAID_SECTION.test(c.changeText)) return null;
+  if (c.structure.some((k) => k !== 'move') || c.devices.length || c.positions.length) return null;
+  if (c.unclearPlace) return null;
+  return c.destination === 'first' ? 1 : (c.destination ?? c.ordinal);
+}
+
 /** 合成した依頼の、もう満たしている移動の節を読む間だけ真（確かめずに、位置の決まりとして残す。同期の処理の中だけ） */
 let positionSatisfiedOk = false;
+
+/** The sentence that adds the section and says its place */
+function placeOfNewQuestion(type: SectionKind, c: EditIntent): Record<Loc, string> {
+  const n = c.ordinal && c.ordinal > 1 && c.ordinal < 6 ? c.ordinal : null;
+  const last = c.destination === 'last';
+  const at = {
+    ja: last ? '一番下に' : n ? `${n}番目に` : '一番上に',
+    en: last
+      ? 'at the bottom'
+      : n
+        ? `in ${['second', 'third', 'fourth', 'fifth'][n - 2]} place`
+        : 'at the top',
+    ko: last ? '맨 아래에' : n ? `${n}번째에` : '맨 위에',
+  };
+  const name = (l: Loc) => sectionPhrase(type, l);
+  return {
+    ja: `新しい部品の場所は、追加と同じ文に書いてください（例：${name('ja')}を${at.ja}追加して）。1つの文にまとめて、もう一度依頼してください。`,
+    en: `Say in one sentence what to add and where, and ask again. For example: Add ${name('en').replace(/^the (?=([aeiou])?)/i, (_m, vowel) => (vowel ? 'an ' : 'a '))} ${at.en}.`,
+    ko: `새 섹션의 위치는 추가하라는 문장에 함께 적어 주세요(예: ${name('ko')}을(를) ${at.ko} 추가해 주세요). 한 문장으로 다시 요청해 주세요.`,
+  };
+}
 
 function clauseQuestion(): Record<Loc, string> {
   return {
@@ -996,6 +1148,8 @@ function createCount(c: CreateSpec | undefined): Range {
  */
 function mergeCreate(a: CreateSpec | undefined, b: CreateSpec | undefined): CreateSpec | null {
   if (!!a?.navTargets !== !!b?.navTargets) return null;
+  // Two additions to one list: which of the new elements has the place can't be told
+  if (a?.at !== undefined || b?.at !== undefined) return null;
   const buckets = (c: CreateSpec | undefined): Record<string, Range> =>
     c?.byType ? { ...c.byType } : { [ANY_TYPE]: createCount(c) };
   const byType = buckets(a);
@@ -1380,12 +1534,11 @@ function resolveContract(
     en: 'Put the new wording in quotes (for example: Change the heading to "…").',
     ko: '새 문구는 따옴표로 감싸 주세요(예: 제목을 "…"로 바꿔 주세요).',
   };
-  const unquotedWording =
-    intent.inferredLiterals.length > 0 ||
-    (!intent.hasQuoted &&
-      [...intent.modify, ...intent.unresolved, ...intent.keep].some((f) =>
-        ['heading', 'subheading', 'body', 'ctaLabel'].includes(f),
-      ));
+  const needsQuotes = (reason: string) =>
+    (intent.inferredLiterals.length > 0 || (WORDING_REASONS.has(reason) && !intent.hasQuoted)) &&
+    [...intent.modify, ...intent.unresolved, ...intent.keep].some((f) =>
+      ['heading', 'subheading', 'body', 'ctaLabel'].includes(f),
+    );
   // かっこのない新しい文言があって、変える項目が決まらない・変えない指示だけに読めたときは、文言の区切りが読めなかった
   // ことを伝える（「Change the headline to Never Settle」の Never は否定として読む。変えない指示だけとは言わない）
   const boundary: Record<Loc, string> = {
@@ -1399,7 +1552,7 @@ function resolveContract(
       intent.inferredLiterals.length &&
       ['protect_only', 'unresolved', 'unresolved_restricted'].includes(reason)
         ? `${boundary[loc]} ${quoteHint[loc]}`
-        : unquotedWording
+        : needsQuotes(reason)
           ? `${q[loc]} ${quoteHint[loc]}`
           : q[loc],
   });
@@ -1548,7 +1701,7 @@ function resolveContract(
       SIZE_RESULT.test(intent.changeText) ||
       intent.literals.some((l) => !l.quoted && l.values.some((v) => LOOK_ONLY.test(v.trim()))))
   )
-    return ask('look_by_hand', lookQuestion(intent.modify));
+    return ask('look_by_hand', lookQuestion(intent.modify, input.userScope));
 
   // 新しい文言の区切りが 2 通りに読めるとき（「to Design and Color」）：限定（only・ほかは変えない）で 2 つ目の読み方
   // （Color を別に変える）が依頼と食い違い、後ろの言葉が冠詞のない言葉なら、文言は全体（1 つ）に決まる。それ以外は
@@ -1567,7 +1720,7 @@ function resolveContract(
     if (!single)
       return ask('ambiguous_literal', {
         ja: `新しい文言が「${full}」なのか、「${short}」にして「${tail.replace(/^\s*(?:and|&|plus)\s+/i, '')}」も別に変えるのか、読み取れませんでした。`,
-        en: `It isn't clear whether the new wording is "${full}", or "${short}" with the ${tail.replace(/^\s*(?:and|&|plus)\s+/i, '')} changed separately.`,
+        en: `It isn't clear whether the new wording is "${full}", or "${short}" with the ${tail.replace(/^\s*(?:and|&|plus)\s+(?:the\s+)?/i, '')} changed separately.`,
         ko: `새 문구가 "${full}"인지, "${short}"로 하고 "${tail.replace(/^\s*(?:and|&|plus)\s+/i, '')}"도 따로 바꾸는지 알 수 없습니다.`,
       });
     literals.push({ ...l, values: [full] });
@@ -1603,7 +1756,7 @@ function resolveContract(
       });
     // A new page and its menu item go to the end. Another place can't be kept
     if (intent.destination === 'first' || intent.ordinal || intent.positions.length)
-      return ask('place_unsupported', placeUnsupportedQuestion('page', intent));
+      return ask('place_unsupported', placeUnsupportedQuestion('page', intent, input));
     // 足すページの種類と数（「事例のページを 1 つ」）と、足したページごとのメニューの末尾の項目（P1-A-004 の 7 回目）
     const q = { min: intent.quantity.min, max: intent.quantity.max };
     const kinds = [
@@ -1786,7 +1939,7 @@ function resolveContract(
       if (cands.length !== 1)
         return cands.length > 1
           ? ask('ambiguous_target', whichQuestion(text, cands))
-          : ask('field_not_found', notFoundQuestion(text, input.focus ?? [], doc));
+          : ask('field_not_found', notFoundQuestion(text, areaOf(named, input.focus), doc));
       chosen = cands;
       // ボタンの文言・リンク先の「追加」（ボタンそのものの追加ではない）：今あるボタンには文言・リンク先がいつもある。
       // リンク先は、行き先（ページの名指し・URL・メール・電話）が書かれていれば、その値への書き換えとして読む（値を確かめる）。
@@ -1907,7 +2060,7 @@ function resolveContract(
   const colorByHand = () =>
     ask(
       'outside_named_section',
-      notInSectionQuestion(named.list, { ...intent, modify: ['theme'] }),
+      notInSectionQuestion(named.list, { ...intent, modify: ['theme'] }, input.userScope),
     );
   // 8. 限定した部品（「特長だけ明るくして」）：その部品の中だけ
   if (!intent.modify.length && !intent.structural && intent.exclusiveSections.length) {
@@ -1940,7 +2093,7 @@ function resolveContract(
   }
   // The place of what is added is in the contract, or is asked about: never dropped (P1-C-006)
   if (adds && !placeKept(intent, { membership, presence, positions }))
-    return ask('place_unsupported', placeUnsupportedQuestion(placedPart(intent), intent));
+    return ask('place_unsupported', placeUnsupportedQuestion(placedPart(intent), intent, input));
 
   // 8b. 端末を名指しした依頼（P1-A-004 の 6 回目）：許可をその端末の葉に絞る。端末ごとに分けられない変更（文言・色・
   //     項目・部品の追加や削除・共通の並び・ボタンの付け外し）が残れば、推論せずに確かめる（もう一方の端末も変わるため）
@@ -2025,17 +2178,21 @@ function resolveContract(
         .filter((m) => !inside(m.path) && !m.ids?.every((id) => within.has(id)))
         .map((m) => m.path),
     ];
-    if (out.length) return ask('outside_named_section', notInSectionQuestion(named.list, intent));
+    if (out.length)
+      return ask(
+        'outside_named_section',
+        notInSectionQuestion(named.list, intent, input.userScope),
+      );
   }
   if (intent.siteOwners.length)
-    return ask('outside_named_section', notInSectionQuestion([], intent));
+    return ask('outside_named_section', notInSectionQuestion([], intent, input.userScope));
   // "メインビジュアルを落ち着いた色にして": it is about the section, not about the colors of the site
   if (
     intent.modify.join() === 'theme' &&
     (ofSections || inSections) &&
     COLOR_RESULT.test(intent.changeText)
   )
-    return ask('outside_named_section', notInSectionQuestion(named.list, intent));
+    return ask('outside_named_section', notInSectionQuestion(named.list, intent, input.userScope));
 
   // 10. 利用者の選んだ範囲の外（ページを選んで色・メニューを頼んだ）は、推論せずに確かめる
   if (userBases) {
@@ -2080,22 +2237,21 @@ function resolveContract(
       const part = (l: Loc) =>
         [labels(what, l), membership.length ? STRUCTURE_LABEL[l] : '']
           .filter(Boolean)
-          .join(l === 'ja' ? '・' : ', ') || lost.map(shortPath).join(', ');
+          .join(l === 'ja' ? '・' : ', ') || pathWords(lost, l);
       return ask('allowed_paths_excludes_request', {
-        ja: `依頼の一部（${part('ja')}）は、変えてよい項目（${allowed.join(', ')}）に含まれていません。その部分を依頼から外すか、変えてよい項目を選び直して、もう一度依頼してください。`,
-        en: `Part of the request (${part('en')}) isn't among the fields allowed to change (${allowed.join(', ')}). Remove that part from the request or select the fields again, and ask again.`,
-        ko: `요청의 일부(${part('ko')})는 바꿀 수 있는 항목(${allowed.join(', ')})에 포함되어 있지 않습니다. 그 부분을 요청에서 빼거나 항목을 다시 선택해서 다시 요청해 주세요.`,
+        ja: `依頼の一部（${part('ja')}）は、ここでは変えられません。ここで変えられるのは「${pathWords(abs, 'ja')}」だけです。その部分を依頼から外すか、AIの欄で、選んだものを対象にして、もう一度依頼してください。`,
+        en: `Part of the request (${part('en')}) can't be changed here, only the ${pathWords(abs, 'en')} can. Remove that part, or set the target in the AI panel to what you selected, and ask again.`,
+        ko: `요청의 일부(${part('ko')})는 여기서 바꿀 수 없습니다. 여기서 바꿀 수 있는 것은 "${pathWords(abs, 'ko')}"뿐입니다. 그 부분을 요청에서 빼거나, AI 패널에서 대상을 선택한 것으로 하고 다시 요청해 주세요.`,
       });
     }
     if (!inter.length && !presence.length) {
       // 項目の名前がない依頼（顔ぶれの変更だけ）は、その呼び名で書く（空の名前の質問にしない。9 回目）
       const what = (l: Loc) =>
-        labels(intent.modify, l) ||
-        (membership.length ? STRUCTURE_LABEL[l] : lost.map(shortPath).join(', '));
+        labels(intent.modify, l) || (membership.length ? STRUCTURE_LABEL[l] : pathWords(lost, l));
       return ask('allowed_paths_mismatch', {
-        ja: `依頼の${what('ja')}は、変えてよい項目（${allowed.join(', ')}）に含まれていません。変えてよい項目を選び直すか、依頼を書き直してください。`,
-        en: `The ${what('en')} in the request isn't among the fields allowed to change (${allowed.join(', ')}). Select the field again or rephrase the request.`,
-        ko: `요청한 ${what('ko')}은(는) 바꿀 수 있는 항목(${allowed.join(', ')})에 포함되어 있지 않습니다. 항목을 다시 선택하거나 요청을 고쳐 주세요.`,
+        ja: `依頼の${what('ja')}は、ここでは変えられません。ここで変えられるのは「${pathWords(abs, 'ja')}」だけです。AIの欄で、選んだものを対象にして、もう一度依頼してください。`,
+        en: `The ${what('en')} in the request can't be changed here, only the ${pathWords(abs, 'en')} can. Set the target in the AI panel to what you selected, and ask again.`,
+        ko: `요청한 ${what('ko')}은(는) 여기서 바꿀 수 없습니다. 여기서 바꿀 수 있는 것은 "${pathWords(abs, 'ko')}"뿐입니다. AI 패널에서 대상을 선택한 것으로 하고 다시 요청해 주세요.`,
       });
     }
     permit = inter;
@@ -2489,7 +2645,7 @@ function ownerMissingQuestion(
   pool: Comp[],
 ): Record<Loc, string> {
   const scope = input.userScope ?? [];
-  const area = /（(.*)）/.exec(notFoundQuestion([], scope, input.doc).ja)?.[1] ?? '';
+  const area = (l: Loc) => areaLabel(scope, input.doc, l);
   const part = {
     ...intent,
     ownerNames: [],
@@ -2506,15 +2662,15 @@ function ownerMissingQuestion(
   const eg = can && headingOf(can);
   if (scope.some((r) => r.startsWith('section:')))
     return {
-      ja: `依頼の「${name}」に当たる部品が、画面で選んだ範囲（${area}）にありません。選んだ部品のことなら「${name}」を書かずに、別の部品のことならその部品を選び直して、もう一度依頼してください。`,
-      en: `The area selected on screen (${area}) has no section called "${name}". If you mean the selected section, leave "${name}" out; if you mean another one, select that section, and ask again.`,
-      ko: `화면에서 선택한 범위(${area})에 "${name}"에 해당하는 섹션이 없습니다. 선택한 섹션을 말하는 것이면 "${name}"을(를) 빼고, 다른 섹션이면 그 섹션을 다시 선택해서 요청해 주세요.`,
+      ja: `依頼の「${name}」に当たる部品が、画面で選んだ範囲（${area('ja')}）にありません。選んだ部品のことなら「${name}」を書かずに、別の部品のことならその部品を選び直して、もう一度依頼してください。`,
+      en: `The area selected on screen (${area('en')}) has no section called "${name}". If you mean the selected section, leave "${name}" out; if you mean another one, select that section, and ask again.`,
+      ko: `화면에서 선택한 범위(${area('ko')})에 "${name}"에 해당하는 섹션이 없습니다. 선택한 섹션을 말하는 것이면 "${name}"을(를) 빼고, 다른 섹션이면 그 섹션을 다시 선택해서 요청해 주세요.`,
     };
   const link = intent.fieldOps.cta?.includes('add');
   return {
-    ja: `依頼の「${name}」に当たる部品が、選んだ範囲（${area}）に見つかりませんでした。対象の部品を画面で選ぶか、部品の今の見出し${eg ? `（例：「${eg}」）` : ''}で書いて、もう一度依頼してください。`,
-    en: `No section in the selected area (${area}) is called "${name}". Select the section you mean, or name it by its current heading${eg ? ` (for example, "${eg}")` : ''}, and ask again.${link ? ` If "${name}" is where the button should lead, write "a button linking to" and a page, a section or a URL.` : ''}`,
-    ko: `선택한 범위(${area})에서 요청의 "${name}"에 해당하는 섹션을 찾지 못했습니다. 대상 섹션을 화면에서 선택하거나 섹션의 지금 제목${eg ? `(예: "${eg}")` : ''}으로 적어서 다시 요청해 주세요.`,
+    ja: `依頼の「${name}」に当たる部品が、選んだ範囲（${area('ja')}）に見つかりませんでした。対象の部品を画面で選ぶか、部品の今の見出し${eg ? `（例：「${eg}」）` : ''}で書いて、もう一度依頼してください。`,
+    en: `No section in the area of the request (${area('en')}) is called "${name}". Select the section you mean, or name it by its current heading${eg ? ` (for example, "${eg}")` : ''}, and ask again.${link ? ` If "${name}" is where the button should lead, write "a button linking to" and a page, a section or a URL.` : ''}`,
+    ko: `요청 범위(${area('ko')})에서 요청의 "${name}"에 해당하는 섹션을 찾지 못했습니다. 대상 섹션을 화면에서 선택하거나 섹션의 지금 제목${eg ? `(예: "${eg}")` : ''}으로 적어서 다시 요청해 주세요.`,
   };
 }
 
@@ -2699,8 +2855,13 @@ function placeKept(
   intent: EditIntent,
   got: { membership: Membership[]; presence: Presence[]; positions: PositionRule[] },
 ): boolean {
-  if (!intent.destination && !intent.ordinal && !intent.positions.length) return true;
   const lists = got.membership.filter((m) => m.mode === 'add');
+  if (intent.newPlace) {
+    const kept = (c?: CreateSpec) =>
+      intent.newPlace === 'last' ? c?.appendOnly : c?.at === Number(intent.newPlace) - 1;
+    if (!lists.length || !lists.every((m) => kept(m.create))) return false;
+  }
+  if (!intent.destination && !intent.ordinal && !intent.positions.length) return true;
   if (lists.length) {
     if (got.positions.some((r) => r.ids === null)) return true;
     return (
@@ -2788,7 +2949,11 @@ function noRoomQuestion(rule: PositionRule): Record<Loc, string> {
 }
 
 /** The place can't be kept for this kind of element (a button, an item at the top of its list, a page) */
-function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc, string> {
+function placeUnsupportedQuestion(
+  f: FamilyKey,
+  intent: EditIntent,
+  input: ContractInput,
+): Record<Loc, string> {
   const q = (loc: Loc) => familyLabel(f, loc);
   if (f === 'page')
     return {
@@ -2796,6 +2961,36 @@ function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc,
       en: "A new page is added at the end of the menu, so another place can't be set. Remove the place and ask again (the order of the menu can be changed afterwards).",
       ko: '새 페이지는 메뉴의 맨 끝에 추가되므로 다른 위치를 지정할 수 없습니다. 위치 지정을 빼고 다시 요청해 주세요(메뉴 순서는 추가한 뒤에 바꿀 수 있습니다).',
     };
+  // The entries of a section and the fields of a form can go to any place that the list has, when a clause of its own says it
+  if (f === 'items' || f === 'form') {
+    if (typeof intent.newPlace === 'number')
+      return {
+        ja: '一覧にその番号の場所はありません。「一番上に置いて」のように書くか、場所を書かずに（最後に追加されます）、もう一度依頼してください。',
+        en: 'The list has no such place. Say "put it at the top", or leave out the place (it goes to the end), and ask again.',
+        ko: '목록에 그 번호의 자리가 없습니다. "맨 위에 놓아 주세요"처럼 적거나 위치를 적지 말고(맨 끝에 추가됩니다) 다시 요청해 주세요.',
+      };
+    // The example has to work here: without a selected section it names one, if need be another one that has a list
+    const selected = input.userScope?.some((ref) => ref.startsWith('section:'));
+    const lists = focusComponents(input.userScope ?? input.focus, input.doc).flatMap((c) =>
+      'items' in c.section.props && c.section.type !== 'extension_block' ? [c.section.type] : [],
+    );
+    const section = intent.sectionTypes[0] ?? (selected ? null : lists[0]) ?? null;
+    const to = (l: Loc) =>
+      f === 'form'
+        ? { ja: 'フォームに', en: ' to the form', ko: '양식에 ' }[l]
+        : section
+          ? `${l === 'en' ? ' to ' : ''}${sectionPhrase(section, l)}${{ ja: 'に', en: '', ko: '에 ' }[l]}`
+          : '';
+    const thing = {
+      items: { ja: '項目', en: 'an item', ko: '항목' },
+      form: { ja: '入力欄', en: 'a field', ko: '입력란' },
+    }[f];
+    return {
+      ja: `${thing.ja}を一覧の最後以外に追加するときは、追加と場所を分けて書いてください（例：${to('ja')}${thing.ja}を追加して、一番上に置いて）。場所を書かなければ、最後に追加されます。`,
+      en: `To add ${thing.en} anywhere but at the end of the list, say the place separately and ask again (without a place it goes to the end). For example: Add ${thing.en}${to('en')} and put it at the top.`,
+      ko: `목록의 맨 끝이 아닌 곳에 ${thing.ko}을(를) 추가하려면 추가와 위치를 나누어 적어 주세요(예: ${to('ko')}${thing.ko}을(를) 추가해 주세요. 맨 위에 놓아 주세요). 위치를 적지 않으면 맨 끝에 추가됩니다.`,
+    };
+  }
   const list = intent.modify.some((x) => MEMBER_WORDS.includes(x));
   return list
     ? {
@@ -3003,7 +3198,7 @@ function sectionPartQuestion(type: SectionKind, field: FieldKind): Record<Loc, s
   };
   return {
     ja: `${sectionPhrase(type, 'ja')}には、${part('ja')}を付けられません。付けられる部品（${list('ja')}）を追加するか、${part('ja')}を外して、もう一度依頼してください（例：${plain.ja}）。`,
-    en: `The ${sectionPhrase(type, 'en').slice(4)} can't have a ${part('en')}. Add a section that can (${list('en')}), or leave that part out, and ask again. For example: ${plain.en}.`,
+    en: `The ${sectionPhrase(type, 'en').slice(4)} can't have ${aOrAn(part('en'))}. Add a section that can (${list('en')}), or leave that part out, and ask again. For example: ${plain.en}.`,
     ko: `${sectionPhrase(type, 'ko')}에는 ${part('ko')}을(를) 넣을 수 없습니다. 넣을 수 있는 섹션(${list('ko')})을 추가하거나 그 부분을 빼고 다시 요청해 주세요(예: ${plain.ko}).`,
   };
 }
@@ -3031,8 +3226,14 @@ function ownerQuestion(o: NonNullable<EditIntent['unclearOwner']>): Record<Loc, 
   };
 }
 
-/** A part or a quoted text goes somewhere, and it isn't clear whether it is new */
+/** A section, a part or a quoted text goes somewhere, and it isn't clear whether it is new */
 function addOrChangeQuestion(what: PutPart): Record<Loc, string> {
+  if (what === 'section')
+    return {
+      ja: '新しい部品を追加するのか、今ある部品を動かすのかが読み取れませんでした。追加するなら「追加して」、動かすなら「一番上に移動して」のように場所も書いて、もう一度依頼してください。',
+      en: 'It isn\'t clear whether to add a new section or to move the one that is already there. To add one, write "add". To move it, say where (for example: to the top). Then ask again.',
+      ko: '새 섹션을 추가할지, 지금 있는 섹션을 옮길지 알 수 없습니다. 추가하려면 "추가해 주세요", 옮기려면 "맨 위로 옮겨 주세요"처럼 위치도 적어서 다시 요청해 주세요.',
+    };
   if (what === 'wording')
     return {
       ja: 'かっこの中の文言を、新しい項目として追加するのか、今ある文言と入れ替えるのかが読み取れませんでした。「「…」という項目を追加して」や「見出しを「…」に変えて」のように書いて、もう一度依頼してください。',
@@ -3408,6 +3609,8 @@ const DEVICE_WORD: Record<Device, Record<Loc, string>> = {
   mobile: { ja: 'スマホ', en: 'mobile', ko: '모바일' },
   desktop: { ja: 'PC', en: 'desktop', ko: 'PC' },
 };
+const aOrAn = (word: string) => `${/^[aeiou]|^SEO/.test(word) ? 'an' : 'a'} ${word}`;
+
 function familyLabel(f: FamilyKey, loc: Loc): string {
   if (f === 'cta') return { ja: 'ボタン', en: 'button', ko: '버튼' }[loc];
   if (f === 'section') return { ja: '部品', en: 'section', ko: '섹션' }[loc];
@@ -3418,12 +3621,15 @@ function familyLabel(f: FamilyKey, loc: Loc): string {
 /** 型で表せない操作（見出しの移動・3D の非表示・テーマの削除など） */
 function opUnsupported(f: FamilyKey, op: OpKind): Asked {
   const q = (loc: Loc) => familyLabel(f, loc);
+  // What belongs to a page or the site has no section to move or to hide in its place
+  const bySection =
+    ['move', 'hide', 'show'].includes(op) && !(['page', ...SITE_FIELDS] as string[]).includes(f);
   return {
     reason: 'op_unsupported',
     question: {
-      ja: `${q('ja')}の${OP_WORD[op].ja}は、このサイトの部品の型では表せないため、そのままでは行えません。${op === 'move' || op === 'hide' || op === 'show' ? `${q('ja')}だけの移動・非表示はできないので、部品ごとの移動・非表示として` : '変える内容を書き直して'}、もう一度依頼してください。`,
-      en: `The ${q('en')} can't ${OP_WORD[op].en === 'change' ? 'be changed that way' : `be ${op === 'add' ? 'added' : op === 'remove' ? 'removed' : op === 'move' ? 'moved' : op === 'hide' ? 'hidden' : 'shown'} on its own`} with this site's section types. ${op === 'move' || op === 'hide' || op === 'show' ? 'Move or hide the whole section instead' : 'Rephrase what should change'}, and ask again.`,
-      ko: `${q('ko')}의 ${OP_WORD[op].ko}은(는) 이 사이트의 섹션 형식으로 나타낼 수 없어 그대로는 할 수 없습니다. ${op === 'move' || op === 'hide' || op === 'show' ? '섹션째 이동·숨기기로' : '바꿀 내용을 고쳐서'} 다시 요청해 주세요.`,
+      ja: `${q('ja')}の${OP_WORD[op].ja}は、このサイトの部品の型では表せないため、そのままでは行えません。${bySection ? `${q('ja')}だけの移動・非表示はできないので、部品ごとの移動・非表示として` : '変える内容を書き直して'}、もう一度依頼してください。`,
+      en: `The AI can't ${op === 'update' ? `change the ${q('en')} that way` : `${OP_WORD[op].en} the ${q('en')} separately`}. ${bySection ? 'Move or hide the whole section instead' : 'Rephrase what should change'}, and ask again.`,
+      ko: `${q('ko')}의 ${OP_WORD[op].ko}은(는) 이 사이트의 섹션 형식으로 나타낼 수 없어 그대로는 할 수 없습니다. ${bySection ? '섹션째 이동·숨기기로' : '바꿀 내용을 고쳐서'} 다시 요청해 주세요.`,
     },
   };
 }
@@ -3449,12 +3655,22 @@ function alreadyQuestion(
   const q = (loc: Loc) => familyLabel(f, loc);
   const dev = (loc: Loc) =>
     devices.length ? devices.map((d) => DEVICE_WORD[d][loc]).join(loc === 'ja' ? '・' : ', ') : '';
+  // 'Add "free shipping" to the body': the wording is meant to become a part of the text, not to take its place
+  const name = f === 'body' ? '本文' : q('ja');
+  const words: Record<Loc, string> =
+    f === 'body' || f === 'subheading'
+      ? {
+          ja: `今の文に言葉を足すなら、次のように書いてください：${name}を「…」を入れて書き直して。`,
+          en: ` To work words into it, write: Rewrite the ${q('en')} to include "…".`,
+          ko: ` 지금 글에 말을 넣으려면 이렇게 적어 주세요: "…"이(가) 들어가도록 ${q('ko')}을(를) 고쳐 주세요.`,
+        }
+      : { ja: '', en: '', ko: '' };
   const text: Record<Loc, string> =
     state === 'present'
       ? {
-          ja: `${q('ja')}はもうあります（この部品の${q('ja')}は 1 つだけです）。今の${q('ja')}を差し替えますか？ 差し替えるなら「${q('ja')}を…に変えて」と書いて、もう一度依頼してください。`,
-          en: `There is already an ${q('en')} here (the section holds only one ${q('en')}). Should the current ${q('en')} be replaced? If so, ask to replace the ${q('en')}.`,
-          ko: `${q('ko')}이(가) 이미 있습니다(이 섹션의 ${q('ko')}은(는) 하나뿐입니다). 지금 ${q('ko')}을(를) 바꿀까요? 바꾸려면 "${q('ko')}을(를) …로 바꿔 주세요"라고 다시 요청해 주세요.`,
+          ja: `${q('ja')}はもうあります（この部品の${q('ja')}は1つだけです）。今の${q('ja')}を差し替えますか？ 差し替えるなら「${name}を…に変えて」と書いて、もう一度依頼してください。${words.ja}`,
+          en: `This section already has ${aOrAn(q('en'))}, and it can have only one. Should the current one change? If so, write "Change the ${q('en')} to …" and ask again.${words.en}`,
+          ko: `${q('ko')}이(가) 이미 있습니다(이 섹션의 ${q('ko')}은(는) 하나뿐입니다). 지금 ${q('ko')}을(를) 바꿀까요? 바꾸려면 "${q('ko')}을(를) …로 바꿔 주세요"라고 다시 요청해 주세요.${words.ko}`,
         }
       : state === 'absent'
         ? {
@@ -3511,10 +3727,15 @@ function collectionGrant(
     .filter((m) => memberTexts(m).some((t) => names.includes(quoted(t))))
     .map((m) => String(m.id));
   const w = COLLECTION_WORD[word]!;
-  const list = members
-    .slice(0, 8)
-    .map((m) => `「${memberTexts(m)[0] ?? String(m.id)}」`)
-    .join('、');
+  const list = (l: Loc) =>
+    listed(
+      members.slice(0, 8).flatMap((m) =>
+        memberTexts(m)
+          .slice(0, 1)
+          .map((x) => inQuotes(x, l)),
+      ),
+      l,
+    );
   switch (op) {
     case 'update':
       return grant({ permit: (named.length ? named : ids).map((id) => `${base}[${id}]`) });
@@ -3526,7 +3747,14 @@ function collectionGrant(
             mode: 'add',
             create: {
               count: { min: intent.quantity.min, max: intent.quantity.max },
-              ...(opts.appendOnly || intent.destination === 'last' ? { appendOnly: true } : {}),
+              ...(opts.appendOnly || [intent.destination, intent.newPlace].includes('last')
+                ? { appendOnly: true }
+                : {}),
+              ...(typeof intent.newPlace === 'number' &&
+              !opts.appendOnly &&
+              intent.newPlace <= members.length + 1
+                ? { at: intent.newPlace - 1 }
+                : {}),
               ...(opts.navTargets ? { navTargets: opts.navTargets } : {}),
               // メニューの項目は行き先ごとの数（節を合わせても、行き先ごとの数を保つ。9 回目）
               ...(opts.navTargets?.length === 1
@@ -3547,18 +3775,18 @@ function collectionGrant(
         return {
           reason: 'member_unresolved',
           question: {
-            ja: `どの${w.ja}を削除しますか？ 候補：${list}。削除する${w.ja}の今の名前を「」で囲んで書いて、もう一度依頼してください。`,
-            en: `Which ${w.en} should be removed? Candidates: ${list}. Put the current name of the ${w.en} in quotes and ask again.`,
-            ko: `어느 ${w.ko}을(를) 삭제할까요? 후보: ${list}. 삭제할 ${w.ko}의 현재 이름을 따옴표로 감싸서 다시 요청해 주세요.`,
+            ja: `どの${w.ja}を削除しますか？ 候補：${list('ja')}。削除する${w.ja}の今の名前を「」で囲んで書いて、もう一度依頼してください。`,
+            en: `Which ${w.en} should be removed? Candidates: ${list('en')}. Put the current name of the ${w.en} in quotes and ask again.`,
+            ko: `어느 ${w.ko}을(를) 삭제할까요? 후보: ${list('ko')}. 삭제할 ${w.ko}의 현재 이름을 따옴표로 감싸서 다시 요청해 주세요.`,
           },
         };
       if (ids.length - removed.length < (opts.min ?? 0))
         return {
           reason: 'collection_min',
           question: {
-            ja: `${familyLabel(fam, 'ja')}には${w.ja}が ${opts.min} つ以上必要なので、すべては削除できません。残す${w.ja}を決めて、削除する${w.ja}の今の名前（候補：${list}）を書いて、もう一度依頼してください。`,
-            en: `The ${familyLabel(fam, 'en')} needs at least ${opts.min} ${w.en}, so not every ${w.en} can be removed. Name the ${w.en} to remove (candidates: ${list}) and ask again.`,
-            ko: `${familyLabel(fam, 'ko')}에는 ${w.ko}이(가) ${opts.min}개 이상 필요해서 모두 삭제할 수 없습니다. 삭제할 ${w.ko}의 현재 이름(후보: ${list})을 적어서 다시 요청해 주세요.`,
+            ja: `${familyLabel(fam, 'ja')}には${w.ja}が${opts.min}つ以上必要なので、すべては削除できません。残す${w.ja}を決めて、削除する${w.ja}の今の名前（候補：${list('ja')}）を書いて、もう一度依頼してください。`,
+            en: `The ${familyLabel(fam, 'en')} needs at least ${opts.min} ${w.en}, so not every ${w.en} can be removed. Name the ${w.en} to remove (candidates: ${list('en')}) and ask again.`,
+            ko: `${familyLabel(fam, 'ko')}에는 ${w.ko}이(가) ${opts.min}개 이상 필요해서 모두 삭제할 수 없습니다. 삭제할 ${w.ko}의 현재 이름(후보: ${list('ko')})을 적어서 다시 요청해 주세요.`,
           },
         };
       return grant({
@@ -3679,7 +3907,10 @@ function familyPaths(
     reason: 'field_not_found',
     question: notFoundQuestion(
       [f],
-      pages.map((p) => `page:${p.id}`),
+      areaOf(
+        named,
+        pages.map((p) => `page:${p.id}`),
+      ),
       doc,
     ),
   });
@@ -3967,13 +4198,13 @@ function duplicateTypeQuestion(cands: Comp[]): Asked | null {
   for (const c of cands) {
     const same = cands.filter((x) => x.page.id === c.page.id && x.section.type === c.section.type);
     if (same.length > 1) {
-      const list = same.slice(0, 6).map(compLabel);
+      const list = (l: Loc) => compsLabel(same.slice(0, 6), l);
       return {
         reason: 'ambiguous_target',
         question: {
-          ja: `このページには同じ種類の部品が複数あります。どの部品ですか？ 候補：${list.join('、')}。部品を選ぶか、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
-          en: `This page has more than one ${c.section.type} section. Which one? Candidates: ${list.join(', ')}. Select the section or quote its current heading, and ask again.`,
-          ko: `이 페이지에는 같은 종류의 섹션이 여러 개 있습니다. 어느 섹션인가요? 후보: ${list.join(', ')}. 섹션을 선택하거나 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
+          ja: `このページには同じ種類の部品が複数あります。どの部品ですか？ 候補：${list('ja')}。部品を選ぶか、部品の今の見出しを「」で囲んで書いて、もう一度依頼してください。`,
+          en: `This page has more than one ${sectionPhrase(c.section.type as SectionKind, 'en').slice(4)}. Which one? Candidates: ${list('en')}. Select the section or quote its current heading, and ask again.`,
+          ko: `이 페이지에는 같은 종류의 섹션이 여러 개 있습니다. 어느 섹션인가요? 후보: ${list('ko')}. 섹션을 선택하거나 현재 제목을 따옴표로 감싸서 다시 요청해 주세요.`,
         },
       };
     }
@@ -4334,8 +4565,8 @@ function placeReachable(rule: PositionRule, c: EditContract, doc: SiteDocument):
 
 /**
  * 新しい文言の検査：項目が 1 つのパスに決まり、文言の区切りがはっきりしているもの（かっこの中、または文言らしい
- * かっこのない値。「something warmer」「もっと柔らかい表現」のような説明は文言として扱わない）。サイトの文章の言語に
- * 合わない文字（日本語の版に韓国語の文言など）は、訳す依頼のこともあるので検査しない
+ * かっこのない値。「something warmer」「もっと柔らかい表現」「English」「20文字以内」のような説明は文言として
+ * 扱わない）。サイトの文章の言語に合わない文字（日本語の版に韓国語の文言など）は、訳す依頼のこともあるので検査しない
  */
 function literalChecks(
   literals: Literal[],
@@ -4378,7 +4609,7 @@ function literalChecks(
     if (!paths.length || (paths.length > 1 && !l.quoted)) continue;
     const isNew = l.quoted && paths.every((p) => fresh.has(p));
     if (!isNew && !l.values.every((v) => fitsLocale(v, locale))) continue;
-    if (!l.quoted && !l.values.every(looksLikeWording)) continue;
+    if (!l.quoted && !looksLikeWording(l)) continue;
     // 今の文言を指すかっこ（置き換えの形でなく、節に作り変える言葉があり、値が今の文言と同じ）：「ボタンの文言「資料を
     // 請求」を短くして」は今の文言を示しているので、新しい文言として検査しない（今の値に「変える」依頼は変更にならない）。
     // 置き換えの形・作り変える言葉のない節・今と違う値は、新しい文言のまま（違う値を成功にしない）
@@ -4412,17 +4643,36 @@ function fitsLocale(v: string, locale: Loc): boolean {
   return true;
 }
 
-function looksLikeWording(v: string): boolean {
-  const t = v.trim();
-  if (!t) return false;
-  if (/^[\x20-\x7e]+$/.test(t))
-    return (
-      /^[A-Z0-9]/.test(t) &&
-      !/^(?:Something|Anything|More|Less|A|An|The\s+same|Shorter|Longer|Better)\b/.test(t)
-    );
-  if (/^(?:もっと|より|少し|もう少し|ちょっと|やや|더|좀|조금|약간)/.test(t)) return false;
-  return !/(?:表現|感じ|雰囲気|内容|もの|文章|言葉|言い方|印象|め|風|調|的|同じ|同様|よう|みたい|느낌|분위기|표현|내용|문장|스타일|처럼|같이)$/.test(
-    t,
+/**
+ * One word can be a language, a font or a style as well ("English", "Helvetica", シンプル, 영어). In Japanese a word that follows a particle
+ * or an ending begins another one (新しい光)
+ */
+const isPhrase = (v: string): boolean => /\S\s+\S|[ぁ-ん][^ぁ-ん\s]/.test(v);
+/** What a text is to be like: its language, its length, its form, its tone, or only what kind of text it is ("短い一言") */
+const DESCRIPTION = new RegExp(
+  [
+    '^(?:Something|Anything|More|Less|A|An|The\\s+same|Shorter|Longer|Better)\\b',
+    '\\b(?:English|Japanese|Korean|Chinese|French|German|Spanish|Italian|Portuguese|Russian|Arabic|Thai|Vietnamese|case|caps|style|tone)$',
+    '\\b(?:\\d+|one|two|three|four|five)\\s+(?:characters?|letters?|words?|lines?|sentences?|paragraphs?)\\b',
+    '^(?:もっと|より|少し|もう少し|ちょっと|やや|더|좀|조금|약간)',
+    '(?:\\d+|[一二三四五六七八九十])\\s*(?:文字|字|行|単語|語|文|段落)',
+    '(?:表現|感じ|雰囲気|内容|もの|文章|言葉|言い方|言い回し|印象|め|風|調|的|同じ|同様|よう|みたい)$',
+    '(?:(?<!物)語|文|字|体|形|形式|書き|長さ|大きさ|トーン|コピー|フレーズ|一言|ひとこと|メッセージ|問いかけ|説明|名前|タイトル)$',
+    '(?:\\d+|한|두|세|네|다섯)\\s*(?:자|글자|단어|줄|문장|문단)(?=\\s|$)',
+    '(?:느낌|분위기|표현|내용|문장|스타일|처럼|같이|(?:영|한국|일본|중국|프랑스|독일|스페인)어)$',
+    '(?:형식|형태|말투|톤|길이|크기|문구|카피|한마디|메시지|설명|이름|제목)$',
+  ].join('|'),
+  'i',
+);
+/**
+ * An unquoted value is the new wording only when nothing makes it doubtful: a missing check lets a right output through, but a description
+ * that is taken for the wording replaces the text by it. The longest candidate stands first
+ */
+function looksLikeWording(l: Literal): boolean {
+  const said = l.values.map((v) => v.trim());
+  return (
+    (!!l.named || isPhrase(said[0]!)) &&
+    said.every((t) => !DESCRIPTION.test(t) && (!/^[\x20-\x7e]+$/.test(t) || /^[A-Z0-9]/.test(t)))
   );
 }
 
@@ -4726,13 +4976,13 @@ export function selectionConflict(
     types
       .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)
       .join(l === 'ja' ? '・' : ', ');
-  const sel = chosen.map(compLabel).join('、');
+  const sel = (l: Loc) => compsLabel(chosen, l);
   return {
     reason: 'selection_conflict',
     question: {
-      ja: `画面で選んだ部品（${sel}）と、依頼の文の部品（${named('ja')}）が違います。どちらを変えますか？ 部品を選び直すか、依頼の文を直して、もう一度依頼してください。`,
-      en: `The section selected on screen (${sel}) differs from the section named in the request (${named('en')}). Which should change? Select the section again or rephrase the request, and ask again.`,
-      ko: `화면에서 선택한 섹션(${sel})과 요청의 섹션(${named('ko')})이 다릅니다. 어느 쪽을 바꿀까요? 섹션을 다시 선택하거나 요청을 고쳐서 다시 요청해 주세요.`,
+      ja: `画面で選んだ部品（${sel('ja')}）と、依頼の文の部品（${named('ja')}）が違います。どちらを変えますか？ 部品を選び直すか、依頼の文を直して、もう一度依頼してください。`,
+      en: `The section selected on screen (${sel('en')}) differs from the section named in the request (${named('en')}). Which should change? Select the section again or rephrase the request, and ask again.`,
+      ko: `화면에서 선택한 섹션(${sel('ko')})과 요청의 섹션(${named('ko')})이 다릅니다. 어느 쪽을 바꿀까요? 섹션을 다시 선택하거나 요청을 고쳐서 다시 요청해 주세요.`,
     }[loc],
   };
 }
@@ -4872,8 +5122,14 @@ export function contractViolations(
   for (const o of contract.orderGuards) {
     const now = valueAt(after, o.path.slice(0, -2));
     const ids = Array.isArray(now) ? now.map((x) => String((x as { id?: unknown }).id)) : [];
-    const kept = ids.filter((id) => o.ids.includes(id));
-    if (kept.join('\n') !== o.ids.filter((id) => ids.includes(id)).join('\n'))
+    const same = (was: string[], is: string[]) =>
+      is.filter((id) => was.includes(id)).join('\n') ===
+      was.filter((id) => ids.includes(id)).join('\n');
+    // The order on phones and on desktops has numbers of its own ("Don't move the sections")
+    const page = /^pages\[([^\]]+)\]\.sections\[\]$/.exec(o.path)?.[1];
+    const shown = (d: Device) =>
+      !page || same(effectiveOrder(before, page, d), effectiveOrder(after, page, d));
+    if (!same(o.ids, ids) || !BOTH_DEVICES.every(shown))
       issues.push({ path: o.path, kind: 'protected' });
   }
   for (const v of contract.visible) {
@@ -5307,6 +5563,7 @@ export function createText(c: CreateSpec | undefined): string {
         : '',
     c.count ? `足すのは${range(c.count)}` : '',
     c.appendOnly ? '末尾に足す' : '',
+    c.at !== undefined ? `足す場所は一覧の上から ${c.at + 1} 番目` : '',
     c.nav ? '足したページごとにメニューの末尾に項目を 1 つ' : '',
     c.navForAdded ? '足すメニューの項目は足したページへのものだけ' : '',
     c.navTargets ? `足すメニューの項目の行き先は ${c.navTargets.join('・')} だけ` : '',
@@ -5404,6 +5661,7 @@ function createOk(
     if (any && (wMax < any.min || (any.max !== null && wMin > any.max))) return false;
   }
   if (c.appendOnly && b.slice(0, a.length).join('\n') !== a.join('\n')) return false;
+  if (c.at !== undefined && !added.every((id, i) => b[c.at! + i] === id)) return false;
   const navBefore = new Set(before.navigation.items.map((n) => n.id));
   const newNav = after.navigation.items.filter((n) => !navBefore.has(n.id));
   const pagesBefore = new Set(before.pages.map((p) => p.id));
@@ -5514,68 +5772,206 @@ function unresolvedQuestion(fields: FieldKind[], sectionIds: string[] = []): Rec
   };
 }
 
-function compLabel(c: Comp): string {
-  const h = (c.section.props as { heading?: unknown }).heading;
-  const type = SECTION_WORDS.find(([t]) => t === c.section.type)?.[1].ja ?? c.section.type;
-  return `「${c.page.title}」の「${typeof h === 'string' && h.trim() ? oneLine(h) : type}」`;
+/** Names of the texts that are also understood in a request */
+const TEXT_NAME = {
+  heading: { ja: '見出し', en: 'heading', ko: '제목' },
+  subheading: { ja: '説明文', en: 'subheading', ko: '부제목' },
+  body: { ja: '本文', en: 'body', ko: '본문' },
+  ctaLabel: { ja: 'ボタンの文言', en: 'button text', ko: '버튼 문구' },
+};
+/** "Make the body about "Since 1970"", 本文の結びを「…」にして: the words can be the whole new text, or say something of it */
+function describedQuestion(d: EditIntent['described'][number]): Record<Loc, string> {
+  const name = (l: Loc) => TEXT_NAME[d.field][l];
+  return {
+    ja: `「${d.said}」が${name('ja')}の新しい文言そのものなのか、${name('ja')}に表したいことや一部だけなのか、決まりません。文言そのものなら「${name('ja')}を「${d.said}」に変えて」と書いてください。そうでなければ、かっこを付けずに「${d.said}が伝わるように${name('ja')}を書き直して」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear whether "${d.said}" is the whole new ${name('en')}, or only a part of it or what it should be like. If it is the whole text, write: Change the ${name('en')} to "${d.said}". If not, leave out the quotes and write, for example: Rewrite the ${name('en')} so that it is about ${d.said}. Then ask again.`,
+    ko: `"${d.said}"이(가) ${name('ko')}의 새 문구 전체인지, 일부이거나 담고 싶은 내용인지 알 수 없습니다. 문구 전체라면 "${name('ko')}을(를) "${d.said}"(으)로 바꿔 주세요"라고 적어 주세요. 그렇지 않다면 따옴표 없이 "${d.said}이(가) 느껴지게 ${name('ko')}을(를) 다시 써 주세요"처럼 적어서 다시 요청해 주세요.`,
+  };
 }
 
+/** The colors, fonts and spacing of the site change everywhere, so no section can be left out */
+function themeLimitQuestion(kept: SectionKind[]): Record<Loc, string> {
+  const where = (l: Loc) =>
+    listed(
+      kept.map((t) => sectionPhrase(t, l)),
+      l,
+    );
+  return {
+    ja: `AIでは、色・フォント・余白はサイト全体でまとめて変わるため、${where('ja')}だけを今のまま残すことはできません。その部品の色は、制作スタジオで部品を選び、設定の「背景と文字色」で決められます。サイト全体を変えてよいときは、部品の名前を書かずに、もう一度依頼してください。`,
+    en: `The AI changes the colors, fonts and spacing of the whole site at once, so ${where('en')} can't be left out. To set the colors of that section, select it in the studio and use "Background and text color" in its settings. If the whole site may change, leave the name of the section out and ask again.`,
+    ko: `AI는 색상·글꼴·여백을 사이트 전체에서 한꺼번에 바꾸므로 ${where('ko')}만 그대로 둘 수 없습니다. 그 섹션의 색은 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"에서 정할 수 있습니다. 사이트 전체를 바꿔도 되면 섹션 이름을 빼고 다시 요청해 주세요.`,
+  };
+}
+
+/** "except the opening hours", "Do not delete anything": the words, and wordings that can be checked */
+function limitQuestion(said: string[]): Record<Loc, string> {
+  const list = (l: Loc) =>
+    listed(
+      [...new Set(said)].map((x) => inQuotes(x, l)),
+      l,
+    );
+  return {
+    ja: `依頼の${list('ja')}がサイトのどこを指すか決められないため、守られたことを確かめられません。残すものを、部品（特長・よくある質問など）、項目（見出し・ボタン・画像など）、今の文言、または「部品は削除しないで」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear which part of the site ${list('en')} refers to, so nothing can check that it stays. Name what must stay as a section (features, FAQ, …), a field (heading, button, image, …) or by its current wording, or write, for example, "Don't remove any sections", and ask again.`,
+    ko: `요청의 ${list('ko')}이(가) 사이트의 어디를 가리키는지 정할 수 없어 지켜졌는지 확인할 수 없습니다. 그대로 둘 것을 섹션(특징, 자주 묻는 질문 등), 항목(제목, 버튼, 이미지 등), 현재 문구로 적거나 "섹션은 삭제하지 마세요"처럼 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** "the last question", 誤字: the words, the items that can be named, and the wording for the whole section */
+function partQuestion(said: string, intent: EditIntent, input: ContractInput): Record<Loc, string> {
+  const selected = input.userScope?.some((r) => r.startsWith('section:'));
+  const [type = null] = selected ? [] : intent.sectionTypes;
+  const comps = focusComponents(input.userScope ?? input.focus, input.doc).filter(
+    (c) => selected || c.section.type === type,
+  );
+  const comp = comps.length === 1 ? comps[0]! : null;
+  const items = (comp?.section.props as { items?: Record<string, unknown>[] } | undefined)?.items;
+  const names = (items ?? []).slice(0, 8).flatMap((m) => memberTexts(m).slice(0, 1));
+  const list = (l: Loc) =>
+    listed(
+      names.map((x) => inQuotes(x, l)),
+      l,
+    );
+  const name = (l: Loc) => sectionPhrase(type, l);
+  const op =
+    (['remove', 'move', 'hide'] as const).find((k) => intent.structure.includes(k)) ?? 'remove';
+  const verb = {
+    remove: { ja: 'を削除して', en: 'Remove ', ko: '을(를) 삭제해 주세요', at: '' },
+    move: {
+      ja: 'を一番上に移動して',
+      en: 'Move ',
+      ko: '을(를) 맨 위로 옮겨 주세요',
+      at: ' to the top',
+    },
+    hide: { ja: 'を隠して', en: 'Hide ', ko: '을(를) 숨겨 주세요', at: '' },
+  }[op];
+  const first = names[0];
+  /** An item can be named and removed or moved. It can't be hidden by itself */
+  const one: Record<Loc, string> =
+    first && op !== 'hide'
+      ? {
+          ja: `1つの項目だけなら、今の名前で書いてください（例：${name('ja')}の項目「${first}」${verb.ja}）。項目は${list('ja')}です。`,
+          en: `For one item, use its current name (${list('en')}). For example: ${verb.en}the item "${first}" ${op === 'move' ? 'in' : 'from'} ${name('en')}${verb.at}. `,
+          ko: `항목 하나라면 현재 이름으로 적어 주세요(예: ${name('ko')}의 "${first}" 항목${verb.ko}). 항목은 ${list('ko')}입니다. `,
+        }
+      : first
+        ? {
+            ja: '項目を1つだけ隠すことはできません。',
+            en: "One item can't be hidden by itself. ",
+            ko: '항목 하나만 숨길 수는 없습니다. ',
+          }
+        : {
+            ja: '文章の一部を直すなら「…を書き直して」のように書いてください。',
+            en: 'To correct a part of the text, write "Rewrite …". ',
+            ko: '글의 일부를 고치려면 "…을 고쳐 주세요"처럼 적어 주세요. ',
+          };
+  return {
+    ja: `「${said}」がどれを指すのか、決まりません。${one.ja}部品ごとなら「${name('ja')}${verb.ja}」のように書いて、もう一度依頼してください。`,
+    en: `It isn't clear what "${said}" refers to. ${one.en}For the whole section, write: ${verb.en}${name('en')}${verb.at}. Then ask again.`,
+    ko: `"${said}"이(가) 무엇을 가리키는지 정할 수 없습니다. ${one.ko}섹션 전체라면 "${name('ko')}${verb.ko}"처럼 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** "よくある質問をやめて", "Turn off the FAQ", "Ignore the heading": names the section or the text and the words, and the wordings that work */
+function unreadClauseQuestion(c: UnreadClause): Record<Loc, string> {
+  if (!c.type && !c.name && c.field) {
+    const text = TEXT_NAME[c.field];
+    const thing = c.field === 'ctaLabel' ? { ja: 'ボタン', en: 'button', ko: '버튼' } : text;
+    return {
+      ja: `「${c.said}」では、${thing.ja}をどうするのか、読み取れませんでした。文章を変えるなら「${text.ja}を書き直して」、消すなら「${thing.ja}を削除して」、そのままにするなら「${thing.ja}は変えないで」と書いて、もう一度依頼してください。`,
+      en: `It isn't clear what "${c.said}" means for the ${thing.en}. To change its text, write "Rewrite the ${text.en}"; to delete it, "Remove the ${thing.en}"; to keep it as it is, "Don't change the ${thing.en}". Then ask again.`,
+      ko: `"${c.said}"만으로는 ${thing.ko}을(를) 어떻게 할지 알 수 없습니다. 글을 바꾸려면 "${text.ko}을(를) 고쳐 주세요", 지우려면 "${thing.ko}을(를) 삭제해 주세요", 그대로 두려면 "${thing.ko}은(는) 바꾸지 마세요"라고 적어서 다시 요청해 주세요.`,
+    };
+  }
+  const name = (l: Loc) =>
+    c.type
+      ? sectionPhrase(c.type, l)
+      : { ja: `${c.name}の部品`, en: `the ${c.name} section`, ko: `${c.name} 섹션` }[l];
+  return {
+    ja: `「${c.said}」では、${name('ja')}をどうするのか、読み取れませんでした。文章を変えるなら「${name('ja')}を書き直して」、動かすなら「${name('ja')}を一番下に移動して」、隠すなら「${name('ja')}を隠して」、消すなら「${name('ja')}を削除して」、そのままにするなら「${name('ja')}は変えないで」と書いて、もう一度依頼してください。`,
+    en: `It isn't clear what "${c.said}" means for ${name('en')}. To change its text, write "Rewrite ${name('en')}"; to move it, "Move ${name('en')} to the bottom"; to hide it, "Hide ${name('en')}"; to delete it, "Remove ${name('en')}"; to keep it as it is, "Don't change ${name('en')}". Then ask again.`,
+    ko: `"${c.said}"만으로는 ${name('ko')}을(를) 어떻게 할지 알 수 없습니다. 글을 바꾸려면 "${name('ko')}을(를) 고쳐 주세요", 옮기려면 "${name('ko')}을(를) 맨 아래로 옮겨 주세요", 숨기려면 "${name('ko')}을(를) 숨겨 주세요", 지우려면 "${name('ko')}을(를) 삭제해 주세요", 그대로 두려면 "${name('ko')}은(는) 바꾸지 마세요"라고 적어서 다시 요청해 주세요.`,
+  };
+}
+
+const compsLabel = (comps: Comp[], l: Loc) =>
+  listed(
+    comps.map((c) => sectionLabel(c.page, c.section, l)),
+    l,
+  );
+
 function whichQuestion(fields: FieldKind[], cands: Comp[]): Record<Loc, string> {
-  const list = cands.slice(0, 6).map(compLabel);
+  const list = (l: Loc) => compsLabel(cands.slice(0, 6), l);
   if (!fields.length)
     return {
-      ja: `どの部品を変えますか？ 候補：${list.join('、')}。部品を選んで、もう一度依頼してください。`,
-      en: `Which section should change? Candidates: ${list.join(', ')}. Select the section and ask again.`,
-      ko: `어느 섹션을 바꿀까요? 후보: ${list.join(', ')}. 섹션을 선택하고 다시 요청해 주세요.`,
+      ja: `どの部品を変えますか？ 候補：${list('ja')}。部品を選んで、もう一度依頼してください。`,
+      en: `Which section should change? Candidates: ${list('en')}. Select the section and ask again.`,
+      ko: `어느 섹션을 바꿀까요? 후보: ${list('ko')}. 섹션을 선택하고 다시 요청해 주세요.`,
     };
   return {
-    ja: `どの部品の${labels(fields, 'ja')}を変えますか？ 候補：${list.join('、')}。部品を選んで、もう一度依頼してください。`,
-    en: `Which section's ${labels(fields, 'en')} should change? Candidates: ${list.join(', ')}. Select the section and ask again.`,
-    ko: `어느 섹션의 ${labels(fields, 'ko')}을(를) 바꿀까요? 후보: ${list.join(', ')}. 섹션을 선택하고 다시 요청해 주세요.`,
+    ja: `どの部品の${labels(fields, 'ja')}を変えますか？ 候補：${list('ja')}。部品を選んで、もう一度依頼してください。`,
+    en: `Which section's ${labels(fields, 'en')} should change? Candidates: ${list('en')}. Select the section and ask again.`,
+    ko: `어느 섹션의 ${labels(fields, 'ko')}을(를) 바꿀까요? 후보: ${list('ko')}. 섹션을 선택하고 다시 요청해 주세요.`,
   };
 }
 
 function whichButtonQuestion(s: Section): Record<Loc, string> {
   const props = s.props as Record<string, { label?: unknown } | undefined>;
-  const list = CTA_KEYS.filter((k) => props[k] && typeof props[k] === 'object').map(
-    (k) => `「${String(props[k]!.label ?? k)}」`,
-  );
+  const list = (l: Loc) =>
+    listed(
+      CTA_KEYS.flatMap((k) => (props[k] ? [inQuotes(String(props[k].label), l)] : [])),
+      l,
+    );
   return {
-    ja: `どのボタンを変えますか？ 候補：${list.join('、')}。変えるボタンの今の文言を書いて、もう一度依頼してください。`,
-    en: `Which button should change? Candidates: ${list.join(', ')}. Include the current label of the button and ask again.`,
-    ko: `어느 버튼을 바꿀까요? 후보: ${list.join(', ')}. 바꿀 버튼의 현재 문구를 적어서 다시 요청해 주세요.`,
+    ja: `どのボタンを変えますか？ 候補：${list('ja')}。変えるボタンの今の文言を書いて、もう一度依頼してください。`,
+    en: `Which button should change? Candidates: ${list('en')}. Include the current label of the button and ask again.`,
+    ko: `어느 버튼을 바꿀까요? 후보: ${list('ko')}. 바꿀 버튼의 현재 문구를 적어서 다시 요청해 주세요.`,
   };
 }
 
+/** Where a request looked for a part: in the sections it names, or in its whole area */
+const areaOf = (named: { list: Comp[]; narrowed: boolean }, focus: string[] | null | undefined) =>
+  named.narrowed ? named.list.map((c) => `section:${c.section.id}`) : (focus ?? []);
+
 function notFoundQuestion(
   fields: FieldKind[],
-  focus: string[],
+  area: string[],
   doc: SiteDocument,
 ): Record<Loc, string> {
-  const where =
-    focus
-      .map((ref) => {
-        const [kind, id] = ref.split(':');
-        if (kind === 'section') {
-          const p = doc.pages.find((x) => x.sections.some((s) => s.id === id));
-          const s = p?.sections.find((x) => x.id === id);
-          return s && p ? compLabel({ page: p, section: s }) : ref;
-        }
-        if (kind === 'page' || kind === 'scene')
-          return `「${doc.pages.find((p) => p.id === id)?.title ?? ref}」`;
-        return ref;
-      })
-      .join('、') || 'サイト';
   const f = fields.length ? fields : (['body'] as FieldKind[]);
+  const where = (l: Loc) => areaLabel(area, doc, l);
   return {
-    ja: `選んだ範囲（${where}）に${labels(f, 'ja')}が見つかりません。${labels(f, 'ja')}のある部品かページを選んで、もう一度依頼してください。`,
-    en: `No ${labels(f, 'en')} was found in the selected area (${where}). Select the section or page that has it and ask again.`,
-    ko: `선택한 범위(${where})에서 ${labels(f, 'ko')}을(를) 찾지 못했습니다. 해당 항목이 있는 섹션이나 페이지를 선택하고 다시 요청해 주세요.`,
+    ja: `依頼の範囲（${where('ja')}）に${labels(f, 'ja')}が見つかりません。${labels(f, 'ja')}のある部品かページを選んで、もう一度依頼してください。`,
+    en: `No ${labels(f, 'en').replace(/, ([^,]*)$/, ' or $1')} was found in the area of the request (${where('en')}). Select the section or page that has it and ask again.`,
+    ko: `요청 범위(${where('ko')})에 ${labels(f, 'ko')}이(가) 없습니다. 해당 항목이 있는 섹션이나 페이지를 선택하고 다시 요청해 주세요.`,
   };
 }
 
 /** A section is named, but what is changed or added belongs to the page or the site ("お客様の声の背景色を…", "…にメニューを追加") */
-function notInSectionQuestion(named: Comp[], intent: EditIntent): Record<Loc, string> {
+function notInSectionQuestion(
+  named: Comp[],
+  intent: EditIntent,
+  userScope: string[] | null | undefined,
+): Record<Loc, string> {
+  // A section that is only selected has no name in the request that could be left out
+  const said = intent.changeText.toLowerCase();
+  const selected = !!userScope?.length && !userScope.includes('site');
+  const unnamed =
+    !!userScope?.some((ref) => ref.startsWith('section:')) &&
+    named.length > 0 &&
+    !intent.references.length &&
+    !named.some(
+      (c) =>
+        (headingOf(c) && said.includes(headingOf(c).toLowerCase())) ||
+        SECTION_WORDS.find(([t]) => t === c.section.type)?.[2].test(said),
+    );
+  const everywhere: Record<Loc, string> = {
+    ja: [!unnamed && '部品の名前を書かずに', selected && WHOLE_SITE.ja].filter(Boolean).join('、'),
+    en: [!unnamed && 'leave the name of the section out', selected && WHOLE_SITE.en]
+      .filter(Boolean)
+      .join(', '),
+    ko: [!unnamed && '섹션 이름을 빼고', selected && WHOLE_SITE.ko].filter(Boolean).join(' '),
+  };
   const heads = named.map(headingOf).filter(Boolean);
   const where = (l: Loc) => {
     if (!heads.length)
@@ -5592,56 +5988,78 @@ function notInSectionQuestion(named: Comp[], intent: EditIntent): Record<Loc, st
   // A section can have its own background, text color and spacing, but they are set by hand
   if (site.join() === 'theme')
     return {
-      ja: `AIでは、色・フォント・余白はサイト全体でまとめて変わるため、${where('ja')}だけ${adds ? 'には追加できません' : 'は変えられません'}。部品だけを変えるときは、制作スタジオで部品を選び、設定の「背景と文字色」や「余白」で変えてください。サイト全体を変えるときは、部品の名前を書かずに、もう一度依頼してください。`,
-      en: `The AI changes the colors, fonts and spacing of the whole site at once, so they can't be ${adds ? `added to ${where('en')}` : `changed for ${where('en')}`} alone. To change only the section, select it in the studio and use "Background and text color" or "Spacing" in its settings. To change the whole site, leave the name of the section out and ask again.`,
-      ko: `AI는 색상·글꼴·여백을 사이트 전체에서 한꺼번에 바꾸므로 ${where('ko')}${adds ? '에만 추가할 수 없습니다' : '만 따로 바꿀 수 없습니다'}. 섹션만 바꾸려면 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"이나 "여백"에서 바꿔 주세요. 사이트 전체를 바꾸려면 섹션 이름을 빼고 다시 요청해 주세요.`,
+      ja: `AIでは、色・フォント・余白はサイト全体でまとめて変わるため、${where('ja')}だけ${adds ? 'には追加できません' : 'は変えられません'}。部品だけを変えるときは、制作スタジオで部品を選び、設定の「背景と文字色」や「余白」で変えてください。サイト全体を変えるときは、${everywhere.ja}、もう一度依頼してください。`,
+      en: `The AI changes the colors, fonts and spacing of the whole site at once, so they can't be ${adds ? `added to ${where('en')}` : `changed for ${where('en')}`} alone. To change only the section, select it in the studio and use "Background and text color" or "Spacing" in its settings. To change the whole site, ${everywhere.en}, and ask again.`,
+      ko: `AI는 색상·글꼴·여백을 사이트 전체에서 한꺼번에 바꾸므로 ${where('ko')}${adds ? '에만 추가할 수 없습니다' : '만 따로 바꿀 수 없습니다'}. 섹션만 바꾸려면 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"이나 "여백"에서 바꿔 주세요. 사이트 전체를 바꾸려면 ${everywhere.ko} 다시 요청해 주세요.`,
     };
   if (adds)
     return {
-      ja: `${what('ja')}は、${where('ja')}には追加できません（ページかサイトの全体で決まります）。全体に追加するなら部品の名前を書かずに、部品の中に追加するなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
-      en: `The ${what('en')} can't be added to ${where('en')} (it is set for the whole page or site). To add it there, leave the name of the section out. To add something to the section, name one of its parts (heading, text, items, …). Then ask again.`,
-      ko: `${what('ko')}은(는) ${where('ko')}에 추가할 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체에 추가하려면 섹션 이름을 빼고, 섹션 안에 추가하려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
+      ja: `${what('ja')}は、${where('ja')}には追加できません（ページかサイトの全体で決まります）。全体に追加するなら${everywhere.ja}、部品の中に追加するなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
+      en: `The ${what('en')} can't be added to ${where('en')} (set for the whole page or site). To add it there, ${everywhere.en}. To add something to the section, name one of its parts (heading, text, items, …). Then ask again.`,
+      ko: `${what('ko')}은(는) ${where('ko')}에 추가할 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체에 추가하려면 ${everywhere.ko}, 섹션 안에 추가하려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
     };
   return {
-    ja: `${what('ja')}は、${where('ja')}だけでは変えられません（ページかサイトの全体で決まります）。全体を変えるなら部品の名前を書かずに、部品の中を変えるなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
-    en: `The ${what('en')} can't be changed for ${where('en')} alone (it is set for the whole page or site). To change it everywhere, leave the name of the section out. To change the section, name one of its parts (heading, text, items, …). Then ask again.`,
-    ko: `${what('ko')}은(는) ${where('ko')}만 따로 바꿀 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체를 바꾸려면 섹션 이름을 빼고, 섹션 안을 바꾸려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
+    ja: `${what('ja')}は、${where('ja')}だけでは変えられません（ページかサイトの全体で決まります）。全体を変えるなら${everywhere.ja}、部品の中を変えるなら見出し・本文・項目などを書いて、もう一度依頼してください。`,
+    en: `The ${what('en')} can't be changed for ${where('en')} alone (set for the whole page or site). To change it everywhere, ${everywhere.en}. To change the section, name one of its parts (heading, text, items, …). Then ask again.`,
+    ko: `${what('ko')}은(는) ${where('ko')}만 따로 바꿀 수 없습니다(페이지나 사이트 전체에서 정해집니다). 전체를 바꾸려면 ${everywhere.ko}, 섹션 안을 바꾸려면 제목, 본문, 항목 등을 적어서 다시 요청해 주세요.`,
   };
 }
 
-function lookQuestion(fields: FieldKind[]): Record<Loc, string> {
+function lookQuestion(
+  fields: FieldKind[],
+  userScope: string[] | null | undefined,
+): Record<Loc, string> {
+  const selected = !!userScope?.length && !userScope.includes('site');
   return {
-    ja: `${labels(fields, 'ja')}でAIが変えられるのは、内容だけです。色や大きさは、制作スタジオで部品を選び、設定の「背景と文字色」や「見出しの大きさ」で変えてください。サイト全体の色やフォントを変えるときは、「サイトの色を…」のように書いて、もう一度依頼してください。`,
-    en: `The AI can change only the content of the ${labels(fields, 'en')}. To change the color or the size, select the section in the studio and use "Background and text color" or "Heading size" in its settings. To change the colors or fonts of the whole site, say so ("Change the site colors to …") and ask again.`,
-    ko: `${labels(fields, 'ko')}에서 AI가 바꿀 수 있는 것은 내용뿐입니다. 색이나 크기는 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"이나 "제목 크기"에서 바꿔 주세요. 사이트 전체의 색이나 글꼴을 바꾸려면 "사이트 색을 …"처럼 적어서 다시 요청해 주세요.`,
+    ja: `${labels(fields, 'ja')}でAIが変えられるのは、内容だけです。色や大きさは、制作スタジオで部品を選び、設定の「背景と文字色」や「見出しの大きさ」で変えてください。サイト全体の色やフォントを変えるときは、${selected ? `${WHOLE_SITE.ja}、` : ''}「サイトの色を青くして」のように書いて、もう一度依頼してください。`,
+    en: `The AI can change only the content of the ${labels(fields, 'en')}. To change the color or the size, select the section in the studio and use "Background and text color" or "Heading size" in its settings. To change the colors or fonts of the whole site, ${selected ? `${WHOLE_SITE.en}, ` : ''}write, for example, "Change the site colors to blue", and ask again.`,
+    ko: `${labels(fields, 'ko')}에서 AI가 바꿀 수 있는 것은 내용뿐입니다. 색이나 크기는 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"이나 "제목 크기"에서 바꿔 주세요. 사이트 전체의 색이나 글꼴을 바꾸려면 ${selected ? `${WHOLE_SITE.ko} ` : ''}"사이트 색을 파란색으로 바꿔 주세요"처럼 적어서 다시 요청해 주세요.`,
   };
 }
 
+/** What a path is called in the studio. A path means nothing to the person who asks */
+function pathWords(paths: string[], l: Loc): string {
+  const words = paths.flatMap((path) => {
+    const own = /^(?:pages\[[^\]]*\]\.(?:sections\[[^\]]+\]|scene)|theme)(?:\.(.*))?$/.exec(path);
+    const key = own?.[1]?.replace(/\[[^\]]*\]/g, '') ?? '';
+    if (own && /\.sections/.test(path) && (!key || key === 'props'))
+      return [{ ja: '部品の内容', en: 'content of the section', ko: '섹션 내용' }[l]];
+    const word = key && pathLabelIn(key, l);
+    if (word && word !== key.replace(/^props\./, '')) return [word];
+    const fields = fieldsOfPath(path);
+    return fields.length ? fields.map((f) => FIELD_LABEL[f][l]) : [STRUCTURE_LABEL[l]];
+  });
+  // Together the parts of the 3D are the 3D
+  const scene = FIELD_LABEL.scene[l];
+  return listed(words.includes(scene) ? [scene] : [...new Set(words)].slice(0, 4), l);
+}
+
+/** The whole site can be chosen for everything, the page for what is on it */
 function outsideQuestion(paths: string[]): Record<Loc, string> {
-  const list = [...new Set(paths.map(shortPath))].slice(0, 4).join(', ');
+  const site = paths.some((p) => !p.startsWith('pages['));
   return {
-    ja: `依頼で変える箇所（${list}）は、選んだ範囲の外です。範囲を選び直して、もう一度依頼してください。`,
-    en: `What the request changes (${list}) is outside the selected area. Select it and ask again.`,
-    ko: `요청으로 바꿀 부분(${list})이 선택한 범위 밖에 있습니다. 범위를 다시 선택하고 요청해 주세요.`,
+    ja: `依頼で変える箇所（${pathWords(paths, 'ja')}）は、選んだ範囲の外です。${site ? WHOLE_SITE.ja : 'AIの欄で対象をページか「サイト全体」にして'}、もう一度依頼してください。`,
+    en: `What the request changes (${pathWords(paths, 'en')}) is outside the selected area. ${site ? WHOLE_SITE.en.replace(/^s/, 'S') : 'Set the target in the AI panel to the page or "Whole site"'} and ask again.`,
+    ko: `요청으로 바꿀 부분(${pathWords(paths, 'ko')})이 선택한 범위 밖에 있습니다. ${site ? WHOLE_SITE.ko : 'AI 패널에서 대상을 페이지나 "사이트 전체"로 하고'} 다시 요청해 주세요.`,
   };
 }
 
 /** 名指しした部品の種類が選んだ範囲にない */
 function missingSectionQuestion(
   types: string[],
-  focus: string[],
+  area: string[],
   doc: SiteDocument,
 ): Record<Loc, string> {
   const name = (l: Loc) =>
-    types
-      .map((t) => SECTION_WORDS.find(([k]) => k === t)?.[1][l] ?? t)
-      .join(l === 'ja' ? '・' : ', ');
-  const where = notFoundQuestion([], focus, doc);
-  const area = /（(.*)）/.exec(where.ja)?.[1] ?? '';
+    listed(
+      types.map((t) => sectionPhrase(t as SectionKind, l).replace(/^the /, '')),
+      l,
+    );
+  const where = (l: Loc) => areaLabel(area, doc, l);
   return {
-    ja: `選んだ範囲（${area}）に${name('ja')}がありません。${name('ja')}のあるページか部品を選んで、もう一度依頼してください。`,
-    en: `There is no ${name('en')} in the selected area (${area}). Select the page or section that has it and ask again.`,
-    ko: `선택한 범위(${area})에 ${name('ko')}이(가) 없습니다. 해당 섹션이 있는 페이지나 섹션을 선택하고 다시 요청해 주세요.`,
+    ja: `依頼の範囲（${where('ja')}）に${name('ja')}がありません。${name('ja')}のあるページか部品を選んで、もう一度依頼してください。`,
+    en: `No ${name('en')} was found in the area of the request (${where('en')}). Select the page or section that has it and ask again.`,
+    ko: `요청 범위(${where('ko')})에 ${name('ko')}이(가) 없습니다. 해당 섹션이 있는 페이지나 섹션을 선택하고 다시 요청해 주세요.`,
   };
 }
 
