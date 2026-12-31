@@ -883,6 +883,9 @@ details.insights__method > summary + * {
   font-weight: 600;
   line-height: 1.4;
 }
+.billing__date {
+  white-space: nowrap;
+}
 .billing__price,
 .billing__price > p {
   margin: 0;

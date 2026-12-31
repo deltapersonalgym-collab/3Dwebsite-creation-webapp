@@ -180,7 +180,7 @@ function StateExplanation({ o, orgSlug }: { o: BillingOverview; orgSlug: string 
       ) : (
         <p role="alert">
           {withParts(t('org.billing.explain.ended', { endedAt: date(a.endedAt) }), {
-            purgeAfter: <strong>{date(a.purgeAfter)}</strong>,
+            purgeAfter: <strong className="billing__date">{date(a.purgeAfter)}</strong>,
           })}
         </p>
       );

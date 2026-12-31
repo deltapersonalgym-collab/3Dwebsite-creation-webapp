@@ -2055,6 +2055,7 @@ img.vx-siteicon {
 }
 .vx-lang {
   width: 100%;
+  padding-right: 8px;
   background: none;
   border: 0;
   cursor: pointer;
