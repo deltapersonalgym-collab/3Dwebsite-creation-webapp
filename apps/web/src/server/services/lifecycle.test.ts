@@ -182,11 +182,13 @@ describe('契約の終了後のデータの削除', () => {
           notifyOwners(tx, owner.org.id, kind, () => facts);
         await tell('billing.payment_failed', { until: day });
         await tell('billing.restricted', {});
-        await tell('billing.contract_ended', { purgeAfter: day, over: null });
-        await tell('billing.purge_reminder', { purgeAfter: day });
+        // No plan on sale would fit. Without an account that does not matter
+        const inquiry = `http://localhost:3000/${uiLocale}/enterprise`;
+        await tell('billing.contract_ended', { purgeAfter: day, over: null, inquiry });
+        await tell('billing.purge_reminder', { purgeAfter: day, inquiry });
         await tell('billing.purged', { days: 30, sites: 1, assets: 2, at: day });
         await tell('billing.subscribed', { plan: 'Team', restarted: false, renewsAt: day });
-        await tell('billing.payment_recovered', { restarted: true });
+        await tell('billing.payment_recovered', { restarted: true, endsAt: null });
       });
       const mails = await mailsTo();
       expect(mails.map((m) => m.kind).sort()).toEqual([
@@ -198,7 +200,7 @@ describe('契約の終了後のデータの削除', () => {
       ]);
       for (const m of mails) {
         expect(m.bodyText, m.kind).toContain(`http://localhost:3000/${uiLocale}/legal\n`);
-        expect(m.bodyText, m.kind).not.toContain('/app/');
+        expect(m.bodyText, m.kind).not.toMatch(/\/app\/|\/enterprise/);
         // Screens behind the login
         expect(m.bodyText, m.kind).not.toMatch(/「契約・請求」|Plan & billing|“요금제·결제”/);
       }
