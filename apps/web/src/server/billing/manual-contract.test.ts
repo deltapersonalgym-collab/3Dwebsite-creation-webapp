@@ -21,6 +21,7 @@ import {
   startCheckout,
 } from '../services/billing';
 import { createPurgeHandler } from '../services/lifecycle';
+import { createSite } from '../services/sites';
 
 let b: BillingFixture;
 let db: Database;
@@ -132,6 +133,49 @@ describe('the end of a manual contract', () => {
     });
     expect(await b.mails(o.user.email, 'billing.contract_ended')).toHaveLength(0);
     expect(await purgeJobs(o)).toHaveLength(0);
+  });
+
+  it('keeps what the owner chose for the time after the subscription', async () => {
+    const o = await createOwner(db, { orgName: 'Freeで続ける予定の組織' });
+    const { subscriptionId } = await b.subscribe(o, 'team');
+    await createSite(o.ctx, { name: '残すサイト' });
+    await setCancellation(o.ctx, true, { continueFree: true });
+    await b.runJobs();
+    await grantManualPlan(db, o.org.id, 'enterprise', null);
+    // The contract that was agreed does not end, whatever was planned for the one before it
+    await b.runJobs();
+    expect(await reconcileBilling(db, { orgId: o.org.id })).toMatchObject({ mismatched: [] });
+    const { account } = await getBillingOverview(o.ctx);
+    expect(account).toMatchObject({ state: 'active', cancelAtPeriodEnd: false });
+
+    await revokeManualPlan(db, o.org.id);
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'canceling', plan: 'team' });
+    const told = await b.mails(o.user.email, 'billing.cancel_scheduled');
+    expect(told.map((m) => m.bodyText.includes('契約が終わるとFreeプランに移ります'))).toEqual([
+      true,
+      true,
+    ]);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+    expect(await b.state(o.org.id)).toMatchObject({
+      state: 'free',
+      servesPublicSites: true,
+      purgeAfter: null,
+    });
+    expect(await b.mails(o.user.email, 'billing.contract_ended')).toHaveLength(0);
+  });
+
+  it('forgets that choice when it ends itself: it was made for the subscription', async () => {
+    const o = await createOwner(db, { orgName: 'Freeの予定の後のEnterprise' });
+    const { subscriptionId } = await b.subscribe(o, 'team');
+    await setCancellation(o.ctx, true, { continueFree: true });
+    await grantManualPlan(db, o.org.id, 'enterprise', null);
+    await b.fake.advance(subscriptionId);
+    await b.runJobs();
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'active', plan: 'enterprise' });
+    await revokeManualPlan(db, o.org.id);
+    expect(await b.state(o.org.id)).toMatchObject({ state: 'ended' });
+    expect(await b.account(o.org.id)).toMatchObject({ freeAfterEnd: false });
   });
 
   it('is reminded of seven days before the content is deleted, not on the day of an earlier end', async () => {

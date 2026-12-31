@@ -1941,7 +1941,8 @@ export async function grantManualPlan(
 
 /**
  * Start or end a manual contract. Nothing of an earlier subscription stays, or the end of that subscription would one
- * day count as the end of the manual contract.
+ * day count as the end of the manual contract. Only what the owner chose for the time after the subscription
+ * (`freeAfterEnd`) is kept, because it cannot be read from Stripe: a contract that was granted by mistake leads back.
  */
 async function setManual(
   tx: Tx,
@@ -1963,7 +1964,6 @@ async function setManual(
     scheduledInterval: null,
     scheduledAt: null,
     stripeScheduleId: null,
-    freeAfterEnd: false,
     endedAt: null,
     purgeAfter: null,
     pastDueSince: null,
@@ -2054,7 +2054,7 @@ export async function revokeManualPlan(
       ? applySubscription(before, primary, primary.customer, config, now, { toFree: false })
       : {};
     if (billingManaged(config) && a.plan !== 'free' && !LIVE_PAID.has(primary?.status ?? ''))
-      Object.assign(next, endOfContract(now, config));
+      Object.assign(next, endOfContract(now, config), { freeAfterEnd: false });
     const fromE = entitlementsOf(before, config, now);
     const toE = entitlementsOf({ ...before, ...next } as BillingAccount, config, now);
     const [after] = await tx
