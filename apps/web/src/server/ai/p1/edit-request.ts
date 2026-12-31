@@ -1274,8 +1274,9 @@ function markWords(
   for (const re of POS_QUOTED)
     s = s.replace(re, (m: string, a: string, b: string, at: number, all: string) => {
       const [mk, rel] = a.startsWith('\uE000') ? [a, b] : [b, a];
-      const clause = words(sentenceAt(all, at));
-      if (!CREATES.test(clause) && !MOVE_VERB.test(clause) && !MOVE_PLACE.test(clause)) return m;
+      const clause = sentenceAt(all, at);
+      const places = [CREATES, MOVE_VERB, MOVE_PLACE].some((re) => re.test(words(clause)));
+      if (!places && !LAYS.test(restore(clause))) return m;
       return m.replace(mk, toP(mk, rel));
     });
   for (const [re] of POS_THIS)
@@ -3562,7 +3563,7 @@ function namesIn(
     const { term, text } = pieces[Number(m[2])]!;
     const place = m[1] === 'P';
     // A place only counts for a move or an addition ('Change the heading above "Testimonials"')
-    if (place && (adds || MOVES.test(words(ctx.s)))) return [];
+    if (place && (adds || [MOVES, LAYS].some((re) => re.test(words(ctx.s))))) return [];
     const name = term?.k === 'S' ? term.name : place && !term ? text : undefined;
     return name ? [{ name, at: m.index, end: m.index + m[0].length, place }] : [];
   });
@@ -4803,6 +4804,8 @@ const adding = (object: string, ...kinds: Adding[]): [RegExp, string][] =>
       add,
     ]),
   );
+/** "「…」の下に置いて": what is quoted is the place, not what is put there */
+const LAYS = new RegExp(SOV_ADDING.lay.map(([form]) => form).join('|'));
 /** A section that is made. Only counts and places stand before the verb */
 const SOV_CREATE_SECTION = adding(SOV_CREATED_OBJECT, 'make');
 /**

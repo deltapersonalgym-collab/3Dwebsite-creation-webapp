@@ -148,6 +148,7 @@ const added = (type = 'text', heading = 'ZZZ') => ({
       text: { heading, body: 'ZZZ' },
       faq: { heading, items: [{ id: 'itm_new0000001', question: 'Q', answer: 'A' }] },
       cta: { heading, body: 'ZZZ', primary: cta('ZZZ') },
+      features: { heading, items: [{ id: 'itm_new0000001', title: 'T', body: 'B' }] },
     }[type],
   },
 });
@@ -1593,6 +1594,50 @@ describe('Putting a section somewhere adds one or moves the one that is there, a
     expect(decide(site('ja'), '部品を置いて', ON_PAGE, 'ja')).toMatchObject({
       reason: 'add_or_change',
     });
+  });
+
+  it('a quoted name can be the place, like the word for its type', async () => {
+    const TEXTS: Record<'ja' | 'ko', { faq: string; laid: string[]; counted: string }> = {
+      ja: {
+        faq: 'よくある質問',
+        laid: [
+          '特長の部品をNの下に置いて',
+          'Nの下に特長の部品を置いて',
+          '特長の部品をNの下に配置して',
+        ],
+        counted: '特長の部品をNの下に1つ置いて',
+      },
+      ko: {
+        faq: '자주 묻는 질문',
+        laid: ['특징 섹션을 N 아래에 놓아 주세요', '특징 섹션을 N 아래에 배치해 주세요'],
+        counted: '특징 섹션을 N 아래에 하나 배치해 주세요',
+      },
+    };
+    for (const l of ['ja', 'ko'] as const) {
+      const { faq, laid, counted } = TEXTS[l];
+      const all = sections(site(l));
+      const about = (all.find((s) => s.id === TEXT)!.props as Props).heading;
+      const quote = (x: unknown) => (l === 'ja' ? `「${x}」` : `"${x}"`);
+      for (const [name, id] of [
+        [faq, FAQ],
+        [quote(faq), FAQ],
+        [quote(about), TEXT],
+      ] as const) {
+        const there = all.findIndex((s) => s.id === id) + 1;
+        const made = { ...added('features'), index: there };
+        const move = moved(
+          FEAT,
+          all.filter((s) => s.id !== FEAT).findIndex((s) => s.id === id) + 1,
+        );
+        for (const t of laid.map((x) => x.replace('N', name))) {
+          await accepts(site(l), t, null, [move], l);
+          await rejects(site(l), t, null, [['a new one', [made]]], l);
+        }
+        const t = counted.replace('N', name);
+        await accepts(site(l), t, null, [made], l);
+        await rejects(site(l), t, null, [['the one that is there moves', [move]]], l);
+      }
+    }
   });
 
   it('controls: a place moves the one that is there, and a verb of writing changes it', async () => {
