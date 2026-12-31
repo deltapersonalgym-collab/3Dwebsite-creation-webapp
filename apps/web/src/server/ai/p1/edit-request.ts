@@ -1755,18 +1755,32 @@ export function parseEditRequest(
         [...a.ownerNames, ...a.targetNames].find((o) => o.sure)?.name ??
         headings.find((x) => hasName(nameKey(said), nameKey(x.heading)))?.heading ??
         null;
-      return type || name ? { said, type, name } : null;
+      // "Get rid of the button", 見出しは無視して. "The button is sacred" and "Nobody reads the heading" are no orders
+      const fields = fieldNames(u.text, pieces).map((f) => (f === 'cta' ? 'ctaLabel' : f));
+      const only = TEXT_FIELDS.find((f) => fields.length && fields.every((x) => x === f));
+      const field = (u.pol !== 'keep' && !(u.lang === 'en' && EN_TELLS.test(said)) && only) || null;
+      return type || name || field ? { said, type, name, field } : null;
     };
     for (const u of units) {
       const unsaid = u.pol === 'keep' ? !u.predText && !keepsSection(withSections(u.text)) : !u.pol;
-      const found =
-        unsaid && !u.except && !u.excepted && says(u) ? named(u, aggregate([u], ctx)) : null;
+      if (!unsaid || u.except || u.excepted || u.only || !says(u)) continue;
+      const found = named(u, aggregate([u], ctx));
       if (found) return found;
     }
     for (const g of groups.values()) {
       const a = readGroup(g);
-      if (!g.some((u) => u.pol)) continue;
-      if (a.modify.length || a.structure.length || a.literals.length) continue;
+      // "Don't change anything except the FAQ" lets the FAQ change
+      if (!g.some((u) => u.pol && !u.except && !u.excepted)) continue;
+      if (a.structure.length || a.literals.length) continue;
+      if (a.modify.length) {
+        // "見出しは飛ばして、本文を短くして", "제목은 건너뛰고 …": next to another clause a verb that isn't known can mean that the text stays. Alone,
+        // it can only be about the text itself (見出しをひねって)
+        const u = groups.size > 1 && g.length === 1 && !g[0]!.only ? g[0]! : null;
+        const done = u && shortOrder({ ...u, text: u.text.replace(MARK, '項目') });
+        const found = done && !reworks(done) && named(u, readAlone(u));
+        if (found) return found;
+        continue;
+      }
       const said = g.map((u) => `${u.text} ${u.predText ?? ''}`).join(' ');
       if (g.every(describes) || STATES.test(said) || reworksSection(withSections(said))) continue;
       // A unit with the verb of another one is a place or a part of a list ("In the testimonials section, …")
@@ -1801,6 +1815,8 @@ export function parseEditRequest(
     const guards = [a.keep, a.keepSections, a.keepDevices, a.prohibit, a.keepUnknown, a.pageRefs];
     if (guards.some((x) => x.length) || a.unreadName || OF_QUALITY.test(plain)) continue;
     const ops = STRUCTURE.filter(([, re]) => re.test(plain)).map(([k]) => k);
+    // "Don't change anything (except the FAQ)" limits the whole contract
+    if (a.protectRest && !ops.length) continue;
     unguarded.push({
       said: restore(u.text).trim(),
       layout: ops.length > 0 && ops.every((k) => k !== 'add' && k !== 'remove'),
@@ -1845,6 +1861,8 @@ export interface UnreadClause {
   /** The section that it names: by its type, or by its heading */
   type: SectionKind | null;
   name: string | null;
+  /** The text that it names ("Get rid of the button") */
+  field: (typeof TEXT_FIELDS)[number] | null;
 }
 
 interface Ctx {
@@ -5300,8 +5318,7 @@ function doubtNextToAll(units: Unit[], pieces: Piece[]): Unit[] {
   return units.filter((u) => {
     // "Make the page calmer" is the change itself. In Japanese and Korean every order looks like a change
     if (u.pol === 'keep' || (u.pol && u.lang === 'en') || u.except || u.excepted) return false;
-    const done = SHORT_ORDER[u.lang ?? 'en'].exec(u.text)?.[1];
-    return !!done && !OF_WORDING.test(done) && !reworksSection(done);
+    return !!shortOrder(u);
   });
 }
 /**
@@ -5316,6 +5333,11 @@ const SHORT_ORDER: Record<Lang, RegExp> = {
 /** Verbs that say how the texts are written, and not which part they are in */
 const OF_WORDING =
   /^(?:us|mention|emphasi|highlight|stress|focus|address|target|includ|describ|explain|tell|writ|say|show|featur|reflect|match|fit|follow|think|consider|imagin|remember|check|avoid|reduc|cut\s+down|mind|get|see|let|want|need|love|like|thank)|少なめ|多め|使|用い|避け|控え|減ら|増や|削っ|書|載せ|入れ|触れ|任せ|써|쓰|사용|피해|피하|줄여|줄이|늘려|넣|적|맡기|살려/i;
+/** The verb of a short order, when it is known neither as a change nor as a way of writing */
+const shortOrder = (u: Unit): string | null => {
+  const done = SHORT_ORDER[u.lang ?? 'en'].exec(u.text)?.[1];
+  return done && !OF_WORDING.test(done) && !reworksSection(done) ? done : null;
+};
 
 // ---- Other verbs of adding a part ----
 //
@@ -6234,6 +6256,9 @@ const STATES = new RegExp(
 const EN_ASIDE =
   /^\W*(?:(?:and|but|also)\s+)*(?:in|on|at|for|from|with|about|as|to|of|by|since|because|when|while|although|though|if|which|that|where|who)\b/i;
 const SOV_ASIDE = /(?:에서|에|[은는의]|では|に|[はの])\s*$/;
+/** A sentence that begins with somebody or something tells how things are */
+const EN_TELLS =
+  /^\W*(?:(?:and|but|also)\s+)*(?:the|an?|our|my|your|its?|this|that|these|those|there|here|we|i|you|they|he|she|people|visitors|customers|users|(?:no|any|some|every)(?:body|one|thing)?|so|nothing|currently|except)\b/i;
 /** "I love the hero", "メインビジュアルは気に入っているので": nothing should happen to it */
 const LIKES =
   /\b(?:i|we)\s+(?:really\s+)?(?:love|like)\b|\bhappy\s+with\b|\bnothing\s+wrong\b|気に入|(?<!もう|[てで])(?:良い|いい|よい|OK|オーケー|大丈夫|問題ない)(?:です|な)?(?:ね|よ)?(?:ので|から|けど)?\s*$|마음에\s*들|(?:좋|괜찮)(?:으니|아요|습니다|네요|지만)/i;
@@ -6268,7 +6293,7 @@ const REWORKS_SECTION: RegExp[] = [
     ].join('|'),
     'is',
   ),
-  /(?<![にへ]\s*)(?:変え|変更)|書[いき]|直し|直す|修正|更新|編集|調整|改善|改良|整え|整理|統一|要約|磨|見直|翻訳|訳し|目立|際立|引き立|強調|短く|長く|大きく|小さく|強く|弱く|(?:(?<!な)|少な)く\s*(?:し|する|なる|なっ)|(?:的|風|調|っぽく|感じ|雰囲気|トーン|口調|印象|テイスト|語|向け|短め|長め|控えめ|大きめ|小さめ|[やら]か|シンプル|きれい|綺麗|丁寧|ていねい|簡潔|おしゃれ|モダン)(?:に|へ)|すっきり/,
+  /(?<![にへ]\s*)(?:変え|変更)|書[いき]|直し|直す|修正|更新|編集|調整|改善|改良|整え|整理|統一|要約|校正|推敲|磨|見直|翻訳|訳し|目立|際立|引き立|強調|短く|長く|大きく|小さく|強く|弱く|(?:(?<!な)|少な)く\s*(?:し|する|なる|なっ)|(?:的|風|調|っぽく|感じ|雰囲気|トーン|口調|印象|テイスト|語|向け|短め|長め|控えめ|大きめ|小さめ|[やら]か|シンプル|きれい|綺麗|丁寧|ていねい|簡潔|おしゃれ|モダン)(?:に|へ)|すっきり/,
   /い\s*\uE000S\d+\uE001[^\uE000]*(?:ほしい|欲しい)/,
   /(?<!(?:으|(?<!새))로\s*)(?:바꿔|바꾸|바꿉|변경|수정)|고쳐|고치|업데이트|줄여|늘려|번역|다듬|손봐|손보|정리|정돈|개선|보완|강조|돋보|요약|통일|다시\s*(?:써|쓰|작성)|적어|(?:하|스럽|롭|띄|쉽|짧|길|밝|크|작|좋|예쁘|멋지)게|(?:톤|느낌|분위기|말투|문체|스타일|어|적)(?:으로|로)/,
 ];

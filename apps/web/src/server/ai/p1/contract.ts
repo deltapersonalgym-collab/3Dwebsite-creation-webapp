@@ -5872,16 +5872,25 @@ function partQuestion(said: string, intent: EditIntent, input: ContractInput): R
   };
 }
 
-/** "よくある質問をやめて", "Turn off the FAQ": names the section and the words, and the wordings that work */
+/** "よくある質問をやめて", "Turn off the FAQ", "Ignore the heading": names the section or the text and the words, and the wordings that work */
 function unreadClauseQuestion(c: UnreadClause): Record<Loc, string> {
+  if (!c.type && !c.name && c.field) {
+    const text = TEXT_NAME[c.field];
+    const thing = c.field === 'ctaLabel' ? { ja: 'ボタン', en: 'button', ko: '버튼' } : text;
+    return {
+      ja: `「${c.said}」では、${thing.ja}をどうするのか、読み取れませんでした。文章を変えるなら「${text.ja}を書き直して」、消すなら「${thing.ja}を削除して」、そのままにするなら「${thing.ja}は変えないで」と書いて、もう一度依頼してください。`,
+      en: `It isn't clear what "${c.said}" means for the ${thing.en}. To change its text, write "Rewrite the ${text.en}"; to delete it, "Remove the ${thing.en}"; to keep it as it is, "Don't change the ${thing.en}". Then ask again.`,
+      ko: `"${c.said}"만으로는 ${thing.ko}을(를) 어떻게 할지 알 수 없습니다. 글을 바꾸려면 "${text.ko}을(를) 고쳐 주세요", 지우려면 "${thing.ko}을(를) 삭제해 주세요", 그대로 두려면 "${thing.ko}은(는) 바꾸지 마세요"라고 적어서 다시 요청해 주세요.`,
+    };
+  }
   const name = (l: Loc) =>
     c.type
       ? sectionPhrase(c.type, l)
       : { ja: `${c.name}の部品`, en: `the ${c.name} section`, ko: `${c.name} 섹션` }[l];
   return {
-    ja: `「${c.said}」では、${name('ja')}をどうするのか、読み取れませんでした。文章を変えるなら「${name('ja')}を書き直して」、隠すなら「${name('ja')}を隠して」、消すなら「${name('ja')}を削除して」、そのままにするなら「${name('ja')}は変えないで」と書いて、もう一度依頼してください。`,
-    en: `It isn't clear what "${c.said}" means for ${name('en')}. To change its text, write "Rewrite ${name('en')}"; to hide it, "Hide ${name('en')}"; to delete it, "Remove ${name('en')}"; to keep it as it is, "Don't change ${name('en')}". Then ask again.`,
-    ko: `"${c.said}"만으로는 ${name('ko')}을(를) 어떻게 할지 알 수 없습니다. 글을 바꾸려면 "${name('ko')}을(를) 고쳐 주세요", 숨기려면 "${name('ko')}을(를) 숨겨 주세요", 지우려면 "${name('ko')}을(를) 삭제해 주세요", 그대로 두려면 "${name('ko')}은(는) 바꾸지 마세요"라고 적어서 다시 요청해 주세요.`,
+    ja: `「${c.said}」では、${name('ja')}をどうするのか、読み取れませんでした。文章を変えるなら「${name('ja')}を書き直して」、動かすなら「${name('ja')}を一番下に移動して」、隠すなら「${name('ja')}を隠して」、消すなら「${name('ja')}を削除して」、そのままにするなら「${name('ja')}は変えないで」と書いて、もう一度依頼してください。`,
+    en: `It isn't clear what "${c.said}" means for ${name('en')}. To change its text, write "Rewrite ${name('en')}"; to move it, "Move ${name('en')} to the bottom"; to hide it, "Hide ${name('en')}"; to delete it, "Remove ${name('en')}"; to keep it as it is, "Don't change ${name('en')}". Then ask again.`,
+    ko: `"${c.said}"만으로는 ${name('ko')}을(를) 어떻게 할지 알 수 없습니다. 글을 바꾸려면 "${name('ko')}을(를) 고쳐 주세요", 옮기려면 "${name('ko')}을(를) 맨 아래로 옮겨 주세요", 숨기려면 "${name('ko')}을(를) 숨겨 주세요", 지우려면 "${name('ko')}을(를) 삭제해 주세요", 그대로 두려면 "${name('ko')}은(는) 바꾸지 마세요"라고 적어서 다시 요청해 주세요.`,
   };
 }
 

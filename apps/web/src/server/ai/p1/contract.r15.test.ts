@@ -2559,6 +2559,40 @@ describe('A clause that is not understood is asked about: never dropped, and nev
         expect(asked(decide(site(l), t, scope, l)), t).toBe(true);
   });
 
+  it('the same for a text: next to another clause it is not lost, and not opened', async () => {
+    for (const [l, t] of [
+      ['ja', '見出しは飛ばして、説明文を短くして'],
+      ['ja', 'ボタンは放っておいて、見出しを短くして'],
+      ['en', 'Ignore the heading and shorten the subheading'],
+      ['en', 'Get rid of the button and shorten the heading'],
+      ['ko', '제목은 건너뛰고 부제목을 줄여 주세요'],
+    ] as const) {
+      const d = decide(site(l), t, on(HERO), l);
+      expect(d, t).toMatchObject({ reason: 'unresolved_field' });
+      expect(asked(d) && d.question, t).toContain(
+        l === 'en' ? t.split(' and ')[0] : t.split(/[、 ]/)[0],
+      );
+    }
+    // The wordings of the question
+    for (const [l, t] of [
+      ['ja', 'ボタンを削除して'],
+      ['ja', 'ボタンの文言を書き直して'],
+      ['en', 'Remove the button'],
+      ['en', 'Rewrite the button text'],
+      ['ko', '버튼을 삭제해 주세요'],
+      ['ko', '버튼 문구를 고쳐 주세요'],
+    ] as const)
+      expect(asked(decide(site(l), t, on(HERO), l)), t).toBe(false);
+    // Alone, or with a verb that is known, it is about the text
+    for (const [l, t] of [
+      ['ja', '見出しをひねって'],
+      ['ja', '見出しは印象的にして'],
+      ['ko', '제목을 새로 지어 주세요'],
+      ['en', 'Nobody reads the heading. Change it to something shorter.'],
+    ] as const)
+      await accepts(site(l), t, on(HERO), [update(HERO, { heading: 'ZZZ' })], l);
+  });
+
   it('Korean: "…고" with a known verb is a clause like the one behind it', async () => {
     const photo = update(HERO, { media: IMAGE });
     const first: [string, unknown[]][] = [
@@ -2805,6 +2839,7 @@ describe('An exception is a list of parts: all of them stay, or the request is a
       ['ja', '見出しを短くして。それ以外は変えないで'],
       ['en', "Don't change anything except what I said. Shorten the hero heading."],
       ['en', "Don't change anything except the hero heading"],
+      ['en', "Don't change anything except the heading"],
     ] as const) {
       await accepts(site(l), t, on(HERO), [update(HERO, { heading: 'ZZZ' })], l);
       await rejects(site(l), t, on(HERO), [['more', [update(HERO, { subheading: 'ZZZ' })]]], l);
