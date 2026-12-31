@@ -2766,6 +2766,15 @@ describe('An exception is a list of parts: all of them stay, or the request is a
             expect(asked(decide(site(l), say(part), scope, l)), say(part)).toBe(true);
     });
 
+  it('a change of the colors can leave no section out', () => {
+    for (const [l, t] of [
+      ['ja', '色を青に変えて。よくある質問は除いて'],
+      ['en', 'Change the colors to blue except the FAQ'],
+      ['ko', '색을 파란색으로 바꿔 주세요. 자주 묻는 질문은 제외하고요'],
+    ] as const)
+      expect(decide(site(l), t, null, l), t).toMatchObject({ reason: 'outside_named_section' });
+  });
+
   it('the question names the list', () => {
     for (const [l, t, list] of [
       ['ja', '見出しと営業時間以外を書き直して', '「見出しと営業時間」'],
@@ -2843,6 +2852,9 @@ describe('A ban that no check comes out of is asked about next to a change of ev
       '. 아무것도 지우지 마세요',
       '. 섹션 이동은 없이',
       '. 영업시간은 그대로 두세요',
+      // An address on the street, or a URL
+      '. 주소는 바꾸지 마세요',
+      '. 주소는 제외해 주세요',
     ],
   };
   for (const l of LANGS)

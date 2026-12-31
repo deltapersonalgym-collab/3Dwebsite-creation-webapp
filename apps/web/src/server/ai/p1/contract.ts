@@ -614,6 +614,12 @@ export function resolveEditContract(intent: EditIntent, input: ContractInput): C
       reason: 'wording_unclear',
       question: describedQuestion(described)[input.responseLocale],
     };
+  // "Change the colors to blue, but not the FAQ": the theme belongs to the whole site
+  if (intent.exceptsSection && r.contract.permit?.some((path) => path.startsWith('theme')))
+    return {
+      reason: 'outside_named_section',
+      question: themeLimitQuestion(intent.keepSections)[input.responseLocale],
+    };
   // The same for a limit that can't be checked: an exception with a part that isn't read, and, when the request can change a whole section or
   // more, a ban ("何も消さないで") and a thing that is to stay ("brand slogan は変えないで")
   const { permit } = r.contract;
@@ -5780,6 +5786,20 @@ function describedQuestion(d: EditIntent['described'][number]): Record<Loc, stri
     ja: `「${d.said}」が${name('ja')}の新しい文言そのものなのか、${name('ja')}に表したいことや一部だけなのか、決まりません。文言そのものなら「${name('ja')}を「${d.said}」に変えて」と書いてください。そうでなければ、かっこを付けずに「${d.said}が伝わるように${name('ja')}を書き直して」のように書いて、もう一度依頼してください。`,
     en: `It isn't clear whether "${d.said}" is the whole new ${name('en')}, or only a part of it or what it should be like. If it is the whole text, write: Change the ${name('en')} to "${d.said}". If not, leave out the quotes and write, for example: Rewrite the ${name('en')} so that it is about ${d.said}. Then ask again.`,
     ko: `"${d.said}"이(가) ${name('ko')}의 새 문구 전체인지, 일부이거나 담고 싶은 내용인지 알 수 없습니다. 문구 전체라면 "${name('ko')}을(를) "${d.said}"(으)로 바꿔 주세요"라고 적어 주세요. 그렇지 않다면 따옴표 없이 "${d.said}이(가) 느껴지게 ${name('ko')}을(를) 다시 써 주세요"처럼 적어서 다시 요청해 주세요.`,
+  };
+}
+
+/** The colors, fonts and spacing of the site change everywhere, so no section can be left out */
+function themeLimitQuestion(kept: SectionKind[]): Record<Loc, string> {
+  const where = (l: Loc) =>
+    listed(
+      kept.map((t) => sectionPhrase(t, l)),
+      l,
+    );
+  return {
+    ja: `AIでは、色・フォント・余白はサイト全体でまとめて変わるため、${where('ja')}だけを今のまま残すことはできません。その部品の色は、制作スタジオで部品を選び、設定の「背景と文字色」で決められます。サイト全体を変えてよいときは、部品の名前を書かずに、もう一度依頼してください。`,
+    en: `The AI changes the colors, fonts and spacing of the whole site at once, so ${where('en')} can't be left out. To set the colors of that section, select it in the studio and use "Background and text color" in its settings. If the whole site may change, leave the name of the section out and ask again.`,
+    ko: `AI는 색상·글꼴·여백을 사이트 전체에서 한꺼번에 바꾸므로 ${where('ko')}만 그대로 둘 수 없습니다. 그 섹션의 색은 제작 스튜디오에서 섹션을 선택한 뒤 설정의 "배경과 글자색"에서 정할 수 있습니다. 사이트 전체를 바꿔도 되면 섹션 이름을 빼고 다시 요청해 주세요.`,
   };
 }
 

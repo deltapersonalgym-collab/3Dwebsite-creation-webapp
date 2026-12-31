@@ -851,6 +851,8 @@ export interface EditRequest {
   partActedOn: string | null;
   /** Exceptions with a part that isn't read ("except the opening hours") */
   unreadExceptions: string[];
+  /** A section is left out by an exception ("…, but not the FAQ") */
+  exceptsSection: boolean;
   /** Words that are read as a new wording, but stand where they only describe the text ("about …", 「…」を軸に) */
   described: { said: string; field: (typeof TEXT_FIELDS)[number] }[];
   /** Bans that no check comes out of ("Do not delete anything"). `layout`: only of moving, hiding and showing, which texts can't do */
@@ -1784,6 +1786,9 @@ export function parseEditRequest(
   const unguarded: EditRequest['unguarded'] = [];
   for (const u of units) {
     const plain = words(u.text);
+    // The Korean word for a URL is also the one for a street address, and only the URLs are protected
+    const address = /(?<!(?:페이지|웹|링크|버튼)\s?)주소/.exec(restore(u.text))?.[0];
+    if (u.pol === 'keep' && address) unguarded.push({ said: address, layout: false });
     // "No other changes" says it of what the request doesn't name. "Don't use jargon" is about the wording, not about a part of the site
     if (u.pol !== 'keep' || u.except || u.excepted || u.rest || ANY_OTHER.test(restore(u.text)))
       continue;
@@ -1822,6 +1827,9 @@ export function parseEditRequest(
     unreadClause: unreadClause(),
     partActedOn: restore(units.map(partActedOn).find(Boolean) ?? '').trim() || null,
     unreadExceptions: excepted.map((x) => restore(x).trim()),
+    exceptsSection: units.some(
+      (u) => (u.except || u.excepted) && u.pol === 'keep' && new RegExp(S_MARK).test(u.text),
+    ),
     unguarded,
     unreadAdd,
     unclearPut,
@@ -2469,6 +2477,7 @@ function aggregate(units: Unit[], ctx: Ctx): Omit<EditRequest, 'clauses'> {
     keepUnknown,
     partActedOn: null,
     unreadExceptions: [],
+    exceptsSection: false,
     described,
     unguarded: [],
     pageRefs,

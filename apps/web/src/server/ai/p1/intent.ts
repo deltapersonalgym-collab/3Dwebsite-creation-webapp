@@ -162,6 +162,8 @@ export interface EditIntent {
   partActedOn: string | null;
   /** Exceptions with a part that isn't read */
   unreadExceptions: string[];
+  /** A section is left out by an exception */
+  exceptsSection: boolean;
   /** Words that stand where they describe a text, and are not its new wording */
   described: EditRequest['described'];
   /** Bans that no check comes out of */
@@ -279,6 +281,7 @@ function intentOf(req: EditRequest): EditIntent {
     keepUnknown: req.keepUnknown,
     partActedOn: req.partActedOn,
     unreadExceptions: req.unreadExceptions,
+    exceptsSection: req.exceptsSection,
     described: req.described,
     unguarded: req.unguarded,
     pageRefs: req.pageRefs,
@@ -355,6 +358,7 @@ export function structuredIntent(modify: FieldKind[], keep: FieldKind[]): EditIn
     keepUnknown: [],
     partActedOn: null,
     unreadExceptions: [],
+    exceptsSection: false,
     described: [],
     unguarded: [],
     pageRefs: [],
