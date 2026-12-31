@@ -11,11 +11,13 @@ import {
   type SiteLang,
   type TranslationState,
 } from '@mirai/site-schema';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
 import { useDoc, useStudio } from '../context';
 import { MenuButton } from '@/components/Popover';
+import { placeOf, textOf, typeTranslation } from '../held';
+import { reasonOf } from '../refusal';
 import { SeePlans } from '../SeePlans';
 import { NATIVE } from '../TopBar';
 
@@ -296,8 +298,17 @@ function Items({
   const { source } = useDoc();
   const [all, setAll] = useState(false);
   const [limit, setLimit] = useState(PAGE);
-  const states = translationStates(source, lang);
-  const shown = states.filter((x) => all || x.state !== 'approved');
+  /** Where somebody has typed. These stay, so that the list does not move away under the hands. */
+  const [typed, setTyped] = useState<readonly string[]>([]);
+  const states = translationStates(source, lang).map((x) => ({
+    ...x,
+    place: placeOf(lang, x.key),
+  }));
+  const { held } = s.store;
+  const shown = states.filter(
+    (x) => all || x.state !== 'approved' || typed.includes(x.place) || held.has(x.place),
+  );
+  const visible = shown.filter((x, i) => i < limit || held.has(x.place));
   const title = t('studio.lang.items', { lang: NATIVE[lang] });
   return (
     <section className="vx-add__group" aria-label={title}>
@@ -309,96 +320,102 @@ function Items({
         </label>
       </header>
       <ul className="vx-tritems" data-testid="translation-items">
-        {shown.slice(0, limit).map((x) => (
+        {visible.map((x) => (
           <Item
-            key={x.key}
+            key={x.place}
             state={x}
             lang={lang}
             busy={busy}
-            onSave={(v) =>
-              s.commitSource(
-                [
-                  {
-                    op: 'set_translations',
-                    lang,
-                    entries: { [x.key]: { v, s: 'approved', h: sourceHash(x.source) } },
-                  },
-                ],
-                t('studio.lang.summaryEdit', { lang: NATIVE[lang] }),
-              )
-            }
+            onType={() => setTyped((list) => (list.includes(x.place) ? list : [...list, x.place]))}
             onApprove={() => approve(lang, [x])}
             onTranslate={() => void translate(lang, [x.key])}
           />
         ))}
       </ul>
       {shown.length === 0 && <p className="vx-note">{t('studio.lang.allApproved')}</p>}
-      {shown.length > limit && (
+      {shown.length > visible.length && (
         <button type="button" className="vx-btn" onClick={() => setLimit((n) => n + PAGE)}>
-          {t('panels.languages.more', { count: shown.length - limit })}
+          {t('panels.languages.more', { count: shown.length - visible.length })}
         </button>
       )}
     </section>
   );
 }
 
-const textOf = (v: unknown) => (Array.isArray(v) ? v.join('\n') : typeof v === 'string' ? v : '');
-
+/** A text and its translation. What is typed saves itself, as in every other field of the studio. */
 function Item({
   state,
   lang,
   busy,
-  onSave,
+  onType,
   onApprove,
   onTranslate,
 }: {
   state: TranslationState;
   lang: SiteLang;
   busy: boolean;
-  onSave: (v: string | string[]) => void;
+  onType: () => void;
   onApprove: () => void;
   onTranslate: () => void;
 }) {
   const t = useT();
-  const { canEdit, ai } = useStudio();
+  const { canEdit, ai, store } = useStudio();
+  const why = useId();
   const saved = textOf(state.entry?.v);
+  const place = placeOf(lang, state.key);
+  const held = store.held.get(place);
+  /** The text as it is being typed, until the field is left. */
   const [draft, setDraft] = useState<string | null>(null);
-  const [before, setBefore] = useState(saved);
-  // A new translation from the AI or from the canvas replaces what stood here
-  if (before !== saved) {
-    setBefore(saved);
-    setDraft(null);
-  }
-  const text = draft ?? saved;
+  /** The translation that was there when the typing began. */
+  const [before, setBefore] = useState(state.entry);
+  const composing = useRef(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** Held back already when the list opens: this is the text somebody came back for. */
+  const [cameFor] = useState(!!held);
+  useEffect(() => {
+    if (cameFor) field.current?.scrollIntoView({ block: 'center' });
+  }, [cameFor]);
   const source = textOf(state.source);
   const leftOut = !!state.entry && !saved;
-  const save = () => {
-    const v = text.trim();
-    if (!v) return;
-    onSave(
-      state.kind === 'list'
-        ? v
-            .split('\n')
-            .map((x) => x.trim())
-            .filter(Boolean)
-        : v,
-    );
+  const write = (text: string) => {
+    setDraft(text);
+    // Unfinished conversion of Japanese or Korean input is not text yet
+    if (composing.current) return;
+    onType();
+    const summary = t('studio.lang.summaryEdit', { lang: NATIVE[lang] });
+    typeTranslation(store, lang, state, text, before, summary);
   };
-  const changed = draft !== null && draft.trim() !== saved;
+  const leave = () => {
+    if (draft === null) return;
+    write(draft);
+    store.finish();
+    setDraft(null);
+  };
   return (
     <li className="vx-tritem" data-state={state.state} data-key={state.key}>
       <p className="vx-tritem__source" data-user-content="">
         {source}
       </p>
       {canEdit ? (
+        // Without a `maxLength`: the browser would cut a longer text without a word
         <textarea
+          ref={field}
           className="vx-textarea"
           rows={state.kind === 'text' ? 1 : 3}
-          value={text}
+          value={draft ?? held?.text ?? saved}
           lang={lang}
           placeholder={leftOut ? t('panels.languages.leftOut') : undefined}
           aria-label={t('studio.lang.translationOf', { source: source.slice(0, 40) })}
-          onChange={(e) => setDraft(e.target.value)}
+          aria-invalid={held ? true : undefined}
+          aria-describedby={held && why}
+          onFocus={() => setBefore(state.entry)}
+          onChange={(e) => write(e.target.value)}
+          onBlur={leave}
+          onCompositionStart={() => (composing.current = true)}
+          onCompositionEnd={(e) => {
+            composing.current = false;
+            write(e.currentTarget.value);
+          }}
         />
       ) : leftOut ? (
         <p className="vx-note">{t('panels.languages.leftOut')}</p>
@@ -407,28 +424,41 @@ function Item({
           {saved}
         </p>
       )}
+      {held && (
+        <p id={why} className="vx-field__note" role="alert" data-tone="error">
+          {reasonOf(held.error, t) ?? t('canvas.save.invalid')}
+        </p>
+      )}
       <div className="vx-tritem__foot">
         <small data-state={state.state}>{t(`studio.lang.state.${state.state}`)}</small>
-        {canEdit && (
-          <>
-            {ai && (state.state === 'missing' || state.state === 'stale') && !changed && (
-              <button type="button" className="vx-textbtn" disabled={busy} onClick={onTranslate}>
-                {t(state.state === 'missing' ? 'panels.languages.ask' : 'studio.lang.retranslate')}
-              </button>
-            )}
-            {changed ? (
-              <button type="button" className="vx-textbtn" disabled={!text.trim()} onClick={save}>
-                {t('studio.lang.saveApprove')}
-              </button>
-            ) : (
-              state.entry &&
-              state.state !== 'approved' && (
+        {held ? (
+          <button
+            type="button"
+            className="vx-textbtn"
+            onClick={() => {
+              setDraft(null);
+              store.release(place);
+            }}
+          >
+            {t('canvas.putBack')}
+          </button>
+        ) : (
+          canEdit && (
+            <>
+              {ai && (state.state === 'missing' || state.state === 'stale') && (
+                <button type="button" className="vx-textbtn" disabled={busy} onClick={onTranslate}>
+                  {t(
+                    state.state === 'missing' ? 'panels.languages.ask' : 'studio.lang.retranslate',
+                  )}
+                </button>
+              )}
+              {state.entry && state.state !== 'approved' && (
                 <button type="button" className="vx-textbtn" onClick={onApprove}>
                   {t(state.state === 'stale' ? 'studio.lang.keepStale' : 'studio.lang.approve')}
                 </button>
-              )
-            )}
-          </>
+              )}
+            </>
+          )
         )}
       </div>
     </li>

@@ -440,7 +440,7 @@ function AutoField({
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
     onBlur: commit,
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-      if (e.nativeEvent.isComposing) return;
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !lines) {
         e.preventDefault();
         commit();

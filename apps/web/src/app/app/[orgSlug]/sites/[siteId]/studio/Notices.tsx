@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { useT } from '@/i18n/client';
 import { useDoc, useStudio, type Notice } from './context';
+import { heldBack } from './held';
 import { NATIVE } from './TopBar';
 
 /** What just happened, where the canvas does not show it. */
@@ -42,7 +43,7 @@ function Toast({ notice: n }: { notice: Notice }) {
       <div className="vx-toast__text">
         <p data-user-content="">{n.text}</p>
         {n.changes && n.changes.length > 0 && (
-          <ul className="vx-toast__changes">
+          <ul className="vx-toast__changes" data-user-content="">
             {n.changes.map((c, i) => (
               <li key={i}>{c}</li>
             ))}
@@ -109,14 +110,17 @@ export function Bands() {
   const { state } = useDoc();
   const { store } = s;
   if (state.conflict) {
-    const same = state.conflict.overlapping.length;
+    const { overlapping } = state.conflict;
+    const same = overlapping?.length;
     return (
       <Band
         alert
         tone="warn"
         testId="conflict-band"
         text={
-          same ? t('canvas.band.conflict', { count: same }) : t('canvas.band.conflictElsewhere')
+          same
+            ? t('canvas.band.conflict', { count: same })
+            : t(overlapping ? 'canvas.band.conflictElsewhere' : 'canvas.band.conflictUnknown')
         }
       >
         <button type="button" className="vx-btn" onClick={() => void store.reload()}>
@@ -150,11 +154,7 @@ export function Bands() {
         alert
         tone="warn"
         testId="offline-band"
-        text={
-          store.waiting
-            ? t('canvas.band.offline', { count: store.waiting })
-            : t('canvas.band.offlineIdle')
-        }
+        text={t('canvas.band.offline', { count: store.waiting })}
       >
         <button type="button" className="vx-btn" onClick={() => store.retry()}>
           {t('canvas.band.retry')}
@@ -180,6 +180,30 @@ export function Bands() {
       <Band tone="select" testId="proposal-banner" text={t('canvas.view.suggestion')}>
         <button type="button" className="vx-btn" onClick={() => s.setSuggestion(null)}>
           {t('canvas.view.suggestionBack')}
+        </button>
+      </Band>
+    );
+  // A text says itself what is wrong with it while its field is on the screen
+  const [lost, ...more] = heldBack(store).filter(
+    (x) => s.panel !== 'languages' || x.lang !== s.lang,
+  );
+  if (lost)
+    return (
+      <Band
+        alert
+        tone="warn"
+        testId="held-band"
+        text={t('canvas.band.tooLong', { count: 1 + more.length })}
+      >
+        <button
+          type="button"
+          className="vx-btn"
+          onClick={() => {
+            s.setLang(lost.lang);
+            s.openPanel('languages');
+          }}
+        >
+          {t('canvas.band.openTranslation')}
         </button>
       </Band>
     );

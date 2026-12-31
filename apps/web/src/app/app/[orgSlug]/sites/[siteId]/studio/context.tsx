@@ -32,7 +32,9 @@ import type { Stills } from '@/site-renderer/scene/stills';
 import type { DraftPayload, StudioExtension } from '../studio-types';
 import type { StudioBackend } from './backend';
 import { useAttention, useOwnWidth, type Attention, type Embedding } from './embed';
+import { unsaved } from './held';
 import { stillThere, type Device, type Selection } from './model';
+import { refusal } from './refusal';
 import type { ToolMode } from './scene/SceneTool';
 import { share } from './share';
 import { EditorStore, type EditorEvent, type EditorState } from './store';
@@ -275,7 +277,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     onEvent.current = (e) => {
       switch (e.type) {
         case 'invalid':
-          return say({ tone: 'error', text: t('canvas.save.invalid') });
+          return say({ tone: 'error', text: refusal(e.error, t) ?? t('canvas.save.invalid') });
         case 'refused':
           if (offer(e.error)) return;
           return say({ tone: 'error', text: t('canvas.save.refused', { reason: e.message }) });
@@ -330,7 +332,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
     };
     const close = (e: BeforeUnloadEvent) => {
       finish();
-      const lost = store.waiting || backend.keeping?.get() === 'failed';
+      const lost = unsaved(store) || backend.keeping?.get() === 'failed';
       if (lost && !embedded) e.preventDefault();
     };
     document.addEventListener('visibilitychange', hide);
@@ -510,7 +512,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
                   run: () => setSceneScope('all'),
                 },
               }
-            : { tone: 'error', text: t('canvas.save.invalidHere') },
+            : { tone: 'error', text: refusal(r.error, t) ?? t('canvas.save.invalidHere') },
         );
         return false;
       }

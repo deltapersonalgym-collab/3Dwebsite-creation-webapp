@@ -5,6 +5,7 @@ import {
   siteLangs,
   SiteDocument as SiteDocumentSchema,
   translationStates,
+  type Cta,
   type SiteDocument,
   type TranslationIssue,
 } from '@mirai/site-schema';
@@ -134,7 +135,7 @@ export function runPublishChecks(
     }
   }
 
-  checks.push(...seoChecks(doc), ...factChecks(doc, facts));
+  checks.push(...linkChecks(doc), ...seoChecks(doc), ...factChecks(doc, facts));
 
   checks.push(...formChecks(doc, forms));
   checks.push(...extensionChecks(doc, extensions));
@@ -180,6 +181,61 @@ export async function iconChecks(
   const { why, instead } = ICON_PROBLEMS[code];
   const message = `サイトのアイコンに選んだ「${entry!.asset.name}」は、${why}使えません。このまま公開すると、サイト名の頭文字がアイコンになります。PNGか、${instead}を選んでください`;
   return [{ level: 'warning', code, message, data: { asset: entry!.asset.name } }];
+}
+
+/** Domains that belong to nobody (RFC 2606, JPRS). People write them where the real one is missing. */
+const SAMPLE_HOST =
+  /(?:^|\.)(?:example(?:\.[a-z]{2,3})?\.[a-z]{2,}|example|test|invalid|localhost)$/i;
+/** 03-0000-0000, 090-1234-5678 */
+const SAMPLE_NUMBER = /(?:0{6}|12345678)$/;
+
+/** The address of a link that is still a sample. */
+function sample(to: Cta['action']): string | null {
+  if (to.type === 'url') return SAMPLE_HOST.test(new URL(to.href).hostname) ? to.href : null;
+  if (to.type === 'email') return SAMPLE_HOST.test(to.address.split('@')[1]!) ? to.address : null;
+  if (to.type === 'tel') return SAMPLE_NUMBER.test(to.number.replace(/\D/g, '')) ? to.number : null;
+  return null;
+}
+
+/**
+ * Links to an address that was never filled in, and links from a page to itself. Whoever presses them
+ * reaches nobody, or gets nowhere.
+ */
+export function linkChecks(doc: SiteDocument): PublishCheck[] {
+  const checks: PublishCheck[] = [];
+  for (const page of doc.pages) {
+    const look = (label: string, to: Cta['action'] | undefined, sectionId?: string) => {
+      if (to?.type === 'page' && to.pageId === page.id)
+        checks.push({
+          level: 'warning',
+          code: 'link_self',
+          message: `「${page.title}」の「${label}」のリンク先が、同じページになっています。押しても同じページがもう一度開くだけです。別のリンク先を選んでください`,
+          pageId: page.id,
+          sectionId,
+          data: { page: page.title, label },
+        });
+      const value = to && sample(to);
+      if (!value) return;
+      checks.push({
+        level: 'warning',
+        code: 'link_placeholder',
+        message: `「${page.title}」の「${label}」のリンク先が、見本（${value}）のままです。実際のURL・メールアドレス・電話番号に変えてください`,
+        pageId: page.id,
+        sectionId,
+        data: { page: page.title, label, value },
+      });
+    };
+    page.scene?.hotspots?.forEach((h) => look(h.label, h.target));
+    for (const s of page.sections) {
+      const p = s.props as Record<string, unknown> & { fallback?: { link?: Cta } };
+      for (const cta of [p.primaryCta, p.secondaryCta, p.primary, p.secondary, p.fallback?.link])
+        if (cta) look((cta as Cta).label, (cta as Cta).action, s.id);
+      if (s.type === 'cases')
+        for (const { title, pageId } of s.props.items)
+          if (pageId) look(title, { type: 'page', pageId }, s.id);
+    }
+  }
+  return checks;
 }
 
 /** ページ間のリンク（ナビゲーション・ボタン・事例・3Dの注釈）で参照されているページ */

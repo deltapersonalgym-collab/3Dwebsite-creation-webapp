@@ -31,10 +31,12 @@ import {
   duplicateEntryOps,
   duplicatePageOps,
   duplicateSectionOps,
+  firstTarget,
   isOptionalText,
   moveEntryOps,
   removeElementOps,
   swapCtaOps,
+  unlinkOps,
 } from './doc-ops';
 import { objectOf } from './model';
 
@@ -90,13 +92,28 @@ export function actionsFor(
   const sectionNow = (id: string) => pageNow().sections.find((x) => x.id === id);
 
   /** Says what was taken away and offers it back until the next change. */
-  const removed = (name: string, everywhere = s.translating) =>
+  const removed = (name: string, everywhere = s.translating, changes: string[] = []) =>
     say({
       tone: 'info',
       text: t(everywhere ? 'canvas.removedEverywhere' : 'canvas.removed', { name }),
+      changes,
       action: { label: t('canvas.putBack'), run: () => void store.undo() },
       until: now(),
     });
+  /** What became of the links to something that was deleted, one line each. */
+  const unlinked = (links: ReturnType<typeof unlinkOps>): string[] => {
+    const { moved } = links;
+    const lines = (['buttons', 'hotspots', 'cases'] as const)
+      .filter((what) => links[what])
+      .map((what) => t(`canvas.unlinked.${what}`, { count: links[what] }));
+    const forms = moved.filter((to) => to.type === 'section').length;
+    if (forms) lines.push(t('canvas.unlinked.toForm', { count: forms }));
+    for (const { id, title } of now().pages) {
+      const count = moved.filter((to) => to.type === 'page' && to.pageId === id).length;
+      if (count) lines.push(t('canvas.unlinked.toPage', { count, page: title }));
+    }
+    return lines;
+  };
 
   /* ---- sections ---- */
   const moveSectionTo = (sectionId: string, toIndex: number) => {
@@ -110,9 +127,11 @@ export function actionsFor(
     moveSectionTo(sectionId, pageNow().sections.findIndex((x) => x.id === sectionId) + dir);
   const removeSection = (sectionId: string) => {
     const section = sectionNow(sectionId);
-    if (!section || !commitSource([{ op: 'remove_section', pageId, sectionId }])) return;
+    if (!section) return;
+    const links = unlinkOps(now(), sectionId);
+    if (!commitSource([...links.ops, { op: 'remove_section', pageId, sectionId }])) return;
     select(null);
-    removed(labels.section(section));
+    removed(labels.section(section), s.translating, unlinked(links));
   };
   const duplicateSection = (sectionId: string) => {
     const copy = duplicateSectionOps(now(), pageId, sectionId);
@@ -136,6 +155,8 @@ export function actionsFor(
   };
   const newSection = (type: BasicSectionType, variant?: SectionVariant): Section => {
     const section = createSection(type, defaultLang(now()));
+    // It comes with a sample address, which would go online with the page
+    if (section.type === 'cta') section.props.primary.action = firstTarget(now(), pageNow());
     return variant ? { ...section, style: { variant } } : section;
   };
   const setPhone = (sectionId: string, patch: { order?: number; hidden?: boolean }) => {
@@ -239,13 +260,14 @@ export function actionsFor(
   const removePage = (id: string) => {
     const doc = now();
     const page = doc.pages.find((p) => p.id === id);
-    if (!page || page.kind === 'home' || page.slug === '') return;
+    // The start page is the one without an address of its own. Every site has it
+    if (!page || page.slug === '') return;
+    const links = unlinkOps(doc, id);
     const items = doc.navigation.items.filter((n) => n.pageId !== id);
-    const ops: EditOp[] =
-      items.length === doc.navigation.items.length ? [] : [{ op: 'set_navigation', items }];
-    if (!commitSource([...ops, { op: 'remove_page', pageId: id }])) return;
+    if (items.length < doc.navigation.items.length) links.ops.push({ op: 'set_navigation', items });
+    if (!commitSource([...links.ops, { op: 'remove_page', pageId: id }])) return;
     if (id === pageId) s.openPage(now().pages[0]!.id);
-    removed(page.title);
+    removed(page.title, s.translating, unlinked(links));
   };
   const movePageTo = (id: string, toIndex: number) => {
     const from = now().pages.findIndex((p) => p.id === id);

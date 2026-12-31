@@ -287,6 +287,71 @@ test('several templates: each one goes on by itself, and beginning again can be 
   expect(asked.sent()).toEqual([]);
 });
 
+test('deleting a page that buttons lead to: the studio says what became of them, and puts them back', async ({
+  page,
+}) => {
+  await page.goto('/try?template=corporate');
+  const studio = new Studio(page);
+  await studio.ready();
+  // One is in the first section, which can do without it, and one in the call to action, which cannot
+  const buttons = studio.preview.locator('.site-btn', { hasText: '問い合わせる' });
+  await expect(buttons).toHaveCount(2);
+  const contact = studio.pageButton('お問い合わせ', 'contact');
+  await studio.open('構成');
+  await studio.pages.getByRole('button', { name: 'お問い合わせの操作' }).click();
+  await page.getByRole('menuitem', { name: '削除', exact: true }).click();
+  const notice = page.getByTestId('studio-notice');
+  await expect(notice).toContainText('お問い合わせを削除しました');
+  await expect(notice.getByRole('listitem')).toHaveText([
+    'ここへつながるボタン1個も外しました',
+    'ボタン1個のリンク先を「ホーム」に変えました',
+  ]);
+  await expect(contact).toHaveCount(0);
+  await expect(buttons).toHaveCount(1);
+  await notice.getByRole('button', { name: '元に戻す' }).click();
+  await expect(contact).toHaveCount(1);
+  await expect(buttons).toHaveCount(2);
+  await studio.saved();
+});
+
+test('a new call to action leads to the page for enquiries, not to a sample address', async ({
+  page,
+}) => {
+  await page.goto('/try?template=corporate');
+  const studio = new Studio(page);
+  await studio.ready();
+  await studio.addSection('行動の呼びかけ', '縦に積む');
+  const button = (await studio.open('設定')).getByRole('group', { name: 'メインのボタン' });
+  await expect(button.getByLabel('リンク先', { exact: true })).toHaveValue('page');
+  await expect(button.getByLabel('ページ', { exact: true }).locator('option:checked')).toHaveText(
+    'お問い合わせ',
+  );
+});
+
+test('while something is being composed, its keys belong to the input method', async ({ page }) => {
+  await page.goto('/try?template=corporate');
+  const studio = new Studio(page);
+  // What a browser sends for the Enter that only confirms Japanese input
+  const press = (field: Locator, key: string) =>
+    field.dispatchEvent('keydown', { key, isComposing: true, keyCode: 229 });
+
+  const space = (await studio.sectionForm(1)).getByRole('spinbutton', { name: '上の余白' });
+  await space.fill('１２');
+  for (const key of ['Enter', 'ArrowUp', 'Escape']) await press(space, key);
+  await expect(space).toHaveValue('１２');
+  await space.press('Enter');
+  await expect(space).toHaveValue('12');
+
+  const layers = await studio.open('構成');
+  await layers.getByRole('button', { name: 'ページを追加', exact: true }).click();
+  const title = page.getByRole('form', { name: 'ページを追加' }).getByLabel('タイトル');
+  await title.fill('さいよう');
+  await press(title, 'Escape');
+  await expect(title).toHaveValue('さいよう');
+  await title.press('Escape');
+  await expect(title).toHaveCount(0);
+});
+
 test('the keyboard gets into every menu of the studio, and back out to where it was', async ({
   page,
 }, testInfo) => {

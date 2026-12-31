@@ -134,6 +134,8 @@ export function Popover({
   }, [anchor]);
 
   const keys = (e: KeyboardEvent) => {
+    // Escape takes back what is being composed in a field in here, and nothing more
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.stopPropagation();
       onClose();

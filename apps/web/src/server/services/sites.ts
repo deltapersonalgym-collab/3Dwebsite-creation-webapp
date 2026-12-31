@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
   applyOps,
+  changedTargets,
+  clashingTargets,
   collectAssetRefs,
   createStarterDocument,
   defaultLang,
@@ -771,7 +773,8 @@ export async function restoreRevision(
     }
     const target = await loadRevision(tx, ctx, site.id, revisionId);
     const { document } = readDocument(target);
-    const changes = diffDocuments(readDocument(head).document, document);
+    const headDoc = readDocument(head).document;
+    const changes = diffDocuments(headDoc, document);
     if (changes.length === 0)
       return { revision: revisionMeta(head), document, changes, changed: false };
     const rev = await commitRevision(tx, ctx, {
@@ -780,7 +783,8 @@ export async function restoreRevision(
       document,
       ops: [],
       inverseOps: [],
-      targets: [],
+      // Later edits and undos are compared with these, so that they do not run over it unnoticed
+      targets: changedTargets(headDoc, document),
       source: 'restore',
       summary: `版${target.number}を復元`,
       restoredFromRevisionId: target.id,
@@ -791,7 +795,7 @@ export async function restoreRevision(
 
 /**
  * 特定の版の変更だけを取り消す（後の版の変更は残す）。
- * 後の版が同じ対象を変更していれば競合として止める。force=true で上書きして取り消す。
+ * 取り消しで変わる箇所を後の版も変更していれば、競合として止める。force=true で上書きして取り消す。
  */
 export async function undoRevision(
   ctx: OrgContext,
@@ -820,11 +824,26 @@ export async function undoRevision(
       .where(and(eq(siteRevisions.siteId, site.id), eq(siteRevisions.undoOfRevisionId, target.id)));
     if (already) throw conflict('already_undone', 'この版はすでに取り消されています');
 
+    const headDoc = readDocument(head).document;
+    let result: ReturnType<typeof applyOps> | EditError;
+    try {
+      result = applyOps(headDoc, target.inverseOps);
+    } catch (err) {
+      if (!(err instanceof EditError)) throw err;
+      result = err;
+    }
     const later = await targetsSince(tx, site.id, target.number);
-    const overlapping = overlappingTargets(
-      target.targets,
-      later.flatMap((l) => l.targets),
-    );
+    const since = later.flatMap((l) => l.targets);
+    const overlapping =
+      result instanceof EditError
+        ? overlappingTargets(target.targets, since)
+        : // Only what would change now. A restored version may have taken it back already
+          clashingTargets(
+            changedTargets(headDoc, result.document),
+            since,
+            headDoc,
+            result.document,
+          );
     if (overlapping.length > 0 && !input.force) {
       throw conflict(
         'undo_conflict',
@@ -835,19 +854,12 @@ export async function undoRevision(
         },
       );
     }
-    const headDoc = readDocument(head).document;
-    let result;
-    try {
-      result = applyOps(headDoc, target.inverseOps);
-    } catch (err) {
-      if (err instanceof EditError)
-        throw conflict(
-          'undo_failed',
-          `取り消しを適用できませんでした: ${err.message}`,
-          err.details,
-        );
-      throw err;
-    }
+    if (result instanceof EditError)
+      throw conflict(
+        'undo_failed',
+        `取り消しを適用できませんでした: ${result.message}`,
+        result.details,
+      );
     const changes = diffDocuments(headDoc, result.document);
     const rev = await commitRevision(tx, ctx, {
       site,

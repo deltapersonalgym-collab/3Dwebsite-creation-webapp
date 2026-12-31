@@ -1,16 +1,28 @@
 import {
   applyOps,
+  createPage,
+  createScene,
   createSection,
   createStarterDocument,
   sourceHash,
   type BasicSectionType,
+  type Cta,
   type EditOp,
   type Section,
   type SiteDocument,
 } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
-import { duplicateEntryOps, entryOf, moveEntryOps, removeElementOps, swapCtaOps } from './doc-ops';
-import { textFieldsOf } from './model';
+import {
+  duplicateEntryOps,
+  duplicatePageOps,
+  entryOf,
+  freeSlug,
+  moveEntryOps,
+  removeElementOps,
+  swapCtaOps,
+  unlinkOps,
+} from './doc-ops';
+import { readPath, textFieldsOf } from './model';
 
 /** Entries for the lists that start out empty. */
 const ENTRIES: Partial<Record<BasicSectionType, Record<string, object[]>>> = {
@@ -94,6 +106,22 @@ describe('entries of a list', () => {
     expect(next.translations?.en?.[key]?.v).toBe('How long does it take?');
   });
 
+  it('of a form are copied under a name that no other field has', () => {
+    const { doc, pageId, id } = withSection('contact_form');
+    const fields = () => list(sectionOf(now, id), 'fields') as { id: string; name: string }[];
+    let now = doc;
+    const [first, ...others] = fields();
+    // Twice, because the second copy must not take the name of the first
+    for (let i = 0; i < 2; i++) {
+      const path = `props.fields[${first!.id}].label`;
+      now = run(now, duplicateEntryOps(now, sectionOf(now, id), pageId, path)!.ops);
+    }
+    expect(fields()).toHaveLength(others.length + 3);
+    expect(new Set(fields().map((f) => f.name)).size).toBe(others.length + 3);
+    // What the site has collected so far stays with the original
+    expect(fields()[0]).toEqual(first);
+  });
+
   it('are found from any of their elements', () => {
     const { doc, id } = withSection('features');
     const s = sectionOf(doc, id);
@@ -101,6 +129,39 @@ describe('entries of a list', () => {
     expect(entryOf(s, `props.items[${item.id}].body`)?.index).toBe(1);
     expect(entryOf(s, 'props.heading')).toBeNull();
     expect(entryOf(s, 'props.items[itm_gone00].body')).toBeNull();
+  });
+});
+
+describe('a copy of a page', () => {
+  const site = (slug: string, lang?: 'en') => {
+    const page = createPage({ title: '長'.repeat(200), slug, kind: 'custom', lang: 'ja' });
+    const doc = applyOps(createStarterDocument({ name: 'Test' }), [
+      { op: 'add_page', page },
+      ...(lang ? [{ op: 'update_meta', changes: { languages: [{ lang, publish: false }] } }] : []),
+    ]).document;
+    return { doc, id: page.id };
+  };
+
+  it('gets an address the document accepts, however long the first one is', () => {
+    // Cut anywhere, it must not end in the middle of a separator
+    for (const slug of [
+      `${'a'.repeat(69)}-${'b'.repeat(10)}`,
+      `${'a'.repeat(68)}/${'b'.repeat(11)}`,
+    ]) {
+      const { doc, id } = site(slug);
+      const next = run(run(doc, duplicatePageOps(doc, id, (n) => `${n}のコピー`)!.ops), [
+        { op: 'update_page', pageId: id, changes: { title: 'x' } },
+      ]);
+      const again = run(next, duplicatePageOps(next, id, (n) => n)!.ops);
+      expect(new Set(again.pages.map((p) => p.slug)).size).toBe(4);
+    }
+  });
+
+  it('or a new page never gets the address of a language', () => {
+    const { doc } = site('about', 'en');
+    expect(freeSlug(doc, 'en')).toBe('en-2');
+    expect(freeSlug(doc, 'ko')).toBe('ko');
+    expect(freeSlug(doc, 'about')).toBe('about-2');
   });
 });
 
@@ -195,5 +256,131 @@ describe('two buttons', () => {
       secondary: buttons.primary,
     });
     expect(applyOps(document, inverse).document).toEqual(before);
+  });
+});
+
+describe('links to something that is deleted', () => {
+  const toPage = (pageId: string): Cta['action'] => ({ type: 'page', pageId });
+  const button = (action: Cta['action']): Cta => ({ label: 'Go', action });
+  const link = { type: 'url', href: 'https://kiln.example' } as const;
+
+  /** A start page on which everything that can lead somewhere leads to `products`, or to its only section. */
+  function linked() {
+    const start = createStarterDocument({ name: 'Test' });
+    const home = start.pages[0]!;
+    const text = createSection('text');
+    const products = {
+      ...createPage({ title: 'Products', slug: 'products', kind: 'product', lang: 'ja' }),
+      sections: [text],
+    };
+    const contact = {
+      ...createPage({ title: 'Contact', slug: 'contact', kind: 'contact', lang: 'ja' }),
+      sections: [createSection('contact_form')],
+    };
+    const to = toPage(products.id);
+    const inside = { type: 'section', sectionId: text.id } as const;
+    const section = (type: BasicSectionType, props: object) => {
+      const s = createSection(type);
+      return { ...s, props: { ...s.props, ...props } } as Section;
+    };
+    home.sections = [
+      section('hero', { primaryCta: button(to), secondaryCta: button(link) }),
+      section('cta', { primary: button(to), secondary: button(inside) }),
+      section('cases', {
+        items: [
+          { id: 'itm_aaaaaa01', title: 'One', summary: '', pageId: products.id },
+          { id: 'itm_aaaaaa02', title: 'Two', summary: '', pageId: contact.id },
+          { id: 'itm_aaaaaa03', title: 'Three', summary: '' },
+        ],
+      }),
+      {
+        id: 'sec_extension01',
+        type: 'extension_block',
+        props: {
+          extensionId: 'kiln.calendar',
+          blockId: 'week',
+          name: 'Calendar',
+          fallback: { text: '', link: button(to) },
+        },
+      },
+    ];
+    home.scene = {
+      ...createScene('spatial_exhibit', 'Test', 'ja'),
+      hotspots: [
+        { id: 'itm_spot0001', label: 'One', position: [0, 0, 0], target: inside },
+        { id: 'itm_spot0002', label: 'Two', position: [0, 1, 0], target: toPage(contact.id) },
+        { id: 'itm_spot0003', label: 'Three', position: [0, 2, 0] },
+      ],
+    };
+    const doc = { ...start, pages: [home, products, contact] };
+    return { doc: run(doc, [{ op: 'move_page', pageId: home.id, toIndex: 0 }]), products, contact };
+  }
+  const gone = (doc: SiteDocument, pageId: string) => {
+    const links = unlinkOps(doc, pageId);
+    const { document, inverse } = applyOps(doc, [...links.ops, { op: 'remove_page', pageId }]);
+    expect(run(document, inverse)).toEqual(doc);
+    const [hero, cta, cases, extension] = document.pages[0]!.sections;
+    return { links, home: document.pages[0]!, hero, cta, cases, extension };
+  };
+
+  it('take their buttons along, and leave hotspots and cases without a link', () => {
+    const { doc, products, contact } = linked();
+    const r = gone(doc, products.id);
+    expect(readPath(r.hero, 'props.primaryCta')).toBeUndefined();
+    expect(readPath(r.hero, 'props.secondaryCta')).toEqual(button(link));
+    expect(readPath(r.extension, 'props.fallback')).toEqual({ text: '' });
+    // A call to action cannot be without its main button, so that one leads to the enquiries
+    expect(readPath(r.cta, 'props.primary')).toEqual(button(toPage(contact.id)));
+    expect(readPath(r.cta, 'props.secondary')).toBeUndefined();
+    expect(list(r.cases!, 'items')).toEqual([
+      { id: 'itm_aaaaaa01', title: 'One', summary: '' },
+      { id: 'itm_aaaaaa02', title: 'Two', summary: '', pageId: contact.id },
+      { id: 'itm_aaaaaa03', title: 'Three', summary: '' },
+    ]);
+    expect(r.home.scene!.hotspots!.map((h) => h.target)).toEqual([
+      undefined,
+      toPage(contact.id),
+      undefined,
+    ]);
+    expect(r.links).toMatchObject({
+      buttons: 3,
+      cases: 1,
+      hotspots: 1,
+      moved: [toPage(contact.id)],
+    });
+  });
+
+  it('count for a section as well, wherever they are', () => {
+    const { doc, products } = linked();
+    const sectionId = products.sections[0]!.id;
+    const links = unlinkOps(doc, sectionId);
+    const { document } = applyOps(doc, [
+      ...links.ops,
+      { op: 'remove_section', pageId: products.id, sectionId },
+    ]);
+    expect(links).toMatchObject({ buttons: 1, cases: 0, hotspots: 1, moved: [] });
+    // What leads to the page itself stays
+    expect(readPath(document.pages[0]!.sections[0], 'props.primaryCta')).toEqual(
+      button(toPage(products.id)),
+    );
+  });
+
+  it('lead to a form on the page, or else to the start page, once there is no page for enquiries', () => {
+    const { doc, products, contact } = linked();
+    const home = doc.pages[0]!;
+    const without = run(doc, [
+      ...unlinkOps(doc, contact.id).ops,
+      { op: 'remove_page', pageId: contact.id },
+    ]);
+    expect(gone(without, products.id).links.moved).toEqual([toPage(home.id)]);
+    const form = createSection('contact_form');
+    const own = run(without, [{ op: 'add_section', pageId: home.id, section: form }]);
+    expect(gone(own, products.id).links.moved).toEqual([{ type: 'section', sectionId: form.id }]);
+  });
+
+  it('are nothing to do where nothing leads there', () => {
+    const { doc } = linked();
+    const { ops } = unlinkOps(doc, doc.pages[0]!.sections[2]!.id);
+    expect(ops).toEqual([]);
   });
 });

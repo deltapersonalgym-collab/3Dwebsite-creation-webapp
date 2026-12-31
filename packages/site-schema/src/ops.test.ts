@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyOps,
+  changedTargets,
+  clashingTargets,
   createSection,
   deepEqual,
   EditError,
@@ -212,6 +214,28 @@ describe('applyOps', () => {
     expect(deepEqual(doc, lightingMakerFixture())).toBe(true);
   });
 
+  it('names the reason where people can do something about it', () => {
+    const doc = lightingMakerFixture();
+    const refused = (ops: EditOp[]) => {
+      try {
+        applyOps(doc, ops);
+      } catch (e) {
+        return e as EditError;
+      }
+      throw new Error('The change is possible');
+    };
+    const page = (changes: Record<string, unknown>): EditOp[] => [
+      { op: 'update_page', pageId: PROD, changes },
+    ];
+    const long = refused(page({ title: 'a'.repeat(201) }));
+    expect(long.fault).toEqual({ fault: 'tooLong', max: 200, length: 201 });
+    // What programs get to read stays what it was
+    expect(long.details).toEqual([{ path: 'pages.1.title', message: expect.any(String) }]);
+    expect(refused(page({ slug: '' })).fault).toEqual({ fault: 'urlTaken', value: '' });
+    expect(refused([{ op: 'remove_page', pageId: PROD }]).fault).toEqual({ fault: 'linkGone' });
+    expect(refused(page({ kind: 'nonsense' })).fault).toBeUndefined();
+  });
+
   it('不正な形式の操作・プロトタイプ汚染を拒否する', () => {
     const doc = lightingMakerFixture();
     expect(() => applyOps(doc, [{ op: 'drop_database' }])).toThrow(EditError);
@@ -236,5 +260,190 @@ describe('targetsOverlap', () => {
     expect(overlappingTargets(['theme#colors.primary', 'pages'], ['theme#colors'])).toEqual([
       'theme#colors.primary',
     ]);
+  });
+
+  it('counts a translation as a part of its element, but not of the text it was made from', () => {
+    const translation = 'translation:en#section:a.props.heading';
+    expect(targetsOverlap('section:a', translation)).toBe(true);
+    expect(targetsOverlap(translation, 'section:a')).toBe(true);
+    expect(targetsOverlap('section:a#props.heading', translation)).toBe(false);
+    expect(targetsOverlap('section:ab', translation)).toBe(false);
+    expect(targetsOverlap('translation:ko#section:a.props.heading', translation)).toBe(false);
+  });
+
+  it('counts the translation of a list entry as gone with the entry, and only then', () => {
+    const SPECS = 'sec_spec000001';
+    const before = applyOps(lightingMakerFixture(), [
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } },
+    ]).document;
+    const keep = (...ids: string[]): EditOp => {
+      const { props } = before.pages[1]!.sections[1]! as { props: { rows: { id: string }[] } };
+      const rows = ids.map((id) => props.rows.find((r) => r.id === id));
+      return { op: 'update_section', pageId: PROD, sectionId: SPECS, changes: { props: { rows } } };
+    };
+    const theirs = ['translation:en#section:sec_spec000001.props.rows[itm_spec000002].label'];
+    const clash = (...ops: EditOp[]) => {
+      const { document, targets } = applyOps(before, ops);
+      return clashingTargets(targets, theirs, before, document);
+    };
+    expect(clash(keep('itm_spec000001'))).toEqual(theirs);
+    expect(clash(keep('itm_spec000002', 'itm_spec000001'))).toEqual([]);
+    // Named already, as the section
+    expect(clash({ op: 'remove_section', pageId: PROD, sectionId: SPECS })).toEqual([
+      `section:${SPECS}`,
+    ]);
+    // An entry that was not there before is not one that has gone
+    expect(
+      clashingTargets([], ['translation:en#nav:nav_new0000001.label'], before, before),
+    ).toEqual([]);
+    const other = applyOps(before, [
+      { op: 'update_meta', changes: { languages: [{ lang: 'ko', publish: true }] } },
+    ]);
+    expect(clashingTargets(other.targets, theirs, before, other.document)).toEqual(theirs);
+  });
+
+  it('counts what is on a page as gone with it, and as new with it', () => {
+    const inside = [
+      `page:${PROD}#sections`,
+      `scene:${PROD}#motion.rotateSpeed`,
+      'section:sec_spec000001#props.heading',
+    ];
+    // Nothing may lead to the page any more, so that it can go
+    const start = applyOps(lightingMakerFixture(), [
+      {
+        op: 'update_section',
+        pageId: HOME,
+        sectionId: 'sec_hero000001',
+        changes: {},
+        unset: ['props.primaryCta'],
+      },
+      { op: 'remove_section', pageId: HOME, sectionId: 'sec_cta0000001' },
+      { op: 'set_navigation', items: [] },
+    ]).document;
+    const { document, targets, inverse } = applyOps(start, [{ op: 'remove_page', pageId: PROD }]);
+    expect(overlappingTargets(inside, targets)).toEqual(inside);
+    expect(overlappingTargets(['section:sec_text000001#props.body'], targets)).toEqual([]);
+    const back = applyOps(document, inverse);
+    expect(overlappingTargets(inside, back.targets)).toEqual(inside);
+    expect(back.document).toEqual(start);
+  });
+
+  it('counts where a link led to when it leads to something else now', () => {
+    const { targets } = applyOps(lightingMakerFixture(), [
+      {
+        op: 'update_section',
+        pageId: HOME,
+        sectionId: 'sec_hero000001',
+        changes: {
+          props: { primaryCta: { action: { type: 'section', sectionId: 'sec_form000001' } } },
+        },
+      },
+    ]);
+    const other = ['section:sec_hero000001#props.primaryCta.action.pageId'];
+    expect(overlappingTargets(other, targets)).toEqual(other);
+    expect(overlappingTargets(['section:sec_hero000001#props.primaryCta.label'], targets)).toEqual(
+      [],
+    );
+  });
+});
+
+describe('changedTargets', () => {
+  /** The difference of the two documents covers what the edit says it changes, and no other place. */
+  const check = (ops: EditOp[], elsewhere: string[]) => {
+    const before = lightingMakerFixture();
+    const { document: after, targets } = applyOps(before, ops);
+    for (const [a, b] of [
+      [before, after],
+      [after, before],
+    ] as const) {
+      const changed = changedTargets(a, b);
+      expect(overlappingTargets(targets, changed)).toEqual(targets);
+      expect(overlappingTargets(changed, targets)).toEqual(changed);
+      expect(overlappingTargets(elsewhere, changed)).toEqual([]);
+    }
+    return changedTargets(before, after);
+  };
+
+  it('is empty for the same document', () => {
+    expect(changedTargets(lightingMakerFixture(), lightingMakerFixture())).toEqual([]);
+  });
+
+  it('names a change like the edit that makes it', () => {
+    const changed = check(
+      [
+        { op: 'update_meta', changes: { name: 'New name' } },
+        { op: 'update_theme', changes: { colors: { primary: '#112233' } } },
+        { op: 'update_page', pageId: PROD, changes: { title: 'R1', seo: { title: 'R1' } } },
+        { op: 'update_scene', pageId: PROD, changes: { motion: { rotateSpeed: 3 } } },
+        {
+          op: 'update_section',
+          pageId: HOME,
+          sectionId: 'sec_hero000001',
+          changes: { props: { heading: 'New' } },
+          unset: ['props.primaryCta'],
+        },
+        {
+          op: 'set_section_layout',
+          pageId: HOME,
+          sectionId: 'sec_text000001',
+          device: 'mobile',
+          layout: { order: -1 },
+        },
+      ],
+      [
+        'pages',
+        'navigation',
+        'glossary',
+        'meta#locale',
+        'theme#radius',
+        `page:${PROD}#sections`,
+        `page:${HOME}`,
+        `scene:${PROD}#camera`,
+        'section:sec_hero000001#props.subheading',
+        'section:sec_text000001#props',
+        'section:sec_spec000001',
+      ],
+    );
+    expect(changed).toContain('section:sec_hero000001#props.heading');
+    expect(changed).toContain(`scene:${PROD}#motion.rotateSpeed`);
+  });
+
+  it('names lists, the order of sections and pages, and what came or went', () => {
+    const { items } = lightingMakerFixture().navigation;
+    check(
+      [
+        { op: 'set_navigation', items: items.slice(0, 1) },
+        { op: 'set_glossary', items: [{ id: 'itm_term000001', term: 'R1', mode: 'keep' }] },
+        { op: 'move_section', pageId: HOME, sectionId: 'sec_cta0000001', toIndex: 0 },
+        {
+          op: 'add_section',
+          pageId: PROD,
+          section: { ...createSection('faq'), id: 'sec_faq0000001' },
+        },
+        { op: 'set_scene', pageId: PROD, scene: null },
+      ],
+      ['pages', 'section:sec_hero000001', 'section:sec_spec000001', 'theme', 'meta'],
+    );
+    const page = { id: 'pg_case000001', slug: 'cases', title: 'Cases', kind: 'case' as const };
+    const section = { ...createSection('faq'), id: 'sec_faq0000001' };
+    check(
+      [
+        { op: 'add_page', page: { ...page, sections: [section] }, index: 0 },
+        { op: 'move_page', pageId: PROD, toIndex: 0 },
+      ],
+      [`page:${HOME}`, `page:${PROD}`, 'section:sec_hero000001', 'navigation'],
+    );
+  });
+
+  it('names every translation of its own', () => {
+    const doc = applyOps(lightingMakerFixture(), [
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: false }] } },
+    ]).document;
+    const key = 'section:sec_hero000001.props.heading';
+    const { document, targets } = applyOps(doc, [
+      { op: 'set_translations', lang: 'en', entries: { [key]: { v: 'Hi', s: 'draft', h: '' } } },
+    ]);
+    expect(changedTargets(doc, document)).toEqual(targets);
+    expect(targets).toEqual([`translation:en#${key}`]);
   });
 });

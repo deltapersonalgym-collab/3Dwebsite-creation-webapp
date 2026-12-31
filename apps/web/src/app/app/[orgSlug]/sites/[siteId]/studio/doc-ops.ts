@@ -1,8 +1,10 @@
 import {
+  checkTranslationWrite,
   clone,
   defaultLang,
   newId,
   siteLangs,
+  translationKeyIndex,
   type Cta,
   type EditOp,
   type Page,
@@ -11,7 +13,7 @@ import {
   type SiteLang,
   type TranslationEntry,
 } from '@mirai/site-schema';
-import { BUTTON_PATH, fieldChanges, IMAGE_PATH, ITEM_PATH, textFieldsOf } from './model';
+import { BUTTON_PATH, fieldChanges, IMAGE_PATH, ITEM_PATH, readPath, textFieldsOf } from './model';
 
 /**
  * Edits that concern the source and every translation at once. They are built from the source
@@ -48,6 +50,95 @@ export function menuEntryOps(doc: SiteDocument, pageId: string): EditOp[] | null
       return title ? { [`nav:${id}.label`]: title } : {};
     }),
   ];
+}
+
+/* ---- links ---- */
+
+type Target = Cta['action'];
+
+/** The page for enquiries, or the form on the same page. */
+function enquiries(doc: SiteDocument, page: Page): Target | null {
+  const contact = doc.pages.find((p) => p.kind === 'contact' && p.id !== page.id);
+  if (contact) return { type: 'page', pageId: contact.id };
+  const form = page.sections.find((s) => s.type === 'contact_form');
+  return form ? { type: 'section', sectionId: form.id } : null;
+}
+
+/** Where a new button leads: the page or section for enquiries if there is one. */
+export const firstTarget = (doc: SiteDocument, page: Page): Target =>
+  enquiries(doc, page) ?? {
+    type: 'page',
+    pageId: (doc.pages.find((p) => p.id !== page.id) ?? page).id,
+  };
+
+/** Every button a section can have, as the path of the whole button. */
+const BUTTONS = ['primaryCta', 'secondaryCta', 'primary', 'secondary', 'fallback.link'].map(
+  (name) => `props.${name}`,
+);
+/** Only the main button of a call to action has to stay. */
+const mustStay = (path: string) => path === 'props.primary';
+
+/**
+ * What has to become of the links to a page or a section before it is deleted: buttons go with it, and
+ * one that has to stay leads to the enquiries instead, or else to the start page. Hotspots and cases
+ * stay without a link.
+ */
+export function unlinkOps(doc: SiteDocument, goneId: string) {
+  const pages = doc.pages
+    .filter((p) => p.id !== goneId)
+    .map((p) => ({ ...p, sections: p.sections.filter((s) => s.id !== goneId) }));
+  const left = new Set(pages.flatMap((p) => [p.id, ...p.sections.map((s) => s.id)]));
+  const dead = (to: Target | undefined) =>
+    (to?.type === 'page' && !left.has(to.pageId)) ||
+    (to?.type === 'section' && !left.has(to.sectionId));
+  const ops: EditOp[] = [];
+  /** Where the buttons lead that had to stay. */
+  const moved: Target[] = [];
+  let buttons = 0;
+  let cases = 0;
+  let hotspots = 0;
+  for (const page of pages) {
+    for (const section of page.sections) {
+      const props: Record<string, unknown> = {};
+      const unset = BUTTONS.filter(
+        (path) => !mustStay(path) && dead((readPath(section, path) as Cta | undefined)?.action),
+      );
+      buttons += unset.length;
+      if (section.type === 'cta' && dead(section.props.primary.action)) {
+        const action = enquiries({ ...doc, pages }, page) ?? {
+          type: 'page',
+          pageId: pages.find((p) => p.slug === '')!.id,
+        };
+        props.primary = { action };
+        moved.push(action);
+      }
+      if (section.type === 'cases') {
+        const lost = section.props.items.filter((x) => x.pageId && !left.has(x.pageId));
+        cases += lost.length;
+        if (lost.length)
+          props.items = section.props.items.map(({ pageId, ...x }) =>
+            pageId && left.has(pageId) ? { ...x, pageId } : x,
+          );
+      }
+      const changes = Object.keys(props).length ? { props } : {};
+      if (unset.length || 'props' in changes)
+        ops.push({ op: 'update_section', pageId: page.id, sectionId: section.id, changes, unset });
+    }
+    const spots = page.scene?.hotspots ?? [];
+    const lost = spots.filter((h) => dead(h.target));
+    hotspots += lost.length;
+    if (lost.length)
+      ops.push({
+        op: 'update_scene',
+        pageId: page.id,
+        changes: {
+          hotspots: spots.map(({ target, ...h }) =>
+            dead(target) || !target ? h : { ...h, target },
+          ),
+        },
+      });
+  }
+  return { ops, buttons, cases, hotspots, moved };
 }
 
 /** The two buttons of a section, in order. */
@@ -111,18 +202,27 @@ function withNewIds<T>(value: T, ids: Map<string, string>): T {
   return rename(clone(value)) as T;
 }
 
-/** The translations of copied elements, moved to the IDs of the copies. */
-const copiedTranslations = (doc: SiteDocument, ids: Map<string, string>) =>
-  translationOps(doc, (_lang, cur) => {
+/** What a translation belongs to: a section, a page or its scene, or an entry of a list. */
+const WHOLE = /^(?:section|page|scene):([^.]+)\./;
+const ENTRY = /^section:[^.]+\.props\.\w+\[([^\]]+)\]\./;
+
+/**
+ * The translations of copied elements, moved to the IDs of the copies. A deleted element leaves its
+ * translation behind. That is not copied: it belongs to nothing, and the document would refuse it.
+ */
+function copiedTranslations(doc: SiteDocument, of: RegExp, ids: Map<string, string>) {
+  const index = translationKeyIndex(doc);
+  return translationOps(doc, (lang, cur) => {
     const out: Entries = {};
     for (const [key, entry] of Object.entries(cur)) {
-      const owner = /^(?:section|page|scene):([^.]+)\./.exec(key)?.[1];
-      if (!owner || !ids.has(owner)) continue;
+      if (!ids.has(of.exec(key)?.[1] ?? '')) continue;
+      if (checkTranslationWrite(doc, lang, key, entry.v, index)) continue;
       const moved = key.replace(/[a-z]{2,4}_[a-z0-9]{6,24}/g, (id) => ids.get(id) ?? id);
       out[moved] = entry;
     }
     return out;
   });
+}
 
 /** Puts a copy of a section right after it. */
 export function duplicateSectionOps(
@@ -139,7 +239,7 @@ export function duplicateSectionOps(
     id: section.id,
     ops: [
       { op: 'add_section', pageId, section, index: index + 1 },
-      ...copiedTranslations(doc, ids),
+      ...copiedTranslations(doc, WHOLE, ids),
     ],
   };
 }
@@ -158,7 +258,7 @@ export function duplicatePageOps(
   page.slug = freeSlug(doc, `${page.slug || 'home'}-copy`);
   if (page.kind === 'home') page.kind = 'custom';
   // The title of the copy differs from the original, so its translation would be wrong
-  const translations = copiedTranslations(doc, ids).flatMap((o): EditOp[] => {
+  const translations = copiedTranslations(doc, WHOLE, ids).flatMap((o): EditOp[] => {
     if (o.op !== 'set_translations') return [o];
     const entries = { ...o.entries };
     delete entries[`page:${page.id}.title`];
@@ -170,12 +270,20 @@ export function duplicatePageOps(
   };
 }
 
-/** An address that no page uses yet. */
+/** An address that no page uses yet, and no translation of the site. */
 export function freeSlug(doc: SiteDocument, wanted: string): string {
-  const taken = new Set(doc.pages.map((p) => p.slug));
-  const base = wanted.slice(0, 70);
+  const taken = new Set<string>([...doc.pages.map((p) => p.slug), ...siteLangs(doc)]);
+  const base = wanted.slice(0, 70).replace(/[-/]+$/, '');
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** A name for a field of a form that no other field has. The answers are stored under it. */
+export function freeFieldName(names: readonly unknown[]): string {
+  const taken = new Set(names);
+  let n = taken.size + 1;
+  while (taken.has(`field_${n}`)) n++;
+  return `field_${n}`;
 }
 
 /* ---- parts of a section ---- */
@@ -230,8 +338,7 @@ export function duplicateEntryOps(
       const box = copy[key] as { x: number; y: number } | undefined;
       if (box) copy[key] = { ...box, y: Math.min(95, box.y + 8) };
     }
-  const from = `section:${section.id}.props.${e.list}[${e.id}].`;
-  const to = from.replace(e.id, copy.id);
+  if (e.list === 'fields') copy.name = freeFieldName(e.entries.map((f) => f.name));
   return {
     path: path.replace(e.id, copy.id),
     ops: [
@@ -240,13 +347,7 @@ export function duplicateEntryOps(
         copy,
         ...e.entries.slice(e.index + 1),
       ]),
-      ...translationOps(doc, (_lang, cur) =>
-        Object.fromEntries(
-          Object.entries(cur)
-            .filter(([key]) => key.startsWith(from))
-            .map(([key, entry]) => [key.replace(from, to), entry]),
-        ),
-      ),
+      ...copiedTranslations(doc, ENTRY, ids),
     ],
   };
 }
@@ -263,9 +364,7 @@ export function removeElementOps(section: Section, pageId: string, path: string)
   const update = (changes: Record<string, unknown>, unset?: string[]): EditOp[] => [
     { op: 'update_section', pageId, sectionId: section.id, changes, ...(unset ? { unset } : {}) },
   ];
-  if (BUTTON_PATH.test(path))
-    // Only the main button of a call to action has to stay
-    return path === 'props.primary' ? null : update({}, [path]);
+  if (BUTTON_PATH.test(path)) return mustStay(path) ? null : update({}, [path]);
   const field = textFieldsOf(section).find((f) => f.path === path);
   const e = entryOf(section, path);
   const whole = field ? field.required : /\.asset$/.test(path);

@@ -167,6 +167,8 @@ function useNumber({ value, placeholder, onChange, min, max, step = 1, disabled 
       if (draft !== null) leave();
     },
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      // Digits are composed as well. Until then Enter and the arrows belong to the input method
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') {
         leave();
         e.currentTarget.select();
@@ -678,6 +680,7 @@ export function ColorField({
           onFocus={(e) => e.currentTarget.select()}
           onBlur={leave}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter') leave();
             if (e.key === 'Escape' && draft !== null) {
               e.stopPropagation();

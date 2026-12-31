@@ -1,6 +1,7 @@
 import { z } from './zod';
 import {
   ElementId,
+  faultIn,
   GlossaryTerm,
   NavItem,
   OverlayBox,
@@ -10,8 +11,10 @@ import {
   SiteDocument,
   TRANSLATION_KEY,
   TranslationEntry,
+  type Fault,
   type SiteDocument as SiteDocumentT,
 } from './document';
+import { diffDocuments } from './diff';
 import { checkTranslationWrite, localizeDocument, translationKeyIndex } from './i18n';
 import { SITE_LANGS } from './languages';
 import { applyPartial, clone, isPlainObject } from './paths';
@@ -110,6 +113,8 @@ export class EditError extends Error {
     message: string,
     public readonly code: 'not_found' | 'invalid' | 'forbidden_field',
     public readonly details?: unknown,
+    /** The reason, where people can do something about it. */
+    public readonly fault?: Fault,
   ) {
     super(message);
     this.name = 'EditError';
@@ -145,6 +150,14 @@ function assertEditable(paths: string[], allowed: Set<string>, what: string) {
   }
 }
 
+/** A page comes and goes with everything on it. */
+const wholePage = (page: Page): Target[] => [
+  'pages',
+  `page:${page.id}`,
+  `scene:${page.id}`,
+  ...page.sections.map((s) => `section:${s.id}`),
+];
+
 function moveInArray<T>(arr: T[], from: number, to: number) {
   const [item] = arr.splice(from, 1);
   arr.splice(Math.min(to, arr.length), 0, item!);
@@ -178,7 +191,7 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
       doc.pages.splice(index, 0, clone(op.page));
       return {
         inverse: [{ op: 'remove_page', pageId: op.page.id }],
-        targets: ['pages', `page:${op.page.id}`],
+        targets: wholePage(op.page),
       };
     }
     case 'update_page': {
@@ -202,7 +215,7 @@ function applyOne(doc: SiteDocumentT, op: EditOp): ApplyOneResult {
       doc.pages.splice(index, 1);
       return {
         inverse: [{ op: 'add_page', page: clone(page), index }],
-        targets: ['pages', `page:${op.pageId}`],
+        targets: wholePage(page),
       };
     }
     case 'move_page': {
@@ -382,7 +395,8 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
   if (hasForbiddenKey(opsInput)) throw new EditError('不正なキーが含まれています', 'invalid');
   const parsed = EditOps.safeParse(opsInput);
   if (!parsed.success) {
-    throw new EditError('編集操作の形式が不正です', 'invalid', parsed.error.issues);
+    const { issues } = parsed.error;
+    throw new EditError('編集操作の形式が不正です', 'invalid', issues, faultIn(issues, opsInput));
   }
   const work = clone(doc);
   const inverse: EditOp[] = [];
@@ -398,6 +412,7 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
       '編集後の設計データが検証に合格しませんでした',
       'invalid',
       validated.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      faultIn(validated.error.issues, work),
     );
   }
   // 訳を書き換えた言語は、訳を当てた文書も設計データの検証に合格すること（文字数の上限・項目の形）
@@ -407,7 +422,8 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
     ),
   );
   for (const lang of langs) {
-    const localized = SiteDocument.safeParse(localizeDocument(validated.data, lang));
+    const translated = localizeDocument(validated.data, lang);
+    const localized = SiteDocument.safeParse(translated);
     if (!localized.success)
       throw new EditError(
         '訳を当てた設計データが検証に合格しませんでした',
@@ -417,6 +433,7 @@ export function applyOps(doc: SiteDocumentT, opsInput: unknown): ApplyResult {
           path: i.path.join('.'),
           message: i.message,
         })),
+        faultIn(localized.error.issues, translated),
       );
   }
   return { document: validated.data, inverse, targets: [...targets] };
@@ -453,6 +470,8 @@ export function targetsOverlap(a: Target, b: Target): boolean {
   if (a === b) return true;
   const [ea, pa = ''] = a.split('#');
   const [eb, pb = ''] = b.split('#');
+  // A translation comes and goes with its element: `translation:en#section:sec_1.props.heading`
+  if ((!pa && pb.startsWith(`${ea}.`)) || (!pb && pa.startsWith(`${eb}.`))) return true;
   if (ea !== eb) return false;
   if (!pa || !pb) return true;
   return pa.startsWith(`${pb}.`) || pb.startsWith(`${pa}.`);
@@ -460,6 +479,69 @@ export function targetsOverlap(a: Target, b: Target): boolean {
 
 export function overlappingTargets(a: Target[], b: Target[]): Target[] {
   return a.filter((x) => b.some((y) => targetsOverlap(x, y)));
+}
+
+/**
+ * What the change from `before` to `after`, which touches `mine`, has in common with the changes of
+ * others: the same places, and the translations of what goes with it. Taking an entry out of a list
+ * touches the list, and its target does not tell which texts are gone.
+ */
+export function clashingTargets(
+  mine: Target[],
+  theirs: Target[],
+  before: SiteDocumentT,
+  after: SiteDocumentT,
+): Target[] {
+  const same = overlappingTargets(mine, theirs);
+  const translations = theirs.flatMap((target) => {
+    const [, lang, key] = /^translation:(\w+)#(.+)$/.exec(target) ?? [];
+    return lang && key ? [{ target, lang, key }] : [];
+  });
+  if (!translations.length) return same;
+  const had = translationKeyIndex(before);
+  const has = translationKeyIndex(after);
+  const speaks = (doc: SiteDocumentT, lang: string) =>
+    !!doc.meta.languages?.some((l) => l.lang === lang);
+  const gone = translations.filter(
+    ({ target, lang, key }) =>
+      ((had.has(key) && !has.has(key)) || (speaks(before, lang) && !speaks(after, lang))) &&
+      !mine.some((m) => targetsOverlap(m, target)),
+  );
+  return [...same, ...gone.map((t) => t.target)];
+}
+
+/**
+ * The places where two versions of a document differ, called like the targets of the edits that lead from one to the
+ * other. For versions of which nobody knows the edits in between: a restored one, or what others have saved.
+ */
+export function changedTargets(before: SiteDocumentT, after: SiteDocumentT): Target[] {
+  const targets = diffDocuments(before, after).flatMap((c): Target[] => {
+    const path = c.path ? `#${c.path}` : '';
+    switch (c.scope) {
+      case 'navigation':
+      case 'glossary':
+        return [c.scope];
+      case 'meta':
+      case 'theme':
+        return [`${c.scope}${path}`];
+      case 'translation':
+        return Object.keys(c.after as object).map((key) => `translation:${c.lang}#${key}`);
+      case 'scene':
+        return [`scene:${c.pageId}${path}`];
+      case 'page':
+        if (c.kind === 'moved') return ['pages'];
+        return c.kind === 'modified'
+          ? [`page:${c.pageId}${path}`]
+          : wholePage((c.after ?? c.before) as Page);
+      case 'section': {
+        const order = `page:${c.pageId}#sections`;
+        if (c.kind === 'moved') return [order];
+        const section = `section:${c.sectionId}${path}`;
+        return c.kind === 'modified' ? [section] : [order, section];
+      }
+    }
+  });
+  return [...new Set(targets)];
 }
 
 export { isPlainObject };

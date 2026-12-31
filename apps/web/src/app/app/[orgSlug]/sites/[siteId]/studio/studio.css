@@ -664,7 +664,7 @@
   box-shadow: inset 0 0 0 1px var(--vx-select);
   outline: 0;
 }
-:is(.vx-text, .vx-input)[aria-invalid='true'] {
+:is(.vx-text, .vx-textarea, .vx-input)[aria-invalid='true'] {
   box-shadow: inset 0 0 0 1px var(--vx-danger);
 }
 :is(.vx-num, .vx-color, .vx-axis, .vx-search) input {

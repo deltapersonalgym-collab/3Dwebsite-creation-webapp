@@ -1,5 +1,7 @@
 import {
   applyOps,
+  changedTargets,
+  clashingTargets,
   diffDocuments,
   EditError,
   overlappingTargets,
@@ -140,16 +142,27 @@ export class LocalEditor implements EditorApi {
       const target = this.find(id);
       if (!target.inverse.length) throw this.error(400, 'not_undoable');
       if (this.undone().has(id)) throw this.error(409, 'already_undone');
-      const overlapping = overlappingTargets(target.targets, this.targetsSince(target));
-      if (overlapping.length && !force)
-        throw this.error(409, 'undo_conflict', { overlappingTargets: overlapping });
-      let result;
+      let result: ReturnType<typeof applyOps> | EditError;
       try {
         result = applyOps(head.document, target.inverse);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
-        throw this.error(409, 'undo_failed', e.details);
+        result = e;
       }
+      const since = this.targetsSince(target);
+      const overlapping =
+        result instanceof EditError
+          ? overlappingTargets(target.targets, since)
+          : // Only what would change now. A restored version may have taken it back already
+            clashingTargets(
+              changedTargets(head.document, result.document),
+              since,
+              head.document,
+              result.document,
+            );
+      if (overlapping.length && !force)
+        throw this.error(409, 'undo_conflict', { overlappingTargets: overlapping });
+      if (result instanceof EditError) throw this.error(409, 'undo_failed', result.details);
       return this.add(diffDocuments(head.document, result.document), {
         source: 'undo',
         summary: this.words.undo(target.number),
@@ -171,7 +184,7 @@ export class LocalEditor implements EditorApi {
         restoredFromRevisionId: id,
         document: target.document,
         inverse: [],
-        targets: [],
+        targets: changedTargets(head.document, target.document),
       });
     });
 
@@ -181,9 +194,10 @@ export class LocalEditor implements EditorApi {
       return this.start;
     });
 
-  readonly revisions = async (): Promise<RevisionMeta[]> => {
+  readonly revisions = async (before = Infinity): Promise<RevisionMeta[]> => {
     const undone = this.undone();
     return this.log
+      .filter((r) => r.number < before)
       .slice(-30)
       .reverse()
       .map(({ document: _d, inverse, targets: _t, parentId: _p, ...r }) => ({
@@ -192,6 +206,8 @@ export class LocalEditor implements EditorApi {
         undone: undone.has(r.id),
       }));
   };
+
+  readonly document: EditorApi['document'] = async (id) => this.find(id).document;
 
   readonly changesOf = async (id: string): Promise<Change[]> => {
     const revision = this.find(id);

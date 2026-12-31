@@ -14,6 +14,7 @@ export const canvas = defineMessages({
         conflict: 'ほかの変更と重なりました',
       },
       invalid: 'この変更はできません。内容は変わっていません。',
+      invalidBecause: 'この変更はできません。{reason}',
       invalidHere: 'この変更は翻訳版ではできません。既定の言語に切り替えてください。',
       sharedOnly: 'この設定は、全言語で共通です',
       migrated: '以前の形式で作られたサイトを、今の形式に直して開きました。',
@@ -29,6 +30,19 @@ export const canvas = defineMessages({
       undoOverlap: '同じ箇所が後から変更されています。取り消すと、後の変更も失われます。',
       undoAnyway: 'それでも取り消す',
       shared: 'この変更は、すべての言語に反映しました',
+    },
+    /** Why a change is not possible, after `save.invalidBecause`. */
+    fault: {
+      tooLong: '{max}文字までにしてください（今は{length}文字です）。',
+      tooMany: 'ここに置けるのは{max}件までです。',
+      empty: 'ここは空にできません。',
+      urlTaken: 'URL「/{value}」は、別のページが使っています。',
+      urlOfLanguage:
+        'ページのURL「/{value}」が、翻訳版のURLと重なります。ページのURLを変えてください。',
+      nameTaken: '同じ名前の項目があります（{value}）。',
+      linkGone: 'リンク先のページやセクションが、すでに削除されています。',
+      gone: '対象が、すでに削除されています。',
+      tooMuch: '一度に変わる箇所が多すぎます。何回かに分けてください。',
     },
     bar: {
       back: 'サイト一覧へ戻る',
@@ -102,7 +116,6 @@ export const canvas = defineMessages({
     },
     band: {
       offline: 'サーバーにつながりません。{count}件の変更をこの画面に残しています。',
-      offlineIdle: 'サーバーにつながりません。変更はこの画面に残し、つながったら保存します。',
       retry: '今すぐ接続',
       signedOut:
         'ログインの期限が切れました。ログインし直すと、残っている{count}件の変更を保存できます。',
@@ -110,9 +123,13 @@ export const canvas = defineMessages({
       resume: '保存を続ける',
       conflict: '同じ箇所（{count}件）が、ほかの画面で先に変更されていました。',
       conflictElsewhere: 'ほかの画面の変更が先に保存されました。場所は重なっていません。',
+      conflictUnknown:
+        'ほかの画面の変更が先に保存されました。同じ箇所かどうかは確かめられませんでした。',
       discardMine: '自分の変更を捨てる',
       overwrite: '自分の変更で上書き',
       keepBoth: '両方を残す',
+      tooLong: '長すぎて保存できない訳が{count}件あります。',
+      openTranslation: '訳を開く',
     },
     leave: {
       title: '{count}件の変更をまだ保存できていません',
@@ -122,6 +139,7 @@ export const canvas = defineMessages({
         'ログインの期限が切れました。編集に戻ってログインし直すと、残っている変更を保存できます。',
       conflict:
         'ほかの画面の変更が先に保存されました。編集に戻って、どちらを残すか選んでください。',
+      tooLong: '訳が長すぎて保存できません。編集に戻って短くしてください。',
       go: '保存せずに移動',
     },
     scene: '3D演出',
@@ -131,6 +149,13 @@ export const canvas = defineMessages({
     },
     removed: '{name}を削除しました',
     removedEverywhere: '{name}をすべての言語から削除しました',
+    unlinked: {
+      buttons: 'ここへつながるボタン{count}個も外しました',
+      hotspots: '注目点{count}個のリンクも外しました',
+      cases: '事例{count}件のリンクも外しました',
+      toPage: 'ボタン{count}個のリンク先を「{page}」に変えました',
+      toForm: 'ボタン{count}個のリンク先を、同じページのフォームに変えました',
+    },
     cameraShared: 'カメラの向きと位置は、全言語で共通です',
     putBack: '元に戻す',
     copyOf: '{name}のコピー',
@@ -147,6 +172,7 @@ export const canvas = defineMessages({
         conflict: 'Overlaps with other changes',
       },
       invalid: 'This change is not possible. Nothing was changed.',
+      invalidBecause: 'This change is not possible. {reason}',
       invalidHere: 'This cannot be changed in a translation. Switch to the default language.',
       sharedOnly: 'This setting is the same in all languages',
       migrated: 'This site was made in an older format. It has been opened in the current one.',
@@ -161,6 +187,18 @@ export const canvas = defineMessages({
       undoOverlap: 'The same place was changed later. Undoing also discards that later change.',
       undoAnyway: 'Undo anyway',
       shared: 'This change applies to every language',
+    },
+    fault: {
+      tooLong: 'The limit is {max} characters. This has {length}.',
+      tooMany: 'There can be up to {max} here.',
+      empty: 'This cannot be empty.',
+      urlTaken: 'Another page already uses the URL “/{value}”.',
+      urlOfLanguage:
+        'The page URL “/{value}” clashes with the URL of a translation. Change the URL of the page.',
+      nameTaken: 'Another field already has the name “{value}”.',
+      linkGone: 'The page or section it links to has already been deleted.',
+      gone: 'It has already been deleted.',
+      tooMuch: 'Too many places would change at once. Do it in smaller steps.',
     },
     bar: {
       back: 'Back to sites',
@@ -238,8 +276,6 @@ export const canvas = defineMessages({
     band: {
       offline:
         'The server cannot be reached. {count, plural, one {# change is} other {# changes are}} kept on this screen.',
-      offlineIdle:
-        'The server cannot be reached. Changes stay on this screen and are saved once it is back.',
       retry: 'Reconnect now',
       signedOut:
         'You have been signed out. Sign in again to save the {count, plural, one {change} other {# changes}} kept on this screen.',
@@ -248,9 +284,14 @@ export const canvas = defineMessages({
       conflict:
         'Another window changed the same {count, plural, one {place} other {# places}} first.',
       conflictElsewhere: 'Another window saved first. It changed other places than you did.',
+      conflictUnknown:
+        'Another window saved first. Whether it changed the same places could not be checked.',
       discardMine: 'Discard mine',
       overwrite: 'Overwrite with mine',
       keepBoth: 'Keep both',
+      tooLong:
+        '{count, plural, one {# translation is} other {# translations are}} too long to be saved.',
+      openTranslation: 'Open the translation',
     },
     leave: {
       title: '{count, plural, one {# change is} other {# changes are}} not saved yet',
@@ -260,6 +301,7 @@ export const canvas = defineMessages({
       signedOut:
         'You have been signed out. Go back to editing and sign in again to save what is left.',
       conflict: 'Another window saved first. Go back to editing and choose which changes to keep.',
+      tooLong: 'A translation is too long to be saved. Go back to editing and shorten it.',
       go: 'Leave without saving',
     },
     scene: '3D scene',
@@ -269,6 +311,17 @@ export const canvas = defineMessages({
     },
     removed: '{name} deleted',
     removedEverywhere: '{name} deleted in every language',
+    unlinked: {
+      buttons:
+        '{count, plural, one {A button that led there is} other {# buttons that led there are}} gone as well',
+      hotspots:
+        '{count, plural, one {A hotspot no longer has} other {# hotspots no longer have}} a link',
+      cases:
+        '{count, plural, one {A case study no longer has} other {# case studies no longer have}} a link',
+      toPage: '{count, plural, one {A button now leads} other {# buttons now lead}} to “{page}”',
+      toForm:
+        '{count, plural, one {A button now leads} other {# buttons now lead}} to the form on the same page',
+    },
     cameraShared: 'Camera direction and position are the same in all languages',
     putBack: 'Put it back',
     copyOf: '{name} copy',
@@ -285,6 +338,7 @@ export const canvas = defineMessages({
         conflict: '다른 변경과 충돌합니다',
       },
       invalid: '이 변경은 할 수 없습니다. 내용은 그대로입니다.',
+      invalidBecause: '이 변경은 할 수 없습니다. {reason}',
       invalidHere: '번역판에서는 변경할 수 없습니다. 기본 언어로 전환해 주세요.',
       sharedOnly: '이 설정은 모든 언어에서 같습니다',
       migrated: '이전 형식으로 만든 사이트를 지금 형식으로 바꿔 열었습니다.',
@@ -299,6 +353,18 @@ export const canvas = defineMessages({
       undoOverlap: '같은 곳이 나중에 변경되었습니다. 취소하면 나중의 변경도 사라집니다.',
       undoAnyway: '그래도 취소',
       shared: '이 변경은 모든 언어에 반영되었습니다',
+    },
+    fault: {
+      tooLong: '{max}자까지 쓸 수 있습니다(지금은 {length}자).',
+      tooMany: '여기에는 {max}개까지 놓을 수 있습니다.',
+      empty: '비워 둘 수 없습니다.',
+      urlTaken: 'URL “/{value}”은(는) 다른 페이지가 사용 중입니다.',
+      urlOfLanguage:
+        '페이지 URL “/{value}”이(가) 번역판의 URL과 겹칩니다. 페이지 URL을 바꿔 주세요.',
+      nameTaken: '같은 이름의 항목이 있습니다({value}).',
+      linkGone: '연결된 페이지나 섹션이 이미 삭제되었습니다.',
+      gone: '대상이 이미 삭제되었습니다.',
+      tooMuch: '한 번에 바뀌는 곳이 너무 많습니다. 여러 번에 나누어 주세요.',
     },
     bar: {
       back: '사이트 목록으로',
@@ -373,7 +439,6 @@ export const canvas = defineMessages({
     },
     band: {
       offline: '서버에 연결할 수 없습니다. 변경 {count}건을 이 화면에 보관하고 있습니다.',
-      offlineIdle: '서버에 연결할 수 없습니다. 변경은 이 화면에 두었다가 연결되면 저장합니다.',
       retry: '지금 연결',
       signedOut:
         '로그인이 만료되었습니다. 다시 로그인하면 이 화면에 남은 변경 {count}건을 저장할 수 있습니다.',
@@ -381,9 +446,13 @@ export const canvas = defineMessages({
       resume: '저장 계속하기',
       conflict: '같은 곳 {count}건이 다른 창에서 먼저 바뀌었습니다.',
       conflictElsewhere: '다른 창의 변경이 먼저 저장되었습니다. 겹치는 곳은 없습니다.',
+      conflictUnknown:
+        '다른 창의 변경이 먼저 저장되었습니다. 같은 곳을 바꾸었는지는 확인하지 못했습니다.',
       discardMine: '내 변경 버리기',
       overwrite: '내 변경으로 덮어쓰기',
       keepBoth: '둘 다 남기기',
+      tooLong: '너무 길어서 저장할 수 없는 번역이 {count}건 있습니다.',
+      openTranslation: '번역 열기',
     },
     leave: {
       title: '변경 {count}건이 아직 저장되지 않았습니다',
@@ -393,6 +462,7 @@ export const canvas = defineMessages({
         '로그인이 만료되었습니다. 편집으로 돌아가 다시 로그인하면 남은 변경을 저장할 수 있습니다.',
       conflict:
         '다른 창의 변경이 먼저 저장되었습니다. 편집으로 돌아가 무엇을 남길지 선택해 주세요.',
+      tooLong: '번역이 너무 길어서 저장할 수 없습니다. 편집으로 돌아가 줄여 주세요.',
       go: '저장하지 않고 이동',
     },
     scene: '3D 연출',
@@ -402,6 +472,13 @@ export const canvas = defineMessages({
     },
     removed: '삭제했습니다: {name}',
     removedEverywhere: '모든 언어에서 삭제했습니다: {name}',
+    unlinked: {
+      buttons: '이곳으로 연결된 버튼 {count}개도 없앴습니다',
+      hotspots: '주목 지점 {count}개의 링크도 없앴습니다',
+      cases: '사례 {count}개의 링크도 없앴습니다',
+      toPage: '버튼 {count}개의 연결 대상을 “{page}”(으)로 바꿨습니다',
+      toForm: '버튼 {count}개의 연결 대상을 같은 페이지의 폼으로 바꿨습니다',
+    },
     cameraShared: '카메라의 방향과 위치는 모든 언어에서 같습니다',
     putBack: '되돌리기',
     copyOf: '{name} 사본',

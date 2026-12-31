@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { useT } from '@/i18n/client';
 import { useDoc, useStudio } from './context';
+import { heldBack, unsaved } from './held';
 
 /** Saving usually takes less. Only after that somebody has to know what they are waiting for. */
 const PATIENCE_MS = 1200;
@@ -16,7 +17,16 @@ interface Traversal extends Event {
 interface BrowserHistory extends EventTarget {
   traverseTo(key: string): Record<'committed' | 'finished', Promise<unknown>>;
 }
-const browserHistory = () => (window as { navigation?: BrowserHistory }).navigation;
+/**
+ * The history, if a step in it can be held up. In WebKit (Safari, and every browser on iOS) the page
+ * stays when a step back is cancelled, but its place in the history has moved already: the next Back
+ * skips a page, and `traverseTo` leads to a wrong one or fails. Nothing tells this apart but the
+ * vendor. There Back leads away at once, and the changes go on being saved (open-stores.ts).
+ */
+export const browserHistory = () =>
+  navigator.vendor.startsWith('Apple')
+    ? undefined
+    : (window as { navigation?: BrowserHistory }).navigation;
 
 /** A link that takes this window away from the studio. Those of the site on the canvas do not. */
 const leadsAway = (a: HTMLAnchorElement) =>
@@ -29,7 +39,7 @@ const leadsAway = (a: HTMLAnchorElement) =>
 /**
  * Stands at the door of the studio. A link and the browser's Back wait until everything is saved,
  * because the next page may show or publish the site. If saving is not possible, the person decides.
- * When the window is closed, the browser asks (open-stores.ts).
+ * Not every browser lets Back wait. When the window is closed, the browser asks (open-stores.ts).
  */
 export function Leave() {
   const t = useT();
@@ -47,7 +57,7 @@ export function Leave() {
   useEffect(() => {
     const hold = (go: () => void) => {
       finish();
-      if (!store.waiting) return false;
+      if (!unsaved(store)) return false;
       if (store.get().save === 'offline') store.retry();
       setWish({ go, refusals: store.refusals });
       return true;
@@ -85,7 +95,7 @@ export function Leave() {
     const look = () => {
       const now = store.get().save;
       if (now === 'saving') return;
-      if (now !== 'saved') return setAsked(true);
+      if (now !== 'saved' || heldBack(store).length) return setAsked(true);
       stay();
       // What the server refused was taken back, and a message says why. Then it is not time to go
       if (store.refusals === wish.refusals) wish.go();
@@ -99,16 +109,17 @@ export function Leave() {
     };
   }, [wish, store, stay]);
 
-  if (!wish || !asked || save === 'saved') return null;
+  const held = heldBack(store).length > 0;
+  if (!wish || !asked || (save === 'saved' && !held)) return null;
   return (
     <Dialog
-      title={t('canvas.leave.title', { count: store.waiting })}
+      title={t('canvas.leave.title', { count: unsaved(store) })}
       describedBy={why}
       onClose={stay}
     >
       <div className="adm-stack">
         <p id={why} className="adm-dialog__text">
-          {t(`canvas.leave.${save}`)}
+          {t(`canvas.leave.${held || save === 'saved' ? 'tooLong' : save}`)}
         </p>
         <div className="adm-actions">
           <button type="button" className="adm-btn adm-btn--primary" data-autofocus onClick={stay}>

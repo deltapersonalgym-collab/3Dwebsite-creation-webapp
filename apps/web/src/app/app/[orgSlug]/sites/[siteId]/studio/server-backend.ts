@@ -1,4 +1,4 @@
-import type { Change } from '@mirai/site-schema';
+import type { Change, SiteDocument } from '@mirai/site-schema';
 import { apiFetch } from '@/lib/api-client';
 import { assetFileUrl } from '@/lib/asset-url';
 import type { DraftPayload, EditResponse, RevisionMeta } from '../studio-types';
@@ -12,8 +12,14 @@ function editorApi(api: string): EditorApi {
     undo: (id, body) => apiFetch<EditResponse>(`${api}/revisions/${id}/undo`, { body }),
     restore: (id, body) => apiFetch<EditResponse>(`${api}/revisions/${id}/restore`, { body }),
     draft: () => apiFetch<DraftPayload>(api),
-    revisions: async () =>
-      (await apiFetch<{ revisions: RevisionMeta[] }>(`${api}/revisions`)).revisions,
+    revisions: async (before) =>
+      (
+        await apiFetch<{ revisions: RevisionMeta[] }>(
+          `${api}/revisions${before ? `?before=${before}` : ''}`,
+        )
+      ).revisions,
+    document: async (id) =>
+      (await apiFetch<{ document: SiteDocument }>(`${api}/revisions/${id}`)).document,
   };
 }
 

@@ -570,6 +570,37 @@ const SiteDocumentBase = z.object({
   glossary: z.array(GlossaryTerm).max(100).optional(),
 });
 
+/** What is wrong with a document, where people can do something about it. The studio has the words. */
+export type Fault =
+  | { fault: 'tooLong'; max: number; length: number }
+  | { fault: 'tooMany'; max: number }
+  | { fault: 'urlTaken' | 'urlOfLanguage' | 'nameTaken'; value: string }
+  | { fault: 'empty' | 'linkGone' | 'tooMuch' };
+const linkGone: Fault = { fault: 'linkGone' };
+
+/** The first of the issues with `input` that people can do something about. */
+export function faultIn(issues: z.core.$ZodIssue[], input: unknown): Fault | undefined {
+  for (const i of issues) {
+    if (i.code === 'custom' && i.params?.fault) return i.params as Fault;
+    if (i.code === 'too_small' && i.origin === 'string') return { fault: 'empty' };
+    if (i.code === 'invalid_union') {
+      const each = i.errors.flat().map((e) => ({ ...e, path: [...i.path, ...e.path] }));
+      const fault = faultIn(each, input);
+      if (fault) return fault;
+    }
+    if (i.code !== 'too_big') continue;
+    const at = i.path.reduce<unknown>(
+      (v, key) => (v as Record<PropertyKey, unknown> | undefined)?.[key],
+      input,
+    );
+    const max = Number(i.maximum);
+    if (typeof at === 'string') return { fault: 'tooLong', max, length: at.length };
+    // Without a path it is the list of changes itself, which is nothing in the document
+    if (Array.isArray(at)) return i.path.length ? { fault: 'tooMany', max } : { fault: 'tooMuch' };
+  }
+  return undefined;
+}
+
 /** 参照整合性（ID重複、URL重複、存在しないページへのリンク等）を検査する。 */
 export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
   const ids = new Set<string>();
@@ -588,12 +619,14 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
         code: 'custom',
         message: `存在しないページへのリンクです: ${a.pageId}`,
         path,
+        params: linkGone,
       });
     if (a.type === 'section' && !sectionIds.has(a.sectionId))
       ctx.addIssue({
         code: 'custom',
         message: `存在しないセクションへのリンクです: ${a.sectionId}`,
         path,
+        params: linkGone,
       });
   };
 
@@ -611,6 +644,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
         code: 'custom',
         message: `URLが重複しています: /${page.slug}`,
         path: ['pages', pi, 'slug'],
+        params: { fault: 'urlTaken', value: page.slug } satisfies Fault,
       });
     slugs.add(page.slug);
     if (page.scene) dup(page.scene.id, ['pages', pi, 'scene', 'id']);
@@ -645,6 +679,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
               code: 'custom',
               message: `存在しないページへのリンクです: ${it.pageId}`,
               path: [...base, 'props', listKey, ii, 'pageId'],
+              params: linkGone,
             });
         });
       }
@@ -656,6 +691,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
               code: 'custom',
               message: `項目名が重複しています: ${f.name}`,
               path: [...base, 'props', 'fields', fi, 'name'],
+              params: { fault: 'nameTaken', value: f.name } satisfies Fault,
             });
           names.add(f.name);
         });
@@ -679,6 +715,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
           code: 'custom',
           message: `ページの URL（/${p.slug}）が言語の URL（/${l.lang}/）とぶつかります`,
           path: ['pages', pi, 'slug'],
+          params: { fault: 'urlOfLanguage', value: p.slug } satisfies Fault,
         });
     });
   });
@@ -690,6 +727,7 @@ export const SiteDocument = SiteDocumentBase.superRefine((doc, ctx) => {
         code: 'custom',
         message: `存在しないページへのナビゲーションです: ${n.pageId}`,
         path: ['navigation', 'items', i, 'pageId'],
+        params: linkGone,
       });
   });
 });

@@ -23,7 +23,7 @@ export type RouteResult =
   /** `both`: text goes to the translation, structure to every language, in one revision. */
   | { kind: 'base' | 'translation' | 'both'; ops: EditOp[] }
   /** `shared`: the setting is the same in every language, so it cannot be changed for one. */
-  | { kind: 'invalid'; message: string; shared?: boolean };
+  | { kind: 'invalid'; error?: unknown; shared?: boolean };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -177,7 +177,7 @@ export function routeEdit(
   try {
     after = applyOps(before, ops).document;
   } catch (e) {
-    return { kind: 'invalid', message: e instanceof Error ? e.message : String(e) };
+    return { kind: 'invalid', error: e };
   }
   const { entries, alone, source, structure } = takeApart(doc, before, after);
   const text: EditOp[] = Object.keys(entries).length
@@ -235,8 +235,8 @@ const CONTENT = /^(?:objects|model|steps|hotspots|alt)(?:\.|$)/;
 /** Settings of the 3D for one language. Null if the edit is about something else. */
 function overrideScene(doc: SiteDocument, lang: SiteLang, ops: EditOp[]): RouteResult | null {
   const entries: Record<string, TranslationEntry | null> = {};
-  let shared: string | undefined;
-  let content: string | undefined;
+  let shared = false;
+  let content = false;
   for (const o of ops) {
     if (o.op !== 'update_scene') return null;
     for (const { path, value } of [
@@ -244,8 +244,8 @@ function overrideScene(doc: SiteDocument, lang: SiteLang, ops: EditOp[]): RouteR
       ...(o.unset ?? []).map((path) => ({ path, value: undefined })),
     ]) {
       const key = `scene:${o.pageId}.${path}`;
-      if (CONTENT.test(path)) content = path;
-      else if (!OWN.has(path) || checkTranslationWrite(doc, lang, key, value)) shared = path;
+      if (CONTENT.test(path)) content = true;
+      else if (!OWN.has(path) || checkTranslationWrite(doc, lang, key, value)) shared = true;
       else {
         const all = readKey(doc, key);
         // Back at the value of all languages, it follows them again
@@ -257,7 +257,6 @@ function overrideScene(doc: SiteDocument, lang: SiteLang, ops: EditOp[]): RouteR
   }
   const own = Object.keys(entries).length > 0;
   // Half for one language and half for all is nothing that anyone asked for
-  shared ??= own ? content : undefined;
-  if (shared) return { kind: 'invalid', message: shared, shared: true };
+  if (shared || (own && content)) return { kind: 'invalid', shared: true };
   return own ? { kind: 'translation', ops: [{ op: 'set_translations', lang, entries }] } : null;
 }

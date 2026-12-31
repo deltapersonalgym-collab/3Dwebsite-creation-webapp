@@ -32,13 +32,14 @@ describe('templates', () => {
   it.each(each)('%s (%s) is a valid site that can be published as it is', (key, lang) => {
     const doc = buildTemplate(key, { name: 'Acme', lang });
     expect(validateDocument(doc)).toMatchObject({ ok: true });
-    const errors = runPublishChecks(doc, () => undefined, [], {
+    const checks = runPublishChecks(doc, () => undefined, [], {
       notifyEmails: 1,
       waitingEmails: 0,
       webhook: false,
       documentSections: [],
-    }).filter((c) => c.level === 'error');
-    expect(errors).toEqual([]);
+    });
+    expect(checks.filter((c) => c.level === 'error')).toEqual([]);
+    expect(checks.filter((c) => c.code.startsWith('link_'))).toEqual([]);
     expect(doc.navigation.items.map((n) => n.pageId)).toEqual(doc.pages.map((p) => p.id));
   });
 

@@ -87,7 +87,7 @@ async function lookAround(page: Page) {
   await expect(first).toBeVisible();
   await expectNone(page, 'a second language');
   await first.getByRole('textbox').fill('Written by hand');
-  await first.getByRole('button', { name: '保存して確認済みにする' }).click();
+  await first.getByRole('textbox').blur();
   await expect(languages.getByTestId('lang-en-summary')).toContainText('確認済み1');
   await expectNone(page, 'a translation');
 }

@@ -20,6 +20,7 @@ import type { MessageKey } from '@/i18n/t';
 import { useActions } from '../actions';
 import { useDoc, useStudio } from '../context';
 import { Segmented, SelectField, SwitchField, TextField, VectorField } from '../controls';
+import { freeFieldName } from '../doc-ops';
 import { AssetField, AssetGrid, AssetThumb, useLibrary } from '../library';
 import {
   BUTTON_PATH,
@@ -453,10 +454,7 @@ function Lists({ section }: { section: Section }) {
       );
     case 'gallery':
       return <Pictures section={section} />;
-    case 'contact_form': {
-      const names = new Set(section.props.fields.map((f) => f.name));
-      let n = names.size + 1;
-      while (names.has(`field_${n}`)) n++;
+    case 'contact_form':
       return (
         <ListFields<Field>
           section={section}
@@ -466,7 +464,7 @@ function Lists({ section }: { section: Section }) {
           nameOf={(x) => x.label}
           make={() => ({
             id: newItemId(),
-            name: `field_${n}`,
+            name: freeFieldName(section.props.fields.map((f) => f.name)),
             label: words.field,
             type: 'text',
             required: false,
@@ -475,7 +473,6 @@ function Lists({ section }: { section: Section }) {
           {(item, change) => <FormFieldFields item={item} change={change} />}
         </ListFields>
       );
-    }
     default:
       return null;
   }

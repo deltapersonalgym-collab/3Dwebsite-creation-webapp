@@ -5,9 +5,7 @@ import {
   newId,
   type Cta,
   type EditOp,
-  type Page,
   type Section,
-  type SiteDocument,
   type SiteLang,
 } from '@mirai/site-schema';
 import { useState, type ReactNode } from 'react';
@@ -16,6 +14,7 @@ import { useT } from '@/i18n/client';
 import { useLabels } from '@/i18n/labels';
 import { useDoc, useStudio } from '../context';
 import { SelectField, TextField, type OnChange } from '../controls';
+import { firstTarget } from '../doc-ops';
 import { fieldChanges, readPath } from '../model';
 import { MenuButton } from '@/components/Popover';
 
@@ -82,15 +81,6 @@ export function useSectionEdit(section: Section) {
 const URL_LIKE = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
 const toUrl = (v: string) => (/^[a-z]+:/i.test(v) ? v : `https://${v}`);
 type Kind = Cta['action']['type'];
-
-/** Where a new button leads: the page or section for enquiries if there is one. */
-export function firstTarget(doc: SiteDocument, page: Page): Cta['action'] {
-  const contact = doc.pages.find((p) => p.kind === 'contact' && p.id !== page.id);
-  if (contact) return { type: 'page', pageId: contact.id };
-  const form = page.sections.find((s) => s.type === 'contact_form');
-  if (form) return { type: 'section', sectionId: form.id };
-  return { type: 'page', pageId: (doc.pages.find((p) => p.id !== page.id) ?? page).id };
-}
 
 /** Where a link goes. A kind that needs an address is only saved once there is one. */
 export function LinkFields({

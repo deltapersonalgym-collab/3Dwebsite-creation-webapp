@@ -114,6 +114,11 @@ async function everything(): Promise<PublishCheck[]> {
     { key: 'weight', label: 'Weight', value: '4 kg', status: 'verified', category: 'offering' },
   ];
 
+  const links = start();
+  const back = section('cta');
+  back.props.primary = { label: 'Top', action: { type: 'page', pageId: links.pages[0]!.id } };
+  links.pages[0]!.sections = [section('cta'), back];
+
   const forms = start();
   const request = section('contact_form');
   request.props.purpose = 'document_request';
@@ -165,7 +170,7 @@ async function everything(): Promise<PublishCheck[]> {
   });
   return [
     ...(await Promise.all(drawn)).flat(),
-    ...[broken, files3d, search, facts, forms, blocks].flatMap((d) => check(d)),
+    ...[broken, files3d, search, facts, links, forms, blocks].flatMap((d) => check(d)),
     ...check(nameless, 1, [request.id]),
     ...[words, kept('draft', 'KO 77'), kept('approved', 'KO R1', 'old')].flatMap((d) => check(d)),
   ];
@@ -225,6 +230,8 @@ describe('the checks before publishing in other languages', async () => {
         'Site icon: version 9 of the asset “own-image” no longer exists.',
         'Page “Start”, Substitute image for the 3D scene: the asset “own-model” is of the wrong type for this place.',
         '2 pages have the same description. Set a description for each page.',
+        '“Contact us” on page “Start” still leads to a sample (info@example.com). Replace it with your real URL, email address or phone number.',
+        '“Top” on page “Start” links to that same page. Pressing it only opens the page again. Choose where it should lead instead.',
         'The Korean version has 1 untranslated item. Translate what is missing or stop publishing the Korean version.',
         'The Korean translation of “Ring Light R1” is missing “R1” from the original.',
       ]),
