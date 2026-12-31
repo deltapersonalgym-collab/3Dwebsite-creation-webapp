@@ -284,8 +284,8 @@ describe('P1-A-004（9 回目）：契約の項目の有限の表', () => {
     }
   });
 
-  it('追加の決まり・顔ぶれの決まりの表は、9 つ（10 回目に文言の項目と義務の数を足した）と 5 つの項目', () => {
-    expect(Object.keys(CREATE_FIELDS)).toHaveLength(9);
+  it('追加の決まり・顔ぶれの決まりの表は、10 個（10 回目に文言の項目と義務の数を、15 回目に足す場所を足した）と 5 つの項目', () => {
+    expect(Object.keys(CREATE_FIELDS)).toHaveLength(10);
     expect(Object.keys(MEMBERSHIP_FIELDS)).toHaveLength(5);
   });
 });
