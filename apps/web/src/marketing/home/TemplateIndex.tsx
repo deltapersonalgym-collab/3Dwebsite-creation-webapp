@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { preinit } from 'react-dom';
 import { SceneWatchContext } from '@/site-renderer/scene/watch';
 
 /** Names beside one large screen. Everywhere else the screens lie in a row (sections.css). */
@@ -56,9 +55,6 @@ export function TemplateIndex({
     };
   }, []);
   useEffect(() => {
-    if (met && typefaces) preinit(typefaces, { as: 'style', precedence: 'default' });
-  }, [met, typefaces]);
-  useEffect(() => {
     if (!seen || !window.matchMedia(INDEX).matches) return;
     const timer = setTimeout(() => setLive(true), SETTLED);
     return () => {
@@ -68,40 +64,49 @@ export function TemplateIndex({
   }, [seen, active]);
 
   return (
-    <ul ref={list} className="home-index" role="list" data-met={met ? '' : undefined}>
-      {items.map((item, i) => (
-        <li key={item.key} data-on={i === active ? '' : undefined}>
-          <a
-            className="home-index__name"
-            href={item.href}
-            onFocus={() => setActive(i)}
-            onPointerEnter={() => {
-              clearTimeout(meant.current);
-              meant.current = setTimeout(() => setActive(i), MEANT);
-            }}
-            onPointerLeave={() => clearTimeout(meant.current)}
-          >
-            {item.name}
-          </a>
-          <div className="home-index__view">
-            <div className="home-screen">
-              <div className="home-screen__page" inert aria-hidden="true">
-                <SceneWatchContext value={live && i === active ? RUN : HOLD}>
-                  {item.screen}
-                </SceneWatchContext>
+    <>
+      {/* Not with a precedence: React would keep a promise for it that fails unheard when the page is left */}
+      {met && typefaces && <link rel="stylesheet" href={typefaces} />}
+      <ul ref={list} className="home-index" role="list" data-met={met ? '' : undefined}>
+        {items.map((item, i) => (
+          <li key={item.key} data-on={i === active ? '' : undefined}>
+            <a
+              className="home-index__name"
+              href={item.href}
+              onFocus={() => setActive(i)}
+              onPointerEnter={() => {
+                clearTimeout(meant.current);
+                meant.current = setTimeout(() => setActive(i), MEANT);
+              }}
+              onPointerLeave={() => clearTimeout(meant.current)}
+            >
+              {item.name}
+            </a>
+            <div className="home-index__view">
+              <div className="home-screen">
+                <div className="home-screen__page" inert aria-hidden="true">
+                  <SceneWatchContext value={live && i === active ? RUN : HOLD}>
+                    {item.screen}
+                  </SceneWatchContext>
+                </div>
+                {/* For the mouse. The name is the same link */}
+                <a
+                  className="home-screen__link"
+                  href={item.href}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
               </div>
-              {/* For the mouse. The name is the same link */}
-              <a className="home-screen__link" href={item.href} tabIndex={-1} aria-hidden="true" />
+              <p className="home-index__about">
+                <span>{item.about}</span>
+                <a className="mk-link" href={item.href} tabIndex={-1} aria-hidden="true">
+                  {open}
+                </a>
+              </p>
             </div>
-            <p className="home-index__about">
-              <span>{item.about}</span>
-              <a className="mk-link" href={item.href} tabIndex={-1} aria-hidden="true">
-                {open}
-              </a>
-            </p>
-          </div>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

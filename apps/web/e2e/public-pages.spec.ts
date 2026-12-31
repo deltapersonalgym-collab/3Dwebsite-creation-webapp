@@ -254,6 +254,23 @@ test('a template opens as a whole site, and from there in the editor', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('typefaces that do not arrive are no error of the page', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // Safari cancels them like this when somebody follows a link meanwhile
+  await page.route(/\/fonts\/.+\.css$/, (route) => route.abort());
+  await page.goto('/ja');
+  const lost = page.waitForEvent('requestfailed', (r) => r.url().endsWith('.css'));
+  await page.locator('.home-index').scrollIntoViewIfNeeded();
+  await lost;
+  const shop = page
+    .locator('#templates')
+    .getByRole('link', { name: ja.templates.names.shop, exact: true });
+  await shop.click();
+  await expect(page).toHaveURL(/\/ja\/templates\/shop$/);
+  expect(errors).toEqual([]);
+});
+
 test('on a tablet the subject of a page and its text keep clear of each other', async ({
   page,
 }, testInfo) => {
