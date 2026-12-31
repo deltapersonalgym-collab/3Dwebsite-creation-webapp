@@ -232,6 +232,7 @@ export async function closeTicketAsCustomer(ctx: OrgContext, ticketId: string) {
       action: 'support.closed',
       targetType: 'support_ticket',
       targetId: t.id,
+      data: { via: 'app' },
     });
   });
   return getTicket(ctx, ticketId);
@@ -354,6 +355,7 @@ export async function opsCloseTicket(op: OperatorContext, ticketId: string) {
       action: 'support.closed',
       targetType: 'support_ticket',
       targetId: t.id,
+      data: { via: 'ops' },
     });
   });
   return opsGetTicket(op, ticketId);

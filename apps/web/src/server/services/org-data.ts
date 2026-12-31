@@ -55,7 +55,9 @@ import { log } from '../log';
 import { queueEmail } from '../mail';
 import { languageOf, memberMail } from '../mail/members';
 import { getStorage, type ObjectStorage } from '../storage';
+import { translatorFor } from '../texts';
 import { recordAudit } from './audit';
+import { byOperator } from './audit-log';
 import { checkoutIsOpen, closeCheckout } from './billing';
 import { inOrg, requirePermission, type OrgContext } from './context';
 import { checkoutOpened, deleteOrg, lockForDeletion, orgDeletionBlocker } from './lifecycle';
@@ -540,13 +542,16 @@ async function collectEntries(
       targetType: auditEvents.targetType,
       targetId: auditEvents.targetId,
       data: auditEvents.data,
+      byOperator,
     })
     .from(auditEvents)
     .where(eq(auditEvents.orgId, orgId))
     .orderBy(asc(auditEvents.createdAt));
-  const auditBytes = strToU8(
-    audit.map((a) => JSON.stringify(a)).join('\n') + (audit.length ? '\n' : ''),
+  const team = translatorFor(locale)('org.support.operator');
+  const auditLines = audit.map(({ byOperator, ...a }) =>
+    JSON.stringify(byOperator ? { ...a, actorName: team, actorEmail: null } : a),
   );
+  const auditBytes = strToU8(auditLines.join('\n') + (audit.length ? '\n' : ''));
   entries.push({
     path: 'audit-events.jsonl',
     size: auditBytes.length,

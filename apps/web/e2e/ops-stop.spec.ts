@@ -139,6 +139,17 @@ test('a reported site is found by its address, closed with a reason, and opened 
     await expect.poll(statusOf(shop.url), { timeout: 15_000 }).toBe(200);
     await page.goto(shop.publish);
     await expect(page.getByRole('button', { name: '公開する', exact: true })).toBeVisible();
+
+    // The history tells the customer what the operator did, and not who the operator is
+    await page.goto(`/app/${shop.org.slug}/audit`);
+    await page.getByLabel('担当者').selectOption({ label: '運営チーム' });
+    const history = page.getByTestId('audit-table');
+    await expect(history).not.toContainText('試験 太郎');
+    for (const action of ['運営者がサイトの公開を停止', '運営者がサイトの停止を解除'])
+      await expect(history.getByRole('row').filter({ hasText: action })).toContainText(
+        '運営チーム',
+      );
+    await expect(history).not.toContainText('@');
   } finally {
     await close();
   }
