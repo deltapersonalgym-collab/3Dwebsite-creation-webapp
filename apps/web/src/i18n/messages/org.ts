@@ -784,7 +784,7 @@ export const org = defineMessages({
         cancelingFree:
           'Your paid plan ends on {date} and you move to the Free plan. Your site stays online. You can undo the cancellation at any time.',
         cancelingUnpaid: 'Your plan ends on {date}. You can undo the cancellation at any time.',
-        scheduledUnpaid: 'It changes to {plan} on {date}.',
+        scheduledUnpaid: 'Your plan changes to {plan} on {date}.',
         pastDue:
           'We could not confirm your payment. Please update your payment method by {date}: the latest invoice is then charged to it right away. After that date, publishing, AI and adding new items will be paused (published sites stay online).',
         restricted:
