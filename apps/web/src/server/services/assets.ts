@@ -1,6 +1,5 @@
-import { collectAssetRefs, migrateDocument, type AssetUse } from '@mirai/site-schema';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { inspectFile, type Inspected } from '@/lib/files/inspect';
 import { FileRefused } from '@/lib/files/refused';
@@ -10,7 +9,6 @@ import {
   assetRights,
   assets,
   assetVersions,
-  siteRevisions,
   sites,
   type Asset,
   type AssetVersion,
@@ -20,6 +18,9 @@ import { notFound } from '../errors';
 import { fileError, refusal } from '../i18n-errors';
 import { canMakeVariants, makeThumbnail, thumbnailKey, THUMBNAIL_TYPE } from '../publish/images';
 import { getStorage } from '../storage';
+import { filesOfVersion } from '../storage/asset-files';
+import { deleteFilesLater } from '../storage/deletion';
+import { usageOf, type AssetUsage } from './asset-usage';
 import { recordAudit } from './audit';
 import { activeSite, holdOrg, inOrg, requirePermission, type OrgContext } from './context';
 import { safeFilename } from './media';
@@ -57,12 +58,23 @@ function inspect(file: UploadFile) {
   return { ...found, sha256: createHash('sha256').update(file.bytes).digest('hex') };
 }
 
-async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+function assetOf(tx: Tx, ctx: OrgContext, assetId: string) {
   if (!isUuid(assetId)) throw notFound('素材');
-  const [asset] = await tx
+  return tx
     .select()
     .from(assets)
     .where(and(eq(assets.id, assetId), eq(assets.orgId, ctx.orgId), isNull(assets.deletedAt)));
+}
+
+async function loadAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+  const [asset] = await assetOf(tx, ctx, assetId);
+  if (!asset) throw notFound('素材');
+  return asset;
+}
+
+/** The asset whose versions are about to change, locked until the transaction ends */
+async function lockAsset(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+  const [asset] = await assetOf(tx, ctx, assetId).for('update');
   if (!asset) throw notFound('素材');
   return asset;
 }
@@ -126,11 +138,12 @@ export async function replaceAsset(ctx: OrgContext, assetId: string, file: Uploa
   const { media, details, sha256 } = inspect(file);
   return inOrg(ctx, async (tx) => {
     await holdOrg(tx, ctx.orgId);
-    const asset = await loadAsset(tx, ctx, assetId);
+    await loadAsset(tx, ctx, assetId);
     await enforceLimit(tx, ctx.orgId, 'storageMb', file.bytes.length);
-    const [locked] = await tx.select().from(assets).where(eq(assets.id, asset.id)).for('update');
-    if (media.kind !== locked!.kind) throw refusal(400, 'asset_kind_mismatch');
-    const next = locked!.currentVersion + 1;
+    // Once more: somebody may have deleted it in the meantime, and its new version would count without anybody seeing it
+    const asset = await lockAsset(tx, ctx, assetId);
+    if (media.kind !== asset.kind) throw refusal(400, 'asset_kind_mismatch');
+    const next = asset.currentVersion + 1;
     const storageKey = `org/${ctx.orgId}/assets/${asset.id}/v${next}/${safeFilename(file.filename, media.extension)}`;
     await getStorage().put(storageKey, file.bytes, media.contentType);
     const [version] = await tx
@@ -171,7 +184,8 @@ export async function updateAssetMeta(ctx: OrgContext, assetId: string, raw: unk
   requirePermission(ctx, 'asset.upload');
   const meta = AssetMetaInput.parse(raw);
   return inOrg(ctx, async (tx) => {
-    await loadAsset(tx, ctx, assetId);
+    await holdOrg(tx, ctx.orgId);
+    await lockAsset(tx, ctx, assetId);
     // サイトの指定は、この組織のサイトだけ（外部キーは行レベルセキュリティを通らないため、ここで確かめる）
     if (meta.siteId) await activeSite(tx, ctx, meta.siteId);
     const [updated] = await tx
@@ -221,72 +235,143 @@ export async function listAssets(
   });
 }
 
-export interface AssetUsage extends AssetUse {
-  siteId: string;
-  siteName: string;
-  /** 次の差し替えで表示が変わるか（版を固定していない参照） */
-  followsLatest: boolean;
-}
-
-/** 組織内の全サイトの下書きを調べ、素材の利用箇所を返す。 */
-async function usageOf(tx: Tx, ctx: OrgContext, assetIds: string[]): Promise<AssetUsage[]> {
-  const rows = await tx
-    .select({ siteId: sites.id, siteName: sites.name, document: siteRevisions.document })
-    .from(sites)
-    .innerJoin(siteRevisions, eq(siteRevisions.id, sites.draftRevisionId))
-    .where(and(eq(sites.orgId, ctx.orgId), isNull(sites.archivedAt)));
-  const wanted = new Set(assetIds);
-  const out: AssetUsage[] = [];
-  for (const row of rows) {
-    let refs: AssetUse[];
-    try {
-      refs = collectAssetRefs(migrateDocument(row.document).document);
-    } catch {
-      continue;
-    }
-    for (const r of refs) {
-      if (wanted.has(r.assetId))
-        out.push({
-          ...r,
-          siteId: row.siteId,
-          siteName: row.siteName,
-          followsLatest: r.version === undefined,
-        });
-    }
-  }
-  return out;
-}
+/** The versions that have a file, the newest first */
+const keptVersions = (tx: Tx, asset: Asset) =>
+  tx
+    .select()
+    .from(assetVersions)
+    .where(
+      and(
+        eq(assetVersions.assetId, asset.id),
+        eq(assetVersions.orgId, asset.orgId),
+        isNull(assetVersions.deletedAt),
+      ),
+    )
+    .orderBy(desc(assetVersions.version));
 
 export async function getAsset(ctx: OrgContext, assetId: string) {
   requirePermission(ctx, 'site.view');
   return inOrg(ctx, async (tx) => {
     const asset = await loadAsset(tx, ctx, assetId);
-    const versions = await tx
-      .select()
-      .from(assetVersions)
-      .where(and(eq(assetVersions.assetId, asset.id), eq(assetVersions.orgId, ctx.orgId)))
-      .orderBy(desc(assetVersions.version));
-    const usage = await usageOf(tx, ctx, [asset.id]);
+    const kept = await keptVersions(tx, asset);
+    const usage = await usageOf(tx, ctx.orgId, asset.id);
+    const versions = kept.map((v) => ({
+      ...v,
+      /** A site or a form is fixed to it, so it cannot be deleted by itself */
+      held: usage.some((use) => holds(use, v.version)),
+    }));
     return { asset, versions, usage };
   });
 }
 
-/** 利用中の素材は削除しない（公開中のページが壊れるため）。 */
-export async function deleteAsset(ctx: OrgContext, assetId: string) {
+/** Whether this use would lose its file with the version. A draft that nobody can read may need any of them */
+const holds = (use: AssetUsage, version: number) =>
+  use.version === undefined ? !use.followsLatest : use.version === version;
+
+/**
+ * An asset that is about to lose files. What can refer to it stands still until the transaction ends: drafts change
+ * under the lock of their site, versions under the lock of the asset.
+ */
+async function lockForDeletion(tx: Tx, ctx: OrgContext, assetId: string): Promise<Asset> {
+  await holdOrg(tx, ctx.orgId);
+  // In one order, so that two deletions never wait for each other. Not together with the drafts: a statement that has
+  // waited for somebody's edit would go on without the draft that this edit has made
+  await tx
+    .select({ id: sites.id })
+    .from(sites)
+    .where(eq(sites.orgId, ctx.orgId))
+    .orderBy(asc(sites.id))
+    .for('share');
+  return lockAsset(tx, ctx, assetId);
+}
+
+/**
+ * The versions stop counting as used storage, and their files go. The rows stay, because approvals look at them.
+ * Published pages have copies of their own.
+ */
+async function dropVersions(tx: Tx, versions: AssetVersion[], at: Date) {
+  await tx
+    .update(assetVersions)
+    .set({ deletedAt: at })
+    .where(
+      inArray(
+        assetVersions.id,
+        versions.map((v) => v.id),
+      ),
+    );
+  await deleteFilesLater(
+    tx,
+    versions.flatMap((v) => filesOfVersion(v.storageKey)),
+  );
+}
+
+/** Refuses because of one use, and names it. All of them are in the details */
+function inUse({ siteName: site, form, archived }: AssetUsage, usage: AssetUsage[]) {
+  if (archived) return refusal(409, 'asset_in_archive', { site }, { usage });
+  return form === undefined
+    ? refusal(409, 'asset_in_use', { site }, { usage })
+    : refusal(409, 'asset_in_form', { site, form }, { usage });
+}
+
+/**
+ * 利用中の素材は削除しない（下書きが壊れ、次の公開ができなくなるため）。
+ * @param givenUp The archived sites that lose it, as the person was told. A site is never deleted for good, so without
+ *   this way out they would hold the files forever
+ */
+export async function deleteAsset(ctx: OrgContext, assetId: string, givenUp: string[] = []) {
   requirePermission(ctx, 'asset.upload');
   return inOrg(ctx, async (tx) => {
-    const asset = await loadAsset(tx, ctx, assetId);
-    const usage = await usageOf(tx, ctx, [asset.id]);
-    if (usage.length > 0) throw refusal(409, 'asset_in_use', undefined, { usage });
-    await tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, asset.id));
+    const asset = await lockForDeletion(tx, ctx, assetId);
+    // Active sites come first
+    const usage = await usageOf(tx, ctx.orgId, asset.id);
+    const holding = usage.find((use) => !use.archived || !givenUp.includes(use.siteId));
+    if (holding) throw inUse(holding, usage);
+    const now = new Date();
+    await tx.update(assets).set({ deletedAt: now }).where(eq(assets.id, asset.id));
+    await dropVersions(tx, await keptVersions(tx, asset), now);
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
       action: 'asset.delete',
       targetType: 'asset',
       targetId: asset.id,
+      // Why a site lacks it that comes back
+      data: usage.length > 0 ? { archivedSites: [...new Set(usage.map((u) => u.siteId))] } : {},
     });
   });
+}
+
+/**
+ * Every replacement adds a version that counts as used storage. This takes earlier ones away for good, all of these or
+ * none: a version that a site or a form is fixed to stays, on an archived site too.
+ */
+export async function deleteVersions(ctx: OrgContext, assetId: string, raw: unknown) {
+  requirePermission(ctx, 'asset.upload');
+  const wanted = z.array(z.int().positive()).min(1).max(1000).parse(raw);
+  await inOrg(ctx, async (tx) => {
+    const asset = await lockForDeletion(tx, ctx, assetId);
+    if (wanted.includes(asset.currentVersion)) throw refusal(409, 'asset_version_current');
+    const going = (await keptVersions(tx, asset)).filter((v) => wanted.includes(v.version));
+    if (going.length === 0) throw notFound('素材の版');
+    const usage = await usageOf(tx, ctx.orgId, asset.id);
+    for (const { version } of going) {
+      const held = usage.filter((use) => holds(use, version));
+      if (held[0]) {
+        const params = { site: held[0].siteName, version };
+        throw refusal(409, 'asset_version_in_use', params, { usage: held });
+      }
+    }
+    await dropVersions(tx, going, new Date());
+    await recordAudit(tx, {
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      action: 'asset.version_delete',
+      targetType: 'asset',
+      targetId: asset.id,
+      data: { versions: going.map((v) => v.version) },
+    });
+  });
+  return getAsset(ctx, assetId);
 }
 
 /** 素材ファイルを取得する（管理画面のプレビュー用。公開配信は M05 の公開版から行う）。 */
@@ -317,6 +402,11 @@ export async function readAssetThumbnail(
   const body = await makeThumbnail(Buffer.from(original.body));
   if (!body) return null;
   await storage.put(key, body, THUMBNAIL_TYPE);
+  // Its files may have been deleted since the original was read. This one would stay for good
+  await loadVersion(ctx, assetId, v.version).catch(async (err: unknown) => {
+    await storage.delete(key);
+    throw err;
+  });
   return { version: v, body, contentType: THUMBNAIL_TYPE };
 }
 
@@ -335,6 +425,7 @@ async function loadVersion(
         and(
           eq(assetVersions.assetId, asset.id),
           eq(assetVersions.version, version ?? asset.currentVersion),
+          isNull(assetVersions.deletedAt),
         ),
       );
     if (!row) throw notFound('素材の版');

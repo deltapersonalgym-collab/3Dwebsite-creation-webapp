@@ -9,8 +9,15 @@ import {
   type TranslationIssue,
 } from '@mirai/site-schema';
 import { isPlainSvg } from '@/lib/files/media';
-import type { Asset, AssetVersion, BusinessFact, PublishCheck } from '../db/schema';
+import type {
+  Asset,
+  AssetVersion,
+  BusinessFact,
+  PublicationManifest,
+  PublishCheck,
+} from '../db/schema';
 import { extensionChecks, type ExtensionCheckState } from '../extensions/blocks';
+import { pageOfForm } from '../forms/definition';
 import { indexable, pageDescription, pagePath, pageTitle } from './seo';
 
 /** 公開前検査に使う事業情報（本文の値と照合する） */
@@ -369,6 +376,33 @@ export function hasErrors(checks: PublishCheck[]): boolean {
   return checks.some((c) => c.level === 'error');
 }
 
+const documentMissing = (page: { id: string; title: string }, sectionId: string): PublishCheck => ({
+  level: 'warning',
+  code: 'form_document_missing',
+  message: `「${page.title}」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません`,
+  pageId: page.id,
+  sectionId,
+  data: { page: page.title },
+});
+
+/**
+ * The checks of a publication that is online again. Its pages are those of that time, but the documents of its forms may
+ * have been deleted or chosen since.
+ */
+export function checksOnReturn(
+  checks: PublishCheck[],
+  manifest: PublicationManifest,
+  documentSections: string[],
+): PublishCheck[] {
+  const missing = Object.entries(manifest.forms ?? {}).filter(
+    ([id, form]) => form.purpose === 'document_request' && !documentSections.includes(id),
+  );
+  return [
+    ...checks.filter((c) => c.code !== 'form_document_missing'),
+    ...missing.map(([id, form]) => documentMissing(pageOfForm(manifest, form), id)),
+  ];
+}
+
 /**
  * フォームの受信の確認。受信内容は管理画面に必ず残るので、受け取れないことはない。
  * 担当者が気づける通知先と、資料請求で送る資料・宛先の有無を確かめる。
@@ -398,12 +432,7 @@ export function formChecks(doc: SiteDocument, forms: FormCheckSettings): Publish
       }
       if (s.props.purpose !== 'document_request') continue;
       if (!forms.documentSections.includes(s.id)) {
-        checks.push({
-          level: 'warning',
-          code: 'form_document_missing',
-          message: `「${page.title}」の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません`,
-          ...at,
-        });
+        checks.push(documentMissing(page, s.id));
       } else if (!s.props.fields.some((f) => f.type === 'email' && f.required)) {
         checks.push({
           level: 'warning',

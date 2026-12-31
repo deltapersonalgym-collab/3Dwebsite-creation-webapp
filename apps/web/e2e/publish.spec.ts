@@ -636,6 +636,52 @@ test('独自ドメイン：DNSで所有を確認し、HTTPS（模擬の証明書
   await ctx.close();
 });
 
+test('when the main domain is removed or moved, the question names the one that takes its place', async ({
+  page,
+  browser,
+}) => {
+  await login(page.context());
+  const a = await productSite(page, `ドメインC ${project()}`, 'サイトCの見出し');
+  const b = await SiteApi.create(page.request, fx.org.id, `ドメインD ${project()}`);
+  await publishNow(page.request, a.site);
+  const [first, second, third] = ['one', 'two', 'three'].map(
+    (n) => `${n}-${project()}-${rand()}.localhost`,
+  ) as [string, string, string];
+  await withE2eDb(async (c) => {
+    for (const [i, hostname] of [first, second, third].entries())
+      await c.query(
+        `insert into site_domains (org_id, site_id, hostname, verification_token, status, cert_status, is_primary, created_at)
+         values ($1, $2, $3, $4, 'active', 'issued', $5, now() - make_interval(mins => $6))`,
+        [fx.org.id, a.site.siteId, hostname, `voxigon-verify-${hostname}`, i === 0, 10 - i],
+      );
+  });
+  await page.goto(`/app/${fx.org.slug}/sites/${a.site.siteId}/publish`);
+  const card = (host: string) => page.getByTestId(`domain-${host}`);
+  await expect(card(first)).toContainText('主ドメイン');
+
+  await card(first).getByRole('button', { name: '外す', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: `${first}を外しますか？` });
+  await expect(remove).toContainText(`主ドメインは${second}に変わります。`);
+  await remove.getByRole('button', { name: '外す', exact: true }).click();
+  await expect(notice(page)).toContainText(
+    `${first}を外しました。主ドメインは${second}に変わりました。`,
+  );
+  await expect(card(first)).toHaveCount(0);
+  await expect(card(second).getByRole('button', { name: '主ドメインを解除' })).toBeVisible();
+
+  await card(second).getByRole('button', { name: '付け替える' }).click();
+  const move = page.getByRole('dialog', { name: `${second}を別のサイトへ付け替える` });
+  await expect(move).toContainText(`主ドメインは${third}に変わります。`);
+  await move.getByLabel(`${second}の付け替え先`).selectOption(b.siteId);
+  await move.getByRole('button', { name: '付け替える' }).click();
+  await expect(notice(page)).toContainText(`主ドメインは${third}に変わりました。`);
+  const port = new URL(page.url()).port;
+  await expect(page.getByTestId('public-url')).toHaveAttribute('href', `http://${third}:${port}/`);
+  const { ctx, page: visitor } = await newVisitor(browser);
+  await expectPublicHeading(visitor, `http://${third}:${port}/`, 'サイトCの見出し');
+  await ctx.close();
+});
+
 test('限定共有：許可したメールアドレスだけが確認コードで下書きを見られ、取り消すと見られない（R05）', async ({
   page,
   browser,

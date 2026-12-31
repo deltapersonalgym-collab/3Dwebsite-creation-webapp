@@ -51,6 +51,7 @@ export const extend = defineMessages({
         internal: 'サイト内の移動',
       },
       searchResult: {
+        title: 'Googleと接続できませんでした',
         choose: 'Googleと接続しました。読み込むプロパティを選んでください',
         denied: 'Googleの同意画面で許可されませんでした',
         failed: 'Googleと接続できませんでした。もう一度お試しください',
@@ -540,6 +541,7 @@ export const extend = defineMessages({
         internal: 'Internal navigation',
       },
       searchResult: {
+        title: 'Could not connect to Google',
         choose: 'Connected to Google. Choose the property to import.',
         denied: 'Access was not granted on the Google consent screen.',
         failed: 'Could not connect to Google. Please try again.',
@@ -1036,6 +1038,7 @@ export const extend = defineMessages({
         internal: '사이트 내 이동',
       },
       searchResult: {
+        title: 'Google과 연결하지 못했습니다',
         choose: 'Google과 연결했습니다. 불러올 속성을 선택하세요.',
         denied: 'Google 동의 화면에서 허용되지 않았습니다.',
         failed: 'Google과 연결하지 못했습니다. 다시 시도해 주세요.',

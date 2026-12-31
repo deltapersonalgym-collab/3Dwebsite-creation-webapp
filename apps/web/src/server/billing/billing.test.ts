@@ -32,7 +32,7 @@ import {
   type IncomingEvent,
 } from '../services/billing';
 import { requestAiRun } from '../services/ai';
-import { uploadAsset } from '../services/assets';
+import { deleteAsset, uploadAsset } from '../services/assets';
 import { resolveOrgContext } from '../services/context';
 import { addDomain } from '../services/domains';
 import { inviteMember, revokeInvitation } from '../services/members';
@@ -599,6 +599,9 @@ describe('プランの上限と、未払い・契約の終了の制限', () => {
     await expect(
       uploadAsset(owner.ctx, { bytes: PNG_1x1, filename: 'b.png' }, { rights: 'owned' }),
     ).rejects.toMatchObject({ code: 'plan_limit', details: { limit: 'storageMb', max: 500 } });
+    // What the message advises works
+    await deleteAsset(owner.ctx, first.asset.id);
+    await uploadAsset(owner.ctx, { bytes: PNG_1x1, filename: 'b.png' }, { rights: 'owned' });
   });
 
   it('未払いで制限中：公開・AI・追加を断り、下書きの編集は続けられる', async () => {

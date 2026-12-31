@@ -149,6 +149,7 @@ export const publish = defineMessages({
       restoreText: '公開ページがすぐに切り替わります。下書きは変わりません。',
       restoreAction: '戻す',
       restoredNotice: '公開 #{number}の内容に戻しました',
+      checks: '公開中のページの確認（注意）',
       list: '公開版の一覧',
       colVersion: '公開',
       colStatus: '状態',
@@ -217,10 +218,14 @@ export const publish = defineMessages({
       moveTitle: '{host}を別のサイトへ付け替える',
       moveText: 'このドメインを開いた人には、付け替え先のサイトが表示されます。',
       movedNotice: '{host}を「{site}」へ付け替えました',
+      movedNoticePrimary:
+        '{host}を「{site}」へ付け替えました。主ドメインは{primary}に変わりました。',
       move: '付け替える',
       removeTitle: '{host}を外しますか？',
       removeText: 'すぐに、このドメインではサイトを開けなくなります。',
       removedNotice: '{host}を外しました',
+      removedNoticePrimary: '{host}を外しました。主ドメインは{primary}に変わりました。',
+      successor: '主ドメインは{host}に変わります。',
       remove: '外す',
       addedNotice: 'ドメインを追加しました。次に、上のレコードをDNSに設定してください。',
       addLabel: '追加するドメイン',
@@ -312,7 +317,7 @@ export const publish = defineMessages({
       form_notification_waiting:
         '「{page}」のフォームの通知先が、まだ受け取りを承諾していません。承諾されるまで、受信内容は「フォーム」の画面でだけ確認できます',
       form_document_missing:
-        '「{page}」の資料請求フォームに送る資料が設定されていません。申込は受け付けますが、資料は自動で送りません',
+        '「{page}」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません',
       form_email_missing:
         '「{page}」の資料請求フォームに必須のメールアドレスの項目がありません。資料を送る宛先がわかりません',
       extension_fallback_empty:
@@ -548,6 +553,7 @@ export const publish = defineMessages({
       restoreText: 'The live site changes right away. The draft stays as it is.',
       restoreAction: 'Go back',
       restoredNotice: 'Restored the content of publish #{number}',
+      checks: 'Checks of the published pages (warnings)',
       list: 'Published versions',
       colVersion: 'Version',
       colStatus: 'Status',
@@ -616,10 +622,13 @@ export const publish = defineMessages({
       moveTitle: 'Move {host} to another site',
       moveText: 'Visitors to this domain will see the site you choose.',
       movedNotice: 'Moved {host} to “{site}”',
+      movedNoticePrimary: 'Moved {host} to “{site}”. The primary domain is now {primary}.',
       move: 'Move',
       removeTitle: 'Remove {host}?',
       removeText: 'The site can no longer be opened under this domain, starting right away.',
       removedNotice: 'Removed {host}',
+      removedNoticePrimary: 'Removed {host}. The primary domain is now {primary}.',
+      successor: 'The primary domain changes to {host}.',
       remove: 'Remove',
       addedNotice: 'Domain added. Next, add the records above to its DNS.',
       addLabel: 'Domain to add',
@@ -715,7 +724,7 @@ export const publish = defineMessages({
       form_notification_waiting:
         'The recipients of notifications for the form on page “{page}” have not agreed to receive them yet. Until then, messages can only be viewed under Forms.',
       form_document_missing:
-        'No document is set for the document request form on page “{page}”. Requests are accepted, but no document is sent automatically.',
+        'The document request form on page “{page}” has no document to send. Requests are accepted, but nothing is sent automatically.',
       form_email_missing:
         'The document request form on page “{page}” has no required email field, so there is no address to send the document to.',
       extension_fallback_empty:
@@ -947,6 +956,7 @@ export const publish = defineMessages({
       restoreText: '공개 페이지가 바로 바뀝니다. 초안은 그대로입니다.',
       restoreAction: '되돌리기',
       restoredNotice: '공개 #{number}의 내용으로 되돌렸습니다',
+      checks: '공개 중인 페이지 확인(주의)',
       list: '공개 버전 목록',
       colVersion: '공개',
       colStatus: '상태',
@@ -1014,10 +1024,15 @@ export const publish = defineMessages({
       moveTitle: '{host} 도메인을 다른 사이트로 옮기기',
       moveText: '이 도메인을 연 사람에게는 옮긴 사이트가 표시됩니다.',
       movedNotice: '{host} 도메인을 “{site}” 사이트로 옮겼습니다',
+      movedNoticePrimary:
+        '{host} 도메인을 “{site}” 사이트로 옮겼습니다. 기본 도메인이 {primary}(으)로 바뀌었습니다.',
       move: '옮기기',
       removeTitle: '{host} 도메인을 제거할까요?',
       removeText: '이 도메인으로는 바로 사이트를 열 수 없게 됩니다.',
       removedNotice: '{host} 도메인을 제거했습니다',
+      removedNoticePrimary:
+        '{host} 도메인을 제거했습니다. 기본 도메인이 {primary}(으)로 바뀌었습니다.',
+      successor: '기본 도메인이 {host}(으)로 바뀝니다.',
       remove: '제거',
       addedNotice: '도메인을 추가했습니다. 이제 위의 레코드를 DNS에 설정하세요.',
       addLabel: '추가할 도메인',
@@ -1112,7 +1127,7 @@ export const publish = defineMessages({
       form_notification_waiting:
         '“{page}” 페이지 폼의 알림 수신자가 아직 동의하지 않았습니다. 동의하기 전까지 받은 내용은 “폼” 화면에서만 확인할 수 있습니다.',
       form_document_missing:
-        '“{page}” 페이지의 자료 요청 폼에 보낼 자료가 설정되어 있지 않습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
+        '“{page}” 페이지의 자료 요청 폼에서 보낼 자료가 없습니다. 신청은 받지만 자료는 자동으로 보내지 않습니다.',
       form_email_missing:
         '“{page}” 페이지의 자료 요청 폼에 필수 이메일 주소 항목이 없습니다. 자료를 보낼 주소를 알 수 없습니다.',
       extension_fallback_empty:

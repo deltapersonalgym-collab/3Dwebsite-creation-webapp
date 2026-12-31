@@ -12,8 +12,8 @@ import {
 } from './helpers';
 
 // The media library: adding several files at once with a result for each, dropping and stopping, rights for all new
-// files in one go, details that save themselves, new versions, where a file is used, deleting, finding, the keyboard,
-// the limit of the plan, and what somebody without the right to change anything sees.
+// files in one go, details that save themselves, new versions, where a file is used, deleting it or its earlier
+// versions, finding, the keyboard, the limit of the plan, and what somebody without the right to change anything sees.
 
 interface Fixture {
   cookies: Cookie[];
@@ -185,15 +185,64 @@ test('details save themselves, show where the file is used, and take new version
   expect(Buffer.concat(chunks).equals(first.buffer)).toBe(true);
   await snap(page, 'media-details', { mobile: true });
 
+  // It takes up space until somebody deletes it. The latest one can only go with the whole file
+  await expect(panel.getByRole('button', { name: '使っていない版をすべて削除' })).toHaveCount(0);
+  await panel.getByRole('button', { name: '版1を削除' }).click();
+  const question = page.getByRole('dialog', { name: '版1を削除しますか？' });
+  await expect(question).toContainText('元に戻せません');
+  await question.getByRole('button', { name: '削除' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(panel.getByRole('heading', { name: '以前の版' })).toHaveCount(0);
+  await expect(panel).toContainText('版2');
+  const files = `/api/v1/orgs/${org.id}/assets/${asset.id}/file`;
+  expect((await page.request.get(`${files}?v=1`)).status()).toBe(404);
+  expect((await page.request.get(`${files}?v=2`)).status()).toBe(200);
+
   // Once no page uses it, it can be deleted
   await site.edit([{ op: 'update_theme', changes: {}, unset: ['logo'] }]);
   await page.reload();
-  await panel.getByRole('button', { name: '削除' }).click();
+  await panel.getByRole('button', { name: '削除', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '「正面の写真」を削除しますか？' });
   await expect(confirm).toContainText('元に戻せません');
   await confirm.getByRole('button', { name: '削除' }).click();
   await expect(page.getByText('素材はまだありません。')).toBeVisible();
   expect(await assets(page.request, org.id)).toEqual([]);
+});
+
+test('versions that nothing is fixed to go together, and an archived site is named before its file goes', async ({
+  page,
+  baseURL,
+}) => {
+  const { org } = await start(page.request, '素材の版');
+  const asset = await uploadAsset(page.request, baseURL!, org.id, await png('logo.png'));
+  for (const color of ['#7b5a48', '#5d6b4a', '#2f3e4e'])
+    await page.request.post(`/api/v1/orgs/${org.id}/assets/${asset.id}/versions`, {
+      headers: { origin: baseURL! },
+      multipart: { file: await png('logo.png', color) },
+    });
+  const site = await SiteApi.create(page.request, org.id, '春の展示');
+  await site.edit([{ op: 'update_theme', changes: { logo: { assetId: asset.id, version: 2 } } }]);
+  const { siteId } = site;
+  await page.request.patch(`/api/v1/orgs/${org.id}/sites/${siteId}`, { data: { archived: true } });
+
+  await page.goto(`/app/${org.slug}/assets?asset=${asset.id}`);
+  const panel = details(page);
+  await expect(panel).toContainText('アーカイブ中');
+  await expect(panel).toContainText('版2に固定');
+  await expect(panel.getByRole('button', { name: '版2を削除' })).toHaveCount(0);
+  await panel.getByRole('button', { name: '使っていない版をすべて削除' }).click();
+  const versions = page.getByRole('dialog', { name: '使っていない版（2件）を削除しますか？' });
+  await versions.getByRole('button', { name: '削除' }).click();
+  await expect(panel.getByRole('link', { name: /^版\dをダウンロード$/ })).toHaveCount(1);
+  await expect(panel.getByRole('link', { name: '版2をダウンロード' })).toBeVisible();
+  await snap(page, 'media-versions', { mobile: true });
+
+  // An archived site cannot let go of it, so the question says what is lost
+  await panel.getByRole('button', { name: '削除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '「logo.png」を削除しますか？' });
+  await expect(confirm).toContainText('アーカイブしたサイト「春の展示」で使っています');
+  await confirm.getByRole('button', { name: '削除' }).click();
+  await expect(page.getByText('素材はまだありません。')).toBeVisible();
 });
 
 test('finding a file: by name, by kind, by open rights, and with the keyboard', async ({

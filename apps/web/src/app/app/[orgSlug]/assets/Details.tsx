@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { useConfirm } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { useData, Waiting } from '@/components/useData';
 import { assetPlace } from '@/i18n/asset-places';
@@ -24,6 +25,7 @@ import {
   SYMBOL,
   type Asset,
   type Facts,
+  type Kind,
   type Rights,
 } from './asset';
 import { RIGHTS } from './Describe';
@@ -35,14 +37,24 @@ const ModelView = dynamic(() => import('./ModelView').then((m) => m.ModelView), 
 interface Use {
   siteId: string;
   siteName: string;
+  archived: boolean;
   pageTitle?: string;
   location: string;
+  /** Heading of the form that sends the file */
+  form?: string;
   version?: number;
   followsLatest: boolean;
 }
 interface Detail {
   usage: Use[];
-  versions: { version: number; size: number; contentType: string; createdAt: string }[];
+  versions: {
+    version: number;
+    size: number;
+    contentType: string;
+    createdAt: string;
+    /** A site or a form is fixed to it */
+    held: boolean;
+  }[];
 }
 
 /** One file: what it looks like, what is known about it, where it is used, and what can be done with it */
@@ -67,13 +79,15 @@ export function Details({
   upload: Upload | undefined;
   onChange: (next: Asset) => void;
   onReplace: (file: File) => void;
-  onDelete: () => void;
+  /** @param archived The archived sites that use it, by ID with their names. No other site does */
+  onDelete: (archived: Map<string, string>) => void;
   onClose: () => void;
 }) {
   const t = useT();
   const reasonOf = useReason();
   const format = useFormat();
   const detail = useData<Detail>(`${api}/${asset.id}`);
+  const confirm = useConfirm();
   const input = useRef<HTMLInputElement>(null);
   const { save, saved, error } = useSave(asset, api, onChange);
   const { reload } = detail;
@@ -85,8 +99,32 @@ export function Details({
   }, [asset.version, reload]);
 
   const usage = detail.data?.usage ?? [];
+  // An archived site cannot let go of a file, so it does not hold one either
+  const holding = usage.filter((u) => !u.archived).length;
   const follow = usage.filter((u) => u.followsLatest).length;
   const earlier = detail.data?.versions.filter((v) => v.version !== asset.version) ?? [];
+  const unused = earlier.filter((v) => !v.held).map((v) => v.version);
+  /** The request names what the person has seen, so nothing goes that has only just become an earlier version */
+  const deleteVersions = async (versions: number[], button: HTMLElement) => {
+    const panel = button.closest('aside');
+    const gone = await confirm.ask({
+      title:
+        versions.length > 1
+          ? t('content.assets.detail.deleteUnusedTitle', { count: versions.length })
+          : t('content.assets.detail.deleteVersionTitle', { version: versions[0]! }),
+      text: <DeleteText kind={asset.kind} />,
+      action: t('common.delete'),
+      danger: true,
+      run: async () =>
+        detail.set(
+          await apiFetch<Detail>(`${api}/${asset.id}/versions?v=${versions.join()}`, {
+            method: 'DELETE',
+          }),
+        ),
+    });
+    // The button has gone with its version
+    if (gone) panel?.focus({ preventScroll: true });
+  };
   const sending = upload && pending(upload);
   const facts = [
     formatOf(asset.contentType),
@@ -243,13 +281,7 @@ export function Details({
         {!detail.data ? (
           <Waiting on={[detail]} rows={1} />
         ) : usage.length === 0 ? (
-          <p className="adm-sub">
-            {t(
-              asset.kind === 'document'
-                ? 'content.assets.detail.notUsedDocument'
-                : 'content.assets.detail.notUsed',
-            )}
-          </p>
+          <p className="adm-sub">{t('content.assets.detail.notUsed')}</p>
         ) : (
           <Usage usage={usage} orgSlug={orgSlug} />
         )}
@@ -264,36 +296,70 @@ export function Details({
                 <span className="adm-meta">
                   <span>{format.dateTime(v.createdAt, { dateOnly: true })}</span>
                   <span>{format.bytes(v.size)}</span>
+                  {v.held && <span>{t('content.assets.detail.versionInUse')}</span>}
                 </span>
-                <a
-                  className="adm-link"
-                  href={fileUrl(api, asset.id, v.version)}
-                  download={asset.name}
-                  aria-label={t('content.assets.detail.downloadVersion', { version: v.version })}
-                >
-                  {t('content.assets.detail.download')}
-                </a>
+                <span className="adm-actions">
+                  <a
+                    className="adm-link"
+                    href={fileUrl(api, asset.id, v.version)}
+                    download={asset.name}
+                    aria-label={t('content.assets.detail.downloadVersion', { version: v.version })}
+                  >
+                    {t('content.assets.detail.download')}
+                  </a>
+                  {canEdit && !v.held && (
+                    <button
+                      type="button"
+                      className="adm-link"
+                      aria-label={t('content.assets.detail.deleteVersion', { version: v.version })}
+                      onClick={(e) => void deleteVersions([v.version], e.currentTarget)}
+                    >
+                      {t('common.delete')}
+                    </button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
+          {canEdit && unused.length > 1 && (
+            <button
+              type="button"
+              className="adm-btn adm-btn--small adm-btn--danger adm-btn--ghost"
+              onClick={(e) => void deleteVersions(unused, e.currentTarget)}
+            >
+              {t('content.assets.detail.deleteUnused')}
+            </button>
+          )}
         </section>
       )}
       {canEdit && detail.data && (
         <div className="media-detail__part">
-          {usage.length > 0 ? (
-            <p className="adm-sub">{t('content.assets.detail.inUse', { count: usage.length })}</p>
+          {holding > 0 ? (
+            <p className="adm-sub">{t('content.assets.detail.inUse', { count: holding })}</p>
           ) : (
             <button
               type="button"
               className="adm-btn adm-btn--small adm-btn--danger adm-btn--ghost"
-              onClick={onDelete}
+              onClick={() => onDelete(new Map(usage.map((u) => [u.siteId, u.siteName])))}
             >
               {t('common.delete')}
             </button>
           )}
         </div>
       )}
+      {confirm.element}
     </aside>
+  );
+}
+
+/** What a deletion means for those who see the file elsewhere */
+export function DeleteText({ kind }: { kind: Kind }) {
+  const t = useT();
+  return (
+    <>
+      <p>{t('content.assets.detail.deleteText')}</p>
+      {kind === 'document' && <p>{t('content.assets.detail.deleteDocument')}</p>}
+    </>
   );
 }
 
@@ -461,17 +527,29 @@ function Usage({ usage, orgSlug }: { usage: Use[]; orgSlug: string }) {
       <Link className="adm-link" href={`/app/${orgSlug}/sites/${siteId}`}>
         {uses[0]!.siteName}
       </Link>
+      {uses[0]!.archived && (
+        <span className="adm-badge">{t('content.assets.detail.archived')}</span>
+      )}
       <ul className="media-detail__list">
         {uses.map((u, i) => (
           <li key={i}>
             <span className="adm-meta">
               {u.pageTitle && <span>{u.pageTitle}</span>}
               <span>{assetPlace(t, u.location)}</span>
+              {u.form &&
+                (u.archived ? (
+                  <span>{u.form}</span>
+                ) : (
+                  // Its document is chosen there, not in the studio
+                  <Link className="adm-link" href={`/app/${orgSlug}/sites/${siteId}/forms`}>
+                    {u.form}
+                  </Link>
+                ))}
             </span>
             <span className="adm-meta">
               {u.version
                 ? t('content.assets.detail.pinned', { version: u.version })
-                : t('content.assets.detail.latest')}
+                : u.followsLatest && t('content.assets.detail.latest')}
             </span>
           </li>
         ))}

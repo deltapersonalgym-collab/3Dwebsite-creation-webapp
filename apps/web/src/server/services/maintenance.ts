@@ -9,6 +9,7 @@ import { getConfig } from '../config';
 import type { Database } from '../db/client';
 import type { Tx } from '../db/tenant';
 import { withSystem } from '../db/tenant';
+import { CERT_REMOVE_JOB } from '../domains/cert-removal';
 import { EXTENSION_DELIVER_JOB } from '../extensions/events';
 import { FORM_DELIVER_JOB } from '../forms/queue';
 import { enqueueJob } from '../jobs/queue';
@@ -46,6 +47,7 @@ export const DELETE_FINISHED_JOBS: Readonly<Record<string, boolean>> = {
   [AI_RUN_JOB]: true,
   [PUBLISH_JOB]: true,
   [CERT_JOB]: true,
+  [CERT_REMOVE_JOB]: true,
   [FORM_DELIVER_JOB]: true,
   [SEARCH_SYNC_JOB]: true,
   [EXTENSION_DELIVER_JOB]: true,

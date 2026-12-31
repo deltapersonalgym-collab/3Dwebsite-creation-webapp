@@ -1,7 +1,7 @@
 import { enforceCanGrow } from '../billing/usage';
 import { queueSiteEvent } from '../extensions/events';
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getConfig } from '../config';
 import {
@@ -27,6 +27,7 @@ import { loadFormCheckSettings } from '../forms/settings';
 import { loadExtensionCheckState } from '../extensions/blocks';
 import { enqueueJob, requestJobCancel } from '../jobs/queue';
 import {
+  checksOnReturn,
   hasErrors,
   iconChecks,
   runPublishChecks,
@@ -176,7 +177,10 @@ function busy(p: SitePublication) {
   return refusal(409, 'publish_busy', { number: p.number }, { publicationId: p.id });
 }
 
-/** 素材の一覧（公開前検査とビルドで使う）。削除済み・別組織の素材は含まない */
+/**
+ * 素材の一覧（公開前検査とビルドで使う）。別組織の素材は含まない。
+ * A deleted asset is there without versions, and a deleted version is not there: either is a file that is missing.
+ */
 export async function assetLookup(
   tx: Tx,
   orgId: string,
@@ -193,7 +197,13 @@ export async function assetLookup(
   const versions = await tx
     .select()
     .from(assetVersions)
-    .where(and(eq(assetVersions.orgId, orgId), inArray(assetVersions.assetId, ids)));
+    .where(
+      and(
+        eq(assetVersions.orgId, orgId),
+        inArray(assetVersions.assetId, ids),
+        isNull(assetVersions.deletedAt),
+      ),
+    );
   for (const a of rows) map.set(a.id, { asset: a, versions: new Map() });
   for (const v of versions) map.get(v.assetId)?.versions.set(v.version, v);
   return map;
@@ -509,7 +519,7 @@ export async function restorePublication(
         sourcePublicationId: source.id,
         requestId: input.requestId,
         reviewId: review?.id ?? null,
-        checks: source.checks,
+        checks: await checksNow(tx, source, manifest),
         manifest,
         pageCount: source.pageCount,
         byteSize: source.byteSize,
@@ -562,6 +572,16 @@ export async function restorePublication(
   });
 }
 
+/** What the checks say about a publication that somebody has gone back to, with the documents that its forms send now */
+async function checksNow(
+  tx: Tx,
+  { orgId, siteId, checks }: SitePublication,
+  manifest: PublicationManifest,
+) {
+  const { documentSections } = await loadFormCheckSettings(tx, orgId, siteId);
+  return checksOnReturn(checks ?? [], manifest, documentSections);
+}
+
 async function missingFiles(storage: ObjectStorage, manifest: PublicationManifest) {
   const keys = [
     ...Object.values(manifest.pages).map((f) => f.key),
@@ -600,6 +620,9 @@ export async function listPublications(
       .where(eq(sitePublications.siteId, siteId))
       .orderBy(desc(sitePublications.number))
       .limit(Math.min(Math.max(limit, 1), 100));
+    // Nobody looked at the checks when it went online, and a document may have been chosen since
+    const restored = rows.find((r) => r.id === site.live && r.kind === 'restore');
+    if (restored?.manifest) restored.checks = await checksNow(tx, restored, restored.manifest);
     const numbers = new Map(rows.map((r) => [r.id, r.number]));
     const missing = rows
       .map((r) => r.sourcePublicationId)

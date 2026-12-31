@@ -7,6 +7,8 @@ import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secrets';
 import {
+  assets,
+  assetVersions,
   auditEvents,
   emailOutbox,
   formDeliveries,
@@ -37,11 +39,22 @@ import {
   setWebhookPaused,
   updateFormSettings,
 } from '../services/forms';
-import { deleteAsset, uploadAsset } from '../services/assets';
-import { checkDraftForPublish, requestPublish } from '../services/publications';
+import {
+  deleteAsset,
+  deleteVersions,
+  getAsset,
+  replaceAsset,
+  uploadAsset,
+} from '../services/assets';
+import {
+  checkDraftForPublish,
+  listPublications,
+  requestPublish,
+  restorePublication,
+} from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
-import { createSite, getDraft } from '../services/sites';
+import { applyEdit, createSite, getDraft, updateSite } from '../services/sites';
 import {
   addressLink,
   answerAddress,
@@ -92,10 +105,22 @@ const deps = () => ({
   now: Date.now,
 });
 
-async function get(path: string, h = host) {
+async function get(path: string, h = host, headers: Record<string, string> = {}) {
   resetServeCacheForTests();
-  const res = await serveSite(new Request(`http://${h}${path}`), h, path, deps());
+  const req = new Request(`http://${h}${path}`, { headers });
+  const res = await serveSite(req, h, path.split('?')[0]!, deps());
   return res;
+}
+/** A page that the server writes itself, opened with a browser in this language */
+async function notice(path: string, browser?: string) {
+  const res = await get(path, host, browser ? { 'accept-language': browser } : {});
+  const html = await res.text();
+  return [
+    res.status,
+    /<html lang="(\w+)"/.exec(html)![1],
+    /<h1>(.*?)<\/h1><p>(.*?)<\/p>/.exec(html)!.slice(1).join(' / '),
+    />([^<]+)<\/a>/.exec(html)![1],
+  ];
 }
 
 /** 公開ページのフォームから送る（訪問者ごとに IP を変えて、回数制限を試験ごとに分ける） */
@@ -116,8 +141,9 @@ async function submit(
   return serveSite(req, host, path, deps());
 }
 
-async function seedDoc() {
+async function seedDoc(edit: (doc: ReturnType<typeof editFixtureDoc>) => void = () => undefined) {
   const doc = editFixtureDoc();
+  edit(doc);
   await withOrg(db, owner.ctx.orgId, async (tx) => {
     const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
     const number = site!.draftRevisionNumber + 1;
@@ -156,6 +182,21 @@ async function runJobs(types: string[], send?: Parameters<typeof createFormDeliv
   while (await w.runOnce()) {
     // 積まれたジョブを順に実行する
   }
+}
+
+/** Changes the draft, without publishing it */
+async function editForm(op: 'inquiry' | 'remove') {
+  const { document, revision } = await getDraft(owner.ctx, siteId);
+  const page = document.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+  const at = { pageId: page.id, sectionId: FORM };
+  await applyEdit(owner.ctx, siteId, {
+    baseRevisionId: revision.id,
+    ops: [
+      op === 'remove'
+        ? { op: 'remove_section', ...at }
+        : { op: 'update_section', ...at, changes: { props: { purpose: op } } },
+    ],
+  });
 }
 
 async function publishDraft() {
@@ -455,6 +496,8 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect((await get(`/_m/d/${valid}`, otherHost)).status).toBe(404);
     siteId = prevSite;
 
+    // A form that sends it holds it. The links that it has sent do not
+    await configure();
     await deleteAsset(owner.ctx, docId);
     expect((await get(`/_m/d/${valid}`)).status).toBe(404);
   });
@@ -628,6 +671,238 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     await submit(visitor(50));
     const ds = await deliveries();
     expect(ds.map((d) => d.channel)).toEqual(['notify_email']);
+  });
+});
+
+describe('a document that is gone although a form is to send it', () => {
+  /** Nobody can delete it while the form is there. It may have been deleted before that rule, or before the form came back */
+  const lose = (assetId: string, what: 'the asset' | 'the version') =>
+    withOrg(db, owner.ctx.orgId, (tx) =>
+      what === 'the asset'
+        ? tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, assetId))
+        : tx
+            .update(assetVersions)
+            .set({ deletedAt: new Date() })
+            .where(eq(assetVersions.assetId, assetId)),
+    );
+
+  it.each(['the asset', 'the version'] as const)(
+    'is not promised to anybody, and can be sent later (%s)',
+    async (what) => {
+      const docId = await uploadPdf();
+      await configure({ document: docId });
+      const email = uniqueEmail('visitor');
+      await submit({ name: 'Visitor', email });
+      await lose(docId, what);
+      await runJobs(['form.deliver']);
+      expect(await mailsTo(email, 'form_document')).toEqual([]);
+      const received = async () =>
+        (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+      const [delivery] = await received();
+      expect(delivery).toMatchObject({
+        channel: 'document_email',
+        status: 'failed',
+        lastError: { code: 'document_missing' },
+        sentAt: null,
+        canRetry: true,
+      });
+      const [document] = (await getFormSettings(owner.ctx, siteId)).documents;
+      expect(document).toMatchObject({ assetId: docId, missing: true });
+
+      await configure({ document: await uploadPdf('new.pdf') });
+      await retryDelivery(owner.ctx, siteId, delivery!.id);
+      await runJobs(['form.deliver']);
+      expect(await received()).toMatchObject([{ status: 'sent', lastError: null }]);
+      const [mail] = await mailsTo(email, 'form_document');
+      const link = /\/_m\/d\/\S+/.exec(mail!.bodyText)![0];
+      expect((await get(link)).status).toBe(200);
+    },
+  );
+
+  it.each(['the asset', 'the version'] as const)(
+    'is named before the site is published (%s)',
+    async (what) => {
+      const docId = await uploadPdf();
+      await configure({ document: docId });
+      const codes = async () =>
+        (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+      expect(await codes()).not.toContain('form_document_missing');
+      await lose(docId, what);
+      expect(await codes()).toContain('form_document_missing');
+    },
+  );
+
+  it('does not keep the documents of the other forms from being chosen', async () => {
+    const OTHER = 'sec_form000002';
+    await seedDoc((doc) => {
+      const { sections } = doc.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+      const form = JSON.stringify(sections.find((s) => s.id === FORM));
+      // The fields have IDs of their own
+      sections.push(JSON.parse(form.replaceAll('000001', '000002')));
+    });
+    /** Like the page, which names the documents of the other forms too: a form that is not named sends nothing */
+    const choose = async (sectionId: string, assetId: string | null) => {
+      const { documents } = await getFormSettings(owner.ctx, siteId);
+      const chosen = Object.fromEntries(documents.map((d) => [d.sectionId, d.assetId]));
+      if (assetId) chosen[sectionId] = assetId;
+      else delete chosen[sectionId];
+      const { settings } = await updateFormSettings(owner.ctx, siteId, { documents: chosen });
+      return Object.fromEntries(
+        settings.documents.map((d) => [d.sectionId, d.missing ? 'missing' : d.assetId]),
+      );
+    };
+    const [first, second, next] = [await uploadPdf(), await uploadPdf(), await uploadPdf()];
+    await choose(FORM, first);
+    await choose(OTHER, second);
+
+    await lose(first, 'the asset');
+    expect(await choose(OTHER, next)).toEqual({ [FORM]: 'missing', [OTHER]: next });
+    await lose(next, 'the asset');
+    expect(await choose(OTHER, null)).toEqual({ [FORM]: 'missing' });
+    // A file that is not there cannot be chosen anew
+    await expect(choose(OTHER, next)).rejects.toMatchObject({ code: 'not_found' });
+    expect(await choose(OTHER, second)).toEqual({ [FORM]: 'missing', [OTHER]: second });
+    expect(await choose(FORM, second)).toEqual({ [FORM]: second, [OTHER]: second });
+  });
+
+  it('is replaced by the current version if only the version is gone and the file is chosen again', async () => {
+    const docId = await uploadPdf();
+    await configure({ document: docId });
+    await replaceAsset(owner.ctx, docId, { bytes: PDF, filename: 'new.pdf' });
+    const again = async () => (await configure({ document: docId })).settings.documents;
+    // Somebody who changes something else does not send the new version by that
+    expect(await again()).toMatchObject([{ version: 1, latestVersion: 2, missing: false }]);
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx
+        .update(assetVersions)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(assetVersions.assetId, docId), eq(assetVersions.version, 1))),
+    );
+    expect((await getFormSettings(owner.ctx, siteId)).documents).toMatchObject([
+      { version: 1, missing: true },
+    ]);
+    expect(await again()).toMatchObject([{ version: 2, latestVersion: null, missing: false }]);
+  });
+
+  it('cannot come about while the form is online, even if the draft has lost it', async () => {
+    const docId = await uploadPdf();
+    await configure({ document: docId });
+    await editForm('inquiry');
+    expect((await getAsset(owner.ctx, docId)).usage).toMatchObject([
+      { siteId, location: '公開中のフォームで送る資料', form: '資料請求', version: 1 },
+    ]);
+    await expect(deleteAsset(owner.ctx, docId)).rejects.toMatchObject({ code: 'asset_in_form' });
+    await publishDraft();
+    await deleteAsset(owner.ctx, docId);
+  });
+});
+
+describe('a form that is online and not in the draft any more', () => {
+  const live = async () =>
+    (await listPublications(owner.ctx, siteId)).publications.find((p) => p.live)!;
+  const goBackTo = async (publicationId: string) =>
+    (await restorePublication(owner.ctx, siteId, { publicationId, requestId: randomUUID() }))
+      .publication;
+  const missing = (p: { checks: { code: string; message: string }[] }) =>
+    p.checks.filter((c) => c.code === 'form_document_missing').map((c) => c.message);
+  const save = async (documents: Record<string, string | null>) =>
+    (await updateFormSettings(owner.ctx, siteId, { documents })).settings;
+
+  it('says so when its document was deleted before somebody went back to it, and can be given another one', async () => {
+    const deleted = await uploadPdf();
+    await configure({ document: deleted });
+    await publishDraft();
+    const before = await live();
+    expect(missing(before)).toEqual([]);
+    await editForm('remove');
+    await publishDraft();
+    await deleteAsset(owner.ctx, deleted);
+
+    const NO_DOCUMENT = [
+      '「資料請求｜ヒカリ照明（架空）」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません',
+    ];
+    expect(missing(await goBackTo(before.id))).toEqual(NO_DOCUMENT);
+    expect(missing(await live())).toEqual(NO_DOCUMENT);
+    const email = uniqueEmail('visitor');
+    await submit({ name: 'Visitor', email });
+    await runJobs(['form.deliver']);
+    const received = async () =>
+      (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+    const [delivery] = await received();
+    expect(delivery).toMatchObject({ status: 'failed', lastError: { code: 'document_missing' } });
+
+    const settings = await getFormSettings(owner.ctx, siteId);
+    expect(settings.forms).toEqual([
+      expect.objectContaining({
+        sectionId: FORM,
+        heading: '資料請求',
+        pageTitle: '資料請求｜ヒカリ照明（架空）',
+        purpose: 'document_request',
+        hasRequiredEmail: true,
+        onlineOnly: true,
+      }),
+    ]);
+    expect(settings.documents).toMatchObject([{ sectionId: FORM, missing: true }]);
+
+    const next = await uploadPdf('new.pdf');
+    expect((await save({ [FORM]: next })).documents).toMatchObject([
+      { sectionId: FORM, assetId: next, missing: false },
+    ]);
+    expect(missing(await live())).toEqual([]);
+    await expect(deleteAsset(owner.ctx, next)).rejects.toMatchObject({ code: 'asset_in_form' });
+    await retryDelivery(owner.ctx, siteId, delivery!.id);
+    await runJobs(['form.deliver']);
+    expect(await received()).toMatchObject([{ status: 'sent' }]);
+  });
+
+  it('is not said to lack a document that somebody has chosen since', async () => {
+    const before = await live();
+    expect(missing(before)).toHaveLength(1);
+    await configure({ document: await uploadPdf() });
+    await editForm('remove');
+    await publishDraft();
+    expect(missing(await goBackTo(before.id))).toEqual([]);
+    expect(missing(await live())).toEqual([]);
+  });
+
+  it('goes on sending its document until somebody turns that off', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    await publishDraft();
+    await editForm('remove');
+    // Whoever does not know about it does not name it
+    expect((await save({})).documents).toMatchObject([{ assetId: document }]);
+    await updateSite(owner.ctx, siteId, { archived: true });
+    expect((await save({ [FORM]: null })).documents).toEqual([]);
+    await deleteAsset(owner.ctx, document);
+    await updateSite(owner.ctx, siteId, { archived: false });
+
+    // Once it is not online either, there is nothing to choose a document for
+    await publishDraft();
+    expect((await getFormSettings(owner.ctx, siteId)).forms).toEqual([]);
+    await expect(save({ [FORM]: await uploadPdf() })).rejects.toMatchObject({
+      code: 'form_not_found',
+    });
+  });
+
+  it('can have become another form in the draft, whose document does not keep others from being chosen', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    const forms = async () =>
+      (await getFormSettings(owner.ctx, siteId)).forms.map((f) => [f.purpose, !!f.onlineOnly]);
+    expect(await forms()).toEqual([['document_request', false]]);
+    await editForm('inquiry');
+    expect(await forms()).toEqual([
+      ['inquiry', false],
+      ['document_request', true],
+    ]);
+    const next = await uploadPdf();
+    expect((await save({ [FORM]: next })).documents).toMatchObject([{ assetId: next }]);
+    await publishDraft();
+    expect(await forms()).toEqual([['inquiry', false]]);
+    // The page may still name it
+    expect((await save({ [FORM]: next })).documents).toMatchObject([{ assetId: next }]);
+    await expect(save({ [FORM]: document })).rejects.toMatchObject({ code: 'form_not_found' });
   });
 });
 
@@ -1174,6 +1449,123 @@ describe('addresses that are told about messages', () => {
     await submit(visitor(360));
     const [sub] = (await submissions()).filter((s) => s.requesterEmail?.startsWith('visitor360'));
     expect(sub!.lang).toBe('ja');
+  });
+
+  it('a link to a document that no longer works says so in the language of the request', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    await submit(visitor(370));
+    const [sub] = await submissions();
+    const link = (seconds: number, version = 1) =>
+      `/_m/d/${signToken(DOCUMENT_TOKEN, {
+        s: sub!.id,
+        a: document,
+        v: version,
+        e: Math.floor(Date.now() / 1000) + seconds,
+      })}`;
+    const requestedIn = (lang: 'ja' | 'en' | 'ko' | null) =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.update(formSubmissions).set({ lang }).where(eq(formSubmissions.id, sub!.id)),
+      );
+    const EXPIRED = {
+      ja: [
+        410,
+        'ja',
+        'リンクの有効期限が切れました / お手数ですが、もう一度資料請求のフォームからお申し込みください。',
+        'トップページへ',
+      ],
+      en: [
+        410,
+        'en',
+        'This link has expired / Please request the document again with the form.',
+        'Go to the home page',
+      ],
+      ko: [
+        410,
+        'ko',
+        '링크의 유효 기간이 지났습니다 / 양식에서 자료를 다시 요청해 주세요.',
+        '홈페이지로',
+      ],
+    };
+    const MISSING = {
+      ja: [404, 'ja', '資料が見つかりません / リンクが正しいかご確認ください。', 'トップページへ'],
+      en: [
+        404,
+        'en',
+        'Document not found / Please check that the link is correct.',
+        'Go to the home page',
+      ],
+      ko: [404, 'ko', '자료를 찾을 수 없습니다 / 링크가 맞는지 확인해 주세요.', '홈페이지로'],
+    };
+    // The link is right, only the file has been deleted
+    const GONE = {
+      ja: [
+        404,
+        'ja',
+        'この資料はご覧いただけなくなりました / お手数ですが、もう一度資料請求のフォームからお申し込みください。',
+        'トップページへ',
+      ],
+      en: [
+        404,
+        'en',
+        'This document is no longer available / Please request the document again with the form.',
+        'Go to the home page',
+      ],
+      ko: [
+        404,
+        'ko',
+        '이 자료는 더 이상 제공되지 않습니다 / 양식에서 자료를 다시 요청해 주세요.',
+        '홈페이지로',
+      ],
+    };
+    // The next version is sent now. The file of the deleted one stays in the storage for a while
+    expect((await get(link(60))).status).toBe(200);
+    await replaceAsset(owner.ctx, document, { bytes: PDF, filename: 'new.pdf' });
+    await configure();
+    await configure({ document });
+    await deleteVersions(owner.ctx, document, [1]);
+    for (const lang of ['ja', 'en', 'ko'] as const) {
+      // Like the mail with the link, whatever the browser prefers
+      const other = lang === 'ko' ? 'en' : 'ko';
+      await requestedIn(lang);
+      expect(await notice(link(-1), other)).toEqual(EXPIRED[lang]);
+      expect(await notice(link(60), other)).toEqual(GONE[lang]);
+      // Nobody knows the request, or it is from before its language was recorded
+      expect(await notice('/_m/d/%zz', lang)).toEqual(MISSING[lang]);
+      expect(await notice(forged(link(60)), lang)).toEqual(MISSING[lang]);
+      await requestedIn(null);
+      expect(await notice(link(-1), lang)).toEqual(EXPIRED[lang]);
+      expect(await notice(link(60), lang)).toEqual(GONE[lang]);
+    }
+    expect((await get(link(60, 2))).status).toBe(200);
+    await configure();
+    await deleteAsset(owner.ctx, document);
+    expect(await notice(link(60, 2), 'ko')).toEqual(GONE.ko);
+    expect(await notice('/_m/d/x')).toEqual(MISSING.ja);
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.delete(formSubmissions).where(eq(formSubmissions.id, sub!.id)),
+    );
+    expect(await notice(link(-1), 'en-GB')).toEqual(EXPIRED.en);
+    expect(await notice(link(60), 'en-GB')).toEqual(MISSING.en);
+  });
+
+  it('a form that has gone meanwhile answers in the language of the page, else in that of the browser', async () => {
+    const GONE = {
+      ja: [
+        404,
+        'ja',
+        'フォームが見つかりません / ページを読み込み直してください。',
+        'トップページへ',
+      ],
+      en: [404, 'en', 'Form not found / Please reload the page.', 'Go to the home page'],
+      ko: [404, 'ko', '양식을 찾을 수 없습니다 / 페이지를 다시 불러와 주세요.', '홈페이지로'],
+    };
+    expect(await notice('/_m/f/sec_gone0001?l=ko', 'en')).toEqual(GONE.ko);
+    expect(await notice('/_m/f/sec_gone0001', 'en-US,en;q=0.9')).toEqual(GONE.en);
+    expect(await notice('/_m/f/sec_gone0001?l=xx', 'ko')).toEqual(GONE.ko);
+    expect(await notice('/_m/f/sec_gone0001')).toEqual(GONE.ja);
+    // A form that is there has the language of its page
+    expect((await notice(`/_m/f/${FORM}/done?l=ko`, 'ko')).slice(0, 2)).toEqual([200, 'ja']);
   });
 });
 

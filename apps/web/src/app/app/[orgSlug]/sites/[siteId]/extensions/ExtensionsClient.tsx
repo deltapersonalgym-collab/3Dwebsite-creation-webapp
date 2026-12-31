@@ -24,6 +24,7 @@ import { apiFetch, ApiError } from '@/lib/api-client';
 import type { PlanFeatureDetails } from '@/server/billing/entitlements';
 import { PLANS } from '@/server/billing/plans';
 import type { SettingIssue } from '@/server/services/extensions';
+import { Ties } from '../Ties';
 
 interface Permission {
   key: string;
@@ -662,6 +663,51 @@ function InstallationSection({
         />
       )}
     </SettingsSection>
+  );
+}
+
+/** The extensions of an archived site. They hear nothing more about it, but can still ask */
+export function ExtensionTies({
+  base,
+  installations,
+  canManage,
+}: {
+  base: string;
+  installations: (Pick<Installation['extension'], 'slug' | 'name' | 'official'> & {
+    id: string;
+    version: string;
+    effective: Installation['effective'];
+  })[];
+  canManage: boolean;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  return (
+    <Ties
+      title={t('extend.extensions.installed.region')}
+      note={t('sites.archived.extensions')}
+      mayCut={canManage}
+      ties={installations.map((i) => {
+        const name = ownText(locale, i)?.name ?? i.name;
+        return {
+          id: i.id,
+          name,
+          about: [
+            t('extend.extensions.installation.versionPrefix') + i.version,
+            t(EFFECTIVE[i.effective].label),
+          ],
+          question: {
+            title: t('extend.extensions.installation.deleteConfirm', { name }),
+            text: t('extend.extensions.installation.deleteText'),
+            action: t('common.delete'),
+          },
+          cut: async () => {
+            await apiFetch(`${base}/extensions/${i.id}`, { method: 'DELETE' });
+            return t('extend.extensions.installation.deleted', { name });
+          },
+        };
+      })}
+    />
   );
 }
 

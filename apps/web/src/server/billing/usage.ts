@@ -53,7 +53,8 @@ export async function usageCounts(tx: Tx, orgId: string): Promise<UsageCounts> {
   const [b] = await tx
     .select({ n: sql<string>`coalesce(sum(${assetVersions.size}), 0)` })
     .from(assetVersions)
-    .where(eq(assetVersions.orgId, orgId));
+    // Those without their file take up nothing
+    .where(and(eq(assetVersions.orgId, orgId), isNull(assetVersions.deletedAt)));
   return {
     sites: s?.n ?? 0,
     customDomains: d?.n ?? 0,

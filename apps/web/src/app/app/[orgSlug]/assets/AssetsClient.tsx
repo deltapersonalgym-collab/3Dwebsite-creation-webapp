@@ -15,11 +15,11 @@ import { Dialog, useConfirm } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { Notice } from '@/components/Notice';
 import { useUpgradePrompt } from '@/components/UpgradePrompt';
-import { useFormat, useT } from '@/i18n/client';
+import { useFormat, useLocale, useT } from '@/i18n/client';
 import { apiFetch, ApiError } from '@/lib/api-client';
 import { ACCEPT, KINDS, type Asset, type Kind } from './asset';
 import { Describe } from './Describe';
-import { Details } from './Details';
+import { DeleteText, Details } from './Details';
 import { Tile, UploadTile } from './Tile';
 import { pending, useUploads, type Upload } from './uploads';
 import { useFileDrop } from './useFileDrop';
@@ -87,6 +87,7 @@ export function AssetsClient({
   initial: string | null;
 }) {
   const t = useT();
+  const locale = useLocale();
   const format = useFormat();
   const router = useRouter();
   const api = `/api/v1/orgs/${orgId}/assets`;
@@ -218,19 +219,31 @@ export function AssetsClient({
     await uploads.add([file], { refuse, replaces: asset.id });
     refresh();
   };
-  const remove = async (asset: Asset) => {
+  const remove = async (asset: Asset, archived: Map<string, string>) => {
     const next = tile(asset.id)?.closest('li')?.nextElementSibling?.querySelector('button');
     const gone = await confirm.ask({
       title: t('content.assets.detail.deleteTitle', { name: asset.name }),
       text: (
         <>
-          <p>{t('content.assets.detail.deleteText')}</p>
-          {asset.kind === 'document' && <p>{t('content.assets.detail.deleteDocument')}</p>}
+          {archived.size > 0 && (
+            <p>
+              {t('content.assets.detail.deleteArchived', {
+                sites: new Intl.ListFormat(locale).format(
+                  [...archived.values()].map((name) => t('content.assets.detail.site', { name })),
+                ),
+              })}
+            </p>
+          )}
+          <DeleteText kind={asset.kind} />
         </>
       ),
       action: t('common.delete'),
       danger: true,
-      run: () => apiFetch(`${api}/${asset.id}`, { method: 'DELETE' }),
+      // Another site can use it by now. The request names those that the person has read about
+      run: () =>
+        apiFetch(`${api}/${asset.id}?archived=${[...archived.keys()].join()}`, {
+          method: 'DELETE',
+        }),
     });
     if (!gone) return;
     select(null);
@@ -262,7 +275,7 @@ export function AssetsClient({
       upload={list.find((u) => u.replaces === open.id && u.state !== 'done')}
       onChange={(next) => change(open.id, next)}
       onReplace={(file) => void replace(open, file)}
-      onDelete={() => void remove(open)}
+      onDelete={(archived) => void remove(open, archived)}
       onClose={closeDetails}
     />
   );

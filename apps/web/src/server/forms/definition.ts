@@ -1,7 +1,8 @@
 /** 公開版のフォームの定義と、送信内容の検証 */
 import { defaultLang, langPath, type SiteDocument, type SiteLang } from '@mirai/site-schema';
 import { FORM_STRINGS } from './strings';
-import type { PublishedForm, SubmittedField } from '../db/schema';
+import type { PublicationManifest, PublishedForm, SubmittedField } from '../db/schema';
+import { own } from '../own';
 
 export const PURPOSE_LABELS: Record<PublishedForm['purpose'], string> = {
   inquiry: 'お問い合わせ',
@@ -56,6 +57,12 @@ export function publishedForms(
     }
   }
   return out;
+}
+
+/** The published page with a form. Its title is the one that visitors see in their browser */
+export function pageOfForm(manifest: PublicationManifest, { pageSlug }: PublishedForm) {
+  const page = own(manifest.pages, pageSlug);
+  return { id: page?.pageId ?? '', title: page?.title ?? `/${pageSlug}` };
 }
 
 const MAX = { textarea: 5000, other: 300 } as const;

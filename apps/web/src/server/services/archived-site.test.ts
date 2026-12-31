@@ -35,6 +35,7 @@ import { updateAssetMeta, uploadAsset } from './assets';
 import type { OrgContext } from './context';
 import {
   addDomain,
+  connectedDomains,
   createCertHandler,
   removeDomain,
   setPrimaryDomain,
@@ -538,6 +539,13 @@ const STAYS: Row[] = [
   ['read the changes of facts', (a) => listFactSyncs(a.ctx, a.siteId)],
   ['read the extensions', (a) => listInstallations(a.ctx, a.siteId)],
   ['read the shares', (a) => listShares(a.ctx, a.siteId)],
+  [
+    'read the domains',
+    async (a) =>
+      expect(await connectedDomains(a.ctx, a.siteId)).toEqual([
+        { id: a.domainId, hostname: a.hostname, isPrimary: false, successor: null },
+      ]),
+  ],
   ['read the publications', (a) => listPublications(a.ctx, a.siteId)],
   ['read the check before a publication', (a) => checkDraftForPublish(a.ctx, a.siteId)],
   [

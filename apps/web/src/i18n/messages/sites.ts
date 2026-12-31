@@ -56,7 +56,7 @@ export const sites = defineMessages({
       title: '「{name}」をアーカイブしますか',
       text: '公開中のページは表示されなくなります。サイトの内容は残り、あとで元に戻せます。元に戻すと、同じ内容でもう一度公開されます。',
       domains:
-        '独自ドメインは、アーカイブしたサイトにつないだままでも数に入ります。外すときは、先に「公開」の画面で外してください。',
+        '独自ドメインは、アーカイブしたサイトにつないだままでも数に入ります。アーカイブの後でも、「公開」の画面で外せます。',
       confirm: 'アーカイブする',
       done: '「{name}」をアーカイブしました',
     },
@@ -70,6 +70,11 @@ export const sites = defineMessages({
       at: '{when}にアーカイブ',
       restore: '元に戻す',
       restoreOf: '{name}を元に戻す',
+      domains: 'アーカイブ中も、サイトにつながったままで、プランの独自ドメインの数に入ります。',
+      domainGoes: 'サイトを元に戻しても、このドメインでは開けません。',
+      shares: 'アーカイブ中は開けません。サイトを元に戻すと、期限まではまた開けます。',
+      shareGoes: 'サイトを元に戻しても、送ったリンクは開けません。',
+      extensions: '有効な拡張は、アーカイブ中も、許可した範囲でサイトの情報を読み取れます。',
     },
   },
   en: {
@@ -126,7 +131,7 @@ export const sites = defineMessages({
       title: 'Archive “{name}”?',
       text: 'Its public pages go offline. The content is kept, and you can restore the site later. Restoring publishes the same content again.',
       domains:
-        'A custom domain still counts while it is connected to an archived site. To free it, remove it on the Publish page first.',
+        'A custom domain still counts while it is connected to an archived site. You can remove it on the Publish page, also after archiving.',
       confirm: 'Archive site',
       done: '“{name}” is archived',
     },
@@ -140,6 +145,14 @@ export const sites = defineMessages({
       at: 'Archived on {when}',
       restore: 'Restore',
       restoreOf: 'Restore {name}',
+      domains:
+        'They stay connected to the archived site and count toward the custom domains in your plan.',
+      domainGoes: 'If you restore the site later, it will not open under this domain.',
+      shares:
+        'They do not open while the site is archived. Once you restore it, they work again until they expire.',
+      shareGoes: 'The link will not work again, even if you restore the site.',
+      extensions:
+        'While the site is archived, active extensions can still read what you have allowed them to.',
     },
   },
   ko: {
@@ -196,7 +209,7 @@ export const sites = defineMessages({
       title: '“{name}” 사이트를 보관 처리할까요?',
       text: '공개 중인 페이지가 더 이상 표시되지 않습니다. 사이트 내용은 남아 있고 나중에 되돌릴 수 있습니다. 되돌리면 같은 내용으로 다시 공개됩니다.',
       domains:
-        '커스텀 도메인은 보관 처리한 사이트에 연결되어 있어도 개수에 포함됩니다. 해제하려면 먼저 “공개” 화면에서 해제하세요.',
+        '커스텀 도메인은 보관 처리한 사이트에 연결되어 있어도 개수에 포함됩니다. 보관 처리한 뒤에도 “공개” 화면에서 제거할 수 있습니다.',
       confirm: '보관 처리하기',
       done: '“{name}” 사이트를 보관 처리했습니다',
     },
@@ -210,6 +223,14 @@ export const sites = defineMessages({
       at: '{when} 보관 처리',
       restore: '되돌리기',
       restoreOf: '{name} 되돌리기',
+      domains:
+        '보관 처리한 뒤에도 사이트에 연결되어 있으며, 요금제의 커스텀 도메인 수에 포함됩니다.',
+      domainGoes: '사이트를 되돌려도 이 도메인으로는 열 수 없습니다.',
+      shares:
+        '보관 처리한 동안에는 열 수 없습니다. 사이트를 되돌리면 기한이 끝날 때까지 다시 열 수 있습니다.',
+      shareGoes: '사이트를 되돌려도, 보낸 링크는 다시 열 수 없습니다.',
+      extensions:
+        '활성 상태인 확장은 보관 처리한 뒤에도 허용한 범위에서 사이트 정보를 읽을 수 있습니다.',
     },
   },
 });

@@ -1,19 +1,27 @@
 import { randomBytes } from 'node:crypto';
 import { domainToASCII } from 'node:url';
-import { and, desc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { enforceLimit } from '../billing/usage';
 import { commaList, getConfig } from '../config';
 import type { Database } from '../db/client';
-import { jobs, siteDomains, sites, type DomainProblem, type SiteDomain } from '../db/schema';
+import {
+  jobs,
+  organizations,
+  siteDomains,
+  sites,
+  type DomainProblem,
+  type Site,
+  type SiteDomain,
+} from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
+import { removeCertificatesLater } from '../domains/cert-removal';
 import { CertError, getCertProvider, type CertProvider } from '../domains/certs';
 import { DnsError, getDnsLookup, type DnsLookup } from '../domains/dns';
 import { notFound } from '../errors';
 import { refusal, rule } from '../i18n-errors';
 import { enqueueJob } from '../jobs/queue';
 import type { JobHandler } from '../jobs/worker';
-import { log } from '../log';
 import { requestPublic } from '../net/public-request';
 import { alertOnJobFailure } from '../ops/alerts';
 import { hostRulesFromEnv, isIpLiteral } from '../publish/hosts';
@@ -180,11 +188,47 @@ async function loadDomain(tx: Tx, ctx: OrgContext, siteId: string, domainId: str
   return d;
 }
 
+/** The domains of a site, the oldest first */
+const domainsOf = (tx: Tx, { orgId, siteId }: Pick<SiteDomain, 'orgId' | 'siteId'>) =>
+  tx
+    .select()
+    .from(siteDomains)
+    .where(
+      and(
+        eq(siteDomains.siteId, siteId),
+        eq(siteDomains.orgId, orgId),
+        ne(siteDomains.status, 'released'),
+      ),
+    )
+    .orderBy(asc(siteDomains.createdAt), asc(siteDomains.id));
+
+/**
+ * Which domain becomes the main one when `leaving` goes: the oldest other one in service. With none, visitors of every
+ * domain would be sent on to the address at voxigon. A site that has no main domain now keeps it that way.
+ */
+const successorOf = (leaving: SiteDomain, all: SiteDomain[]) =>
+  (leaving.isPrimary && all.find((d) => d.id !== leaving.id && d.status === 'active')) || null;
+
+/**
+ * @param gone The domain as it was before it left its site, which has to be locked
+ * @returns The hostname of the new main domain, if there is a new one
+ */
+async function passOnPrimary(tx: Tx, gone: SiteDomain): Promise<string | null> {
+  const next = successorOf(gone, await domainsOf(tx, gone));
+  if (!next) return null;
+  await tx
+    .update(siteDomains)
+    .set({ isPrimary: true, updatedAt: new Date() })
+    .where(eq(siteDomains.id, next.id));
+  return next.hostname;
+}
+
 export interface PublishSettings {
   subdomain: string;
   subdomainUrl: string;
   sitesBaseDomain: string;
-  domains: DomainView[];
+  /** With the hostname that becomes the main domain when this one goes */
+  domains: (DomainView & { successor: string | null })[];
   certDriver: string;
   certSimulated: boolean;
 }
@@ -197,20 +241,32 @@ export async function getPublishSettings(
   const c = getConfig();
   return inOrg(ctx, async (tx) => {
     const site = await activeSite(tx, ctx, siteId);
-    const rows = await tx
-      .select()
-      .from(siteDomains)
-      .where(and(eq(siteDomains.siteId, siteId), ne(siteDomains.status, 'released')))
-      .orderBy(siteDomains.createdAt);
+    const rows = await domainsOf(tx, { orgId: ctx.orgId, siteId });
     return {
       subdomain: site.subdomain,
       subdomainUrl: siteUrl(`${site.subdomain}.${c.SITES_BASE_DOMAIN}`),
       sitesBaseDomain: c.SITES_BASE_DOMAIN,
-      domains: rows.map((d) => toView(d, site.subdomain)),
+      domains: rows.map((d) => ({
+        ...toView(d, site.subdomain),
+        successor: successorOf(d, rows)?.hostname ?? null,
+      })),
       certDriver: c.CERT_DRIVER,
       certSimulated: c.CERT_DRIVER === 'simulated',
     };
   });
+}
+
+/** What an archived site is still connected to. Its domains count in the plan until somebody removes them */
+export async function connectedDomains(ctx: OrgContext, siteId: string) {
+  requirePermission(ctx, 'site.view');
+  if (!isUuid(siteId)) throw notFound('サイト');
+  const rows = await inOrg(ctx, (tx) => domainsOf(tx, { orgId: ctx.orgId, siteId }));
+  return rows.map((d) => ({
+    id: d.id,
+    hostname: d.hostname,
+    isPrimary: d.isPrimary,
+    successor: successorOf(d, rows)?.hostname ?? null,
+  }));
 }
 
 /**
@@ -418,37 +474,66 @@ export async function verifyDomain(
   }
 
   const provider = getCertProvider();
+  const holders = (tx: Tx) =>
+    tx
+      .select()
+      .from(siteDomains)
+      .where(
+        and(
+          eq(siteDomains.hostname, before.d.hostname),
+          inArray(siteDomains.status, ['verified', 'active']),
+          ne(siteDomains.id, before.d.id),
+        ),
+      );
   const d = await inOrg(ctx, async (tx) => {
+    // The site that has the name so far may get another main domain, so it stands still too. Always in this order, and
+    // before the domains, so that two changes, or a change and a deletion, never wait for each other
+    await asSystemWithin(tx, async () => {
+      const others = await holders(tx);
+      await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(inArray(organizations.id, [ctx.orgId, ...others.map((r) => r.orgId)]))
+        .orderBy(asc(organizations.id))
+        .for('key share');
+      await tx
+        .select({ id: sites.id })
+        .from(sites)
+        .where(inArray(sites.id, [siteId, ...others.map((r) => r.siteId)]))
+        .orderBy(asc(sites.id))
+        .for('update');
+    });
+    await activeSite(tx, ctx, siteId);
     const d = await loadDomain(tx, ctx, siteId, domainId);
     if (d.status !== 'pending') return d;
     const now = new Date();
     // 同じホスト名の配信中・確認済みの登録（他の組織・他のサイト）を、同じトランザクションで手放させる
     const released = await asSystemWithin(tx, async () => {
-      const rows = await tx
-        .update(siteDomains)
-        .set({
-          status: 'released',
-          isPrimary: false,
-          releasedAt: now,
-          releasedReason: 'verified_elsewhere',
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(siteDomains.hostname, d.hostname),
-            inArray(siteDomains.status, ['verified', 'active']),
-            ne(siteDomains.id, d.id),
-          ),
-        )
-        .returning();
+      const rows = await holders(tx).for('update');
       for (const r of rows) {
+        await tx
+          .update(siteDomains)
+          .set({
+            status: 'released',
+            isPrimary: false,
+            releasedAt: now,
+            releasedReason: 'verified_elsewhere',
+            updatedAt: now,
+          })
+          .where(eq(siteDomains.id, r.id));
+        const newPrimary = await passOnPrimary(tx, r);
         await recordAudit(tx, {
           orgId: r.orgId,
           actorUserId: null,
           action: 'domain.released',
           targetType: 'site',
           targetId: r.siteId,
-          data: { domainId: r.id, hostname: r.hostname, reason: 'verified_elsewhere' },
+          data: {
+            domainId: r.id,
+            hostname: r.hostname,
+            reason: 'verified_elsewhere',
+            newPrimary,
+          },
         });
       }
       return rows;
@@ -531,14 +616,22 @@ export async function setPrimaryDomain(
 
 /**
  * ドメインを同じ組織の別のサイトへ付け替える。所有確認・証明書はそのまま引き継ぎ、すぐに付け替え先を配信する。
+ * `newPrimary` is the domain that the site it leaves has got as its main one instead.
  */
-export async function moveDomain(ctx: OrgContext, siteId: string, domainId: string, raw: unknown) {
+export async function moveDomain(
+  ctx: OrgContext,
+  siteId: string,
+  domainId: string,
+  raw: unknown,
+): Promise<DomainView & { newPrimary: string | null }> {
   requirePermission(ctx, 'site.publish');
-  const { siteId: targetId } = z.object({ siteId: z.uuid() }).parse(raw);
+  const { siteId: targetId } = z.object({ siteId: z.uuid().toLowerCase() }).parse(raw);
   if (targetId === siteId) throw refusal(400, 'domain_move_target');
   return inOrg(ctx, async (tx) => {
-    await lockSite(tx, ctx, siteId);
-    const target = await lockSite(tx, ctx, targetId);
+    // Always in the same order, so that two changes never wait for each other
+    const locked = new Map<string, Site>();
+    for (const id of [siteId, targetId].sort()) locked.set(id, await lockSite(tx, ctx, id));
+    const target = locked.get(targetId)!;
     const d = await loadDomain(tx, ctx, siteId, domainId);
     // 付け替え先に同じホスト名の登録（未確認など）があれば整理する
     await tx
@@ -563,6 +656,7 @@ export async function moveDomain(ctx: OrgContext, siteId: string, domainId: stri
       .returning();
     // 付け替え先に主ドメインがなく、HTTPS 確認済みなら主にする
     if (moved!.status === 'active') await ensurePrimary(tx, targetId, moved!.id);
+    const newPrimary = await passOnPrimary(tx, d);
     const [final] = await tx.select().from(siteDomains).where(eq(siteDomains.id, d.id));
     await recordAudit(tx, {
       orgId: ctx.orgId,
@@ -570,9 +664,9 @@ export async function moveDomain(ctx: OrgContext, siteId: string, domainId: stri
       action: 'domain.move',
       targetType: 'site',
       targetId: targetId,
-      data: { domainId: d.id, hostname: d.hostname, fromSiteId: siteId },
+      data: { domainId: d.id, hostname: d.hostname, fromSiteId: siteId, newPrimary },
     });
-    return toView(final!, target.subdomain);
+    return { ...toView(final!, target.subdomain), newPrimary };
   });
 }
 
@@ -591,10 +685,17 @@ async function ensurePrimary(tx: Tx, siteId: string, domainId: string) {
     await tx.update(siteDomains).set({ isPrimary: true }).where(eq(siteDomains.id, domainId));
 }
 
-/** ドメインを外す（すぐに配信しなくなる）。証明書の削除は後から試みる */
-export async function removeDomain(ctx: OrgContext, siteId: string, domainId: string) {
+/**
+ * ドメインを外す（すぐに配信しなくなる）。証明書の削除は後から試みる
+ * @returns `newPrimary` is the domain that has become the main one instead
+ */
+export async function removeDomain(
+  ctx: OrgContext,
+  siteId: string,
+  domainId: string,
+): Promise<{ removed: true; newPrimary: string | null }> {
   requirePermission(ctx, 'site.publish');
-  const d = await inOrg(ctx, async (tx) => {
+  return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId, { evenArchived: true });
     const d = await loadDomain(tx, ctx, siteId, domainId);
     await tx
@@ -607,38 +708,18 @@ export async function removeDomain(ctx: OrgContext, siteId: string, domainId: st
         updatedAt: new Date(),
       })
       .where(eq(siteDomains.id, d.id));
+    const newPrimary = await passOnPrimary(tx, d);
+    if (d.status !== 'pending') await removeCertificatesLater(tx, [d.hostname]);
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
       action: 'domain.remove',
       targetType: 'site',
       targetId: siteId,
-      data: { domainId: d.id, hostname: d.hostname },
+      data: { domainId: d.id, hostname: d.hostname, newPrimary },
     });
-    return d;
+    return { removed: true, newPrimary };
   });
-  if (d.status !== 'pending') {
-    // 他のサイトで同じホスト名を配信していなければ、証明書も外す
-    const stillUsed = await withSystem(ctx.db, (sys) =>
-      sys
-        .select({ id: siteDomains.id })
-        .from(siteDomains)
-        .where(
-          and(
-            eq(siteDomains.hostname, d.hostname),
-            inArray(siteDomains.status, ['verified', 'active']),
-          ),
-        ),
-    );
-    if (stillUsed.length === 0) {
-      await getCertProvider()
-        .remove(d.hostname)
-        .catch((err) =>
-          log.warn('domain.cert_remove_failed', { hostname: d.hostname, error: String(err) }),
-        );
-    }
-  }
-  return { removed: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -835,8 +916,8 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
       }
       // 時間をおいて再確認する
       const delay = CHECK_DELAYS_S[Math.min(n, CHECK_DELAYS_S.length - 1)]!;
-      await withOrg(db, orgId, async (tx) => {
-        await tx
+      return withOrg(db, orgId, async (tx) => {
+        const { rowCount } = await tx
           .update(siteDomains)
           .set({
             lastError: problem,
@@ -845,11 +926,21 @@ export function createCertHandler(options: CertHandlerOptions = {}): JobHandler 
             updatedAt: new Date(),
           })
           .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')));
+        if (!rowCount) return cameTooLate(tx, d);
         await queueLook(tx, d, { n: n + 1, round }, delay);
+        return { domainId: d.id, state: 'pending', next: delay };
       });
-      return { domainId: d.id, state: 'pending', next: delay };
     },
   };
+}
+
+/**
+ * The domain was removed, or went with its organization, while the service was asked for its certificate. What was
+ * removed then may be back now.
+ */
+async function cameTooLate(tx: Tx, d: SiteDomain) {
+  await removeCertificatesLater(tx, [d.hostname]);
+  return { skipped: 'gone' };
 }
 
 async function finishCert(
@@ -861,7 +952,9 @@ async function finishCert(
   detail: Record<string, unknown>,
 ) {
   const now = new Date();
-  await withOrg(db, d.orgId, async (tx) => {
+  return withOrg(db, d.orgId, async (tx) => {
+    // Two domains of a site can get their certificates at the same moment. Only one of them becomes the main one
+    await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, d.siteId)).for('update');
     const [updated] = await tx
       .update(siteDomains)
       .set(
@@ -887,18 +980,18 @@ async function finishCert(
       )
       .where(and(eq(siteDomains.id, d.id), eq(siteDomains.status, 'verified')))
       .returning();
-    if (updated && state === 'issued') await ensurePrimary(tx, d.siteId, d.id);
-    if (updated)
-      await recordAudit(tx, {
-        orgId: d.orgId,
-        actorUserId: null,
-        action: state === 'issued' ? 'domain.active' : 'domain.cert_failed',
-        targetType: 'site',
-        targetId: d.siteId,
-        data: { domainId: d.id, hostname: d.hostname },
-      });
+    if (!updated) return cameTooLate(tx, d);
+    if (state === 'issued') await ensurePrimary(tx, updated.siteId, d.id);
+    await recordAudit(tx, {
+      orgId: d.orgId,
+      actorUserId: null,
+      action: state === 'issued' ? 'domain.active' : 'domain.cert_failed',
+      targetType: 'site',
+      targetId: updated.siteId,
+      data: { domainId: d.id, hostname: d.hostname },
+    });
+    return { domainId: d.id, state };
   });
-  return { domainId: d.id, state };
 }
 
 export const certHandler = createCertHandler();

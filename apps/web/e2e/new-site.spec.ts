@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiSignUp, expectNoHorizontalOverflow, ownAddress, SiteApi, snap } from './helpers';
+import {
+  apiSignUp,
+  expectNoHorizontalOverflow,
+  ownAddress,
+  SiteApi,
+  snap,
+  withE2eDb,
+} from './helpers';
 import { openTemplate, Studio } from './studio';
 
 // A new site from a template, and the list of sites with a picture of each one (T-115).
@@ -223,4 +230,86 @@ test('an archived site at its old addresses says so, keeps its inquiries readabl
   await expect(receiving).toBeVisible();
   await page.goto(base);
   await new Studio(page).ready();
+});
+
+test('an archived site can be cut off from its domains, its shares and its extensions', async ({
+  page,
+  request,
+}) => {
+  const { org } = await apiSignUp(request, 'Kiln 接続');
+  await page.context().addCookies((await request.storageState()).cookies);
+  const site = await SiteApi.create(request, org.id, 'Kiln');
+  const base = `/app/${org.slug}/sites/${site.siteId}`;
+  const api = `/api/v1/orgs/${org.id}/sites/${site.siteId}`;
+  const rand = Math.random().toString(36).slice(2, 8);
+  const [main, other] = ['www', 'shop'].map((n) => `${n}-${rand}.example.com`) as [string, string];
+  await withE2eDb(async (c) => {
+    for (const [i, hostname] of [main, other].entries())
+      await c.query(
+        `insert into site_domains (org_id, site_id, hostname, verification_token, status, cert_status, is_primary)
+         values ($1, $2, $3, $4, 'active', 'issued', $5)`,
+        [org.id, site.siteId, hostname, `voxigon-verify-${hostname}`, i === 0],
+      );
+  });
+  const share = await request.post(`${api}/shares`, {
+    data: { label: '確認用', emails: ['client@example.com'] },
+  });
+  expect(share.status(), await share.text()).toBe(201);
+  const catalog = await request.get(`${api}/extensions/catalog`);
+  const slack = ((await catalog.json()).extensions as { extensionId: string; slug: string }[]).find(
+    (e) => e.slug === 'voxigon.slack-notify',
+  )!;
+  const installed = await request.post(`${api}/extensions`, {
+    data: {
+      extensionId: slack.extensionId,
+      acceptedPermissions: ['forms.read'],
+      settings: { webhookUrl: 'https://hooks.slack.com/services/T000/B000/xyz' },
+    },
+  });
+  expect(installed.status(), await installed.text()).toBe(200);
+  expect((await request.patch(api, { data: { archived: true } })).status()).toBe(200);
+
+  await page.goto(`${base}/publish`);
+  const domains = page.getByRole('region', { name: '独自ドメイン' });
+  await expect(domains.getByRole('listitem')).toHaveCount(2);
+  const shares = page.getByRole('region', { name: '限定共有' });
+  await expect(shares.getByRole('listitem')).toContainText('client@example.com');
+  await expectNoHorizontalOverflow(page);
+  await snap(page, 'site-archived-ties', { mobile: true });
+  await domains
+    .getByRole('listitem')
+    .filter({ hasText: main })
+    .getByRole('button', { name: '外す' })
+    .click();
+  const remove = page.getByRole('dialog', { name: `${main}を外しますか？` });
+  await expect(remove).toContainText('サイトを元に戻しても、このドメインでは開けません。');
+  await expect(remove).toContainText(`主ドメインは${other}に変わります。`);
+  await remove.getByRole('button', { name: '外す' }).click();
+  await expect(domains.getByRole('status')).toHaveText(
+    `${main}を外しました。主ドメインは${other}に変わりました。`,
+  );
+  await expect(domains.getByRole('listitem')).toHaveCount(1);
+  await expect(domains.getByRole('listitem')).toContainText('主ドメイン');
+
+  // What was said stays when the last one has gone
+  await shares.getByRole('button', { name: '共有を取り消す' }).click();
+  const revoke = page.getByRole('dialog', { name: '「確認用」の共有を取り消しますか？' });
+  await revoke.getByRole('button', { name: '共有を取り消す' }).click();
+  await expect(shares.getByRole('status')).toHaveText('共有を取り消しました');
+  await expect(shares.getByRole('listitem')).toHaveCount(0);
+
+  await page.getByRole('link', { name: '拡張', exact: true }).click();
+  const extensions = page.getByRole('region', { name: '導入済みの拡張' });
+  await expect(extensions.getByRole('listitem')).toContainText('Slackに問い合わせを通知');
+  await extensions.getByRole('button', { name: '削除' }).click();
+  const uninstall = page.getByRole('dialog', {
+    name: '「Slackに問い合わせを通知」を削除しますか？',
+  });
+  await uninstall.getByRole('button', { name: '削除' }).click();
+  await expect(extensions.getByRole('status')).toHaveText(
+    '「Slackに問い合わせを通知」を削除しました',
+  );
+  await page.reload();
+  await expect(page.getByRole('button', { name: '元に戻す' })).toBeVisible();
+  await expect(extensions).toHaveCount(0);
 });

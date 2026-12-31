@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTemplate } from '@/templates';
 import { startBilling, type BillingFixture } from '../../../test/billing-fixture';
 import { createOwner, PNG_1x1 } from '../../../test/factories';
-import { auditEvents } from '../db/schema';
+import { inAnotherTransaction } from '../../../test/parallel';
+import { assets, auditEvents } from '../db/schema';
 import { deleteAsset, replaceAsset, uploadAsset } from './assets';
 import { grantManualPlan } from './billing';
 import { inOrg, type OrgContext } from './context';
@@ -118,6 +119,18 @@ describe('a site from a document', () => {
     await refused(ctx, made(own, 2), missing);
     await replaceAsset(ctx, own, { bytes: PNG_1x1, filename: 'photo.png' });
     await createSite(ctx, { name: 'Test', document: made(own, 2) });
+  });
+
+  it('finds out when one of its files is just being deleted', async () => {
+    const ctx = await owner();
+    const own = await picture(ctx);
+    const deleting = await inAnotherTransaction(b.db, (tx) =>
+      tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, own)),
+    );
+    const creating = refused(ctx, made(own), { status: 400, code: 'asset_missing' });
+    await deleting.blocksSomebody();
+    await deleting.commit();
+    await creating;
   });
 
   it('needs room in the plan for the site and for its languages', async () => {
