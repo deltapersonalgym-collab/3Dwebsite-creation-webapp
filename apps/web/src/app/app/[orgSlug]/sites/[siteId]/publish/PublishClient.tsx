@@ -211,7 +211,7 @@ export function PublishClient({
         acts={acts}
         base={base}
         settings={settings.data}
-        sites={sites.data?.sites.filter((s) => s.id !== siteId) ?? []}
+        sites={sites.data?.sites.filter((s) => s.id !== siteId && !s.suspendedAt) ?? []}
         canPublish={canPublish}
         reload={settings.reload}
       />

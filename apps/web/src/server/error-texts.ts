@@ -70,6 +70,8 @@ export const SERVER_ERRORS = defineMessages({
     domain_is_subdomain: '{base}のサブドメインは、「サブドメイン」の欄で変更してください',
     domain_not_active: 'HTTPSで表示できることを確認したドメインだけを主ドメインにできます',
     domain_move_target: '付け替え先のサイトを選んでください',
+    domain_target_suspended:
+      '運営者がサイト「{site}」の公開を停止しているため、付け替えられません。ほかのサイトを選んでください',
     domain_suspended:
       'このドメインは、運営者が公開を停止しているサイト「{site}」のものです（理由：{reason}）。停止が解除されるまで、ほかのサイトには使えません。「問い合わせ」からご相談ください',
     too_many_domains: '1つのサイトに追加できるドメインは{max}件までです',
@@ -232,6 +234,8 @@ export const SERVER_ERRORS = defineMessages({
     domain_is_subdomain: 'Change the subdomain of {base} under “Subdomain”.',
     domain_not_active: 'Only a domain that works over HTTPS can be the primary domain.',
     domain_move_target: 'Choose the site that gets the domain.',
+    domain_target_suspended:
+      'The operator has taken “{site}” offline, so the domain can’t be moved there. Choose another site.',
     domain_suspended:
       'This domain belongs to “{site}”, which the operator has taken offline (reason: {reason}). No other site can use it in the meantime. Write to us on the Support page.',
     too_many_domains: 'A site can have up to {max} domains.',
@@ -390,6 +394,8 @@ export const SERVER_ERRORS = defineMessages({
     domain_is_subdomain: '{base}의 서브도메인은 “서브도메인”에서 변경해 주세요.',
     domain_not_active: 'HTTPS로 표시되는 것을 확인한 도메인만 기본 도메인으로 지정할 수 있습니다.',
     domain_move_target: '도메인을 옮길 사이트를 선택해 주세요.',
+    domain_target_suspended:
+      '운영자가 사이트 “{site}”의 공개를 중지해 도메인을 옮길 수 없습니다. 다른 사이트를 선택해 주세요.',
     domain_suspended:
       '운영자가 공개를 중지한 사이트 “{site}”의 도메인입니다(사유: {reason}). 중지가 해제될 때까지 다른 사이트에 사용할 수 없습니다. “문의” 화면에서 문의해 주세요.',
     too_many_domains: '사이트 하나에 추가할 수 있는 도메인은 {max}개까지입니다.',

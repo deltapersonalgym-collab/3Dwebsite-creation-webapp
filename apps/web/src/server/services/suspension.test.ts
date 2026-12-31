@@ -451,6 +451,18 @@ describe('a site that the operator has stopped', () => {
       await moveDomain(a.ctx, a.siteId, domain.id, { siteId: a.otherId });
     });
 
+    it('and gets none from another site, whose address would close with it', async () => {
+      const a = await arrange();
+      const hostname = a.hosts[1]!;
+      await stopSite(operator, a.otherId, REASON);
+      const move = () => moveDomain(a.ctx, a.siteId, a.domainId, { siteId: a.otherId });
+      await expect(move()).rejects.toMatchObject({ status: 409, code: 'domain_target_suspended' });
+      await expect(move()).rejects.toThrow('「Shop」');
+      expect((await ask(hostname)).status).toBe(200);
+      await resumeSite(operator, a.otherId);
+      await move();
+    });
+
     it('but not one that it had given away before, or that somebody else shows to be theirs', async () => {
       const a = await arrange();
       const hostname = a.hosts[1]!;

@@ -586,6 +586,8 @@ export async function moveDomain(ctx: OrgContext, siteId: string, domainId: stri
   return inOrg(ctx, async (tx) => {
     await lockSite(tx, ctx, siteId);
     const target = await lockSite(tx, ctx, targetId);
+    // Visitors of a domain that works would find a closed page there
+    if (target.suspendedAt) throw refusal(409, 'domain_target_suspended', { site: target.name });
     const d = await loadDomain(tx, ctx, siteId, domainId);
     await assertDomainFree(tx, ctx, targetId, d.hostname);
     // 付け替え先に同じホスト名の登録（未確認など）があれば整理する

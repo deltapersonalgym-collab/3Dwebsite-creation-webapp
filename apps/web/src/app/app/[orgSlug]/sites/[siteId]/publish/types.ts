@@ -142,6 +142,8 @@ export interface PublishSettings {
 export interface SiteSummary {
   id: string;
   name: string;
+  /** The operator has stopped it */
+  suspendedAt: string | null;
 }
 export interface Share {
   id: string;
