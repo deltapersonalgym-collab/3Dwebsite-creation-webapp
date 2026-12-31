@@ -139,6 +139,9 @@ export function* runsOf(html: string): Generator<Run> {
 /** Names for screen readers, and messages of the preview. */
 const UNSEEN: readonly string[] = [
   'hotspots',
+  'loading',
+  'failed',
+  'shown',
   'hintSteps',
   'hintRotate',
   'modelErrorPoster',
