@@ -12,6 +12,7 @@ import { signUp } from './accounts';
 import type { OrgContext } from './context';
 import { requireOperator } from './extension-review';
 import { opsCustomerDetail, opsListCustomers } from './ops-customers';
+import { createShare } from './shares';
 import { createSite } from './sites';
 import { disableAccount, stopSite } from './suspension';
 
@@ -83,6 +84,19 @@ describe('the search for a customer', () => {
     expect(await found(`https://${domain}/`)).toEqual([]);
     await addDomainTo(ctx, site.id, domain, { status: 'verified' });
     expect(await found(`https://${domain}/menu`)).toEqual([org.id]);
+  });
+
+  it('finds it by the address of a shared draft, and says which site an address belongs to', async () => {
+    const { ctx, org } = await createOwner(db, { orgName: `Kiln ${code()}` });
+    const { site } = await createSite(ctx, { name: 'Teahouse' });
+    await createSite(ctx, { name: 'Other' });
+    const { url } = await createShare(ctx, site.id, { label: 'Press', emails: [uniqueEmail()] });
+    for (const q of [url, `${url}/menu`, `https://${site.subdomain}.sites.localhost/`]) {
+      const { customers } = await opsListCustomers(op, q);
+      expect(customers).toMatchObject([{ id: org.id, siteFound: 'Teahouse' }]);
+    }
+    const { customers } = await opsListCustomers(op, org.name);
+    expect(customers).toMatchObject([{ id: org.id, siteFound: null }]);
   });
 
   it('finds every organization of a person by their mail address', async () => {

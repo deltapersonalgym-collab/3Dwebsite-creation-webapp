@@ -25,6 +25,7 @@ interface CustomerRow {
   periodEnd: string | null;
   purgeAfter: string | null;
   syncedAt: string | null;
+  siteFound: string | null;
   members: number;
   openTickets: number;
   failedEvents: number;
@@ -433,6 +434,9 @@ export function OpsCustomersClient({ ai }: { ai: boolean }) {
                 <td>
                   <SamePageLink href={`/ops/customers?org=${c.id}`}>{c.name}</SamePageLink>
                   <span className="adm-sub">{c.slug}</span>
+                  {c.siteFound && (
+                    <span className="adm-sub">このアドレスのサイト：{c.siteFound}</span>
+                  )}
                 </td>
                 <td data-label="プラン">
                   {c.planName}

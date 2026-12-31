@@ -4,7 +4,7 @@
  * the customer stays, and they learn the reason.
  */
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
@@ -626,6 +626,33 @@ describe('stopping a site', () => {
       await expect(stopSite(commandLine, unknown, REASON), unknown).rejects.toMatchObject({
         status: 404,
       });
+  });
+
+  it('finds the site by the address of a shared draft, and repeats that address nowhere', async () => {
+    const a = await arrange();
+    const link = a.share.url;
+    const shared = [
+      link,
+      `  ${link}/products?x=1#top `,
+      `<${link}>`,
+      link.replace('http', 'hxxp').replace('localhost', 'app[.]example'),
+      link.replace('/share/', '/en/share/'),
+    ];
+    for (const address of shared)
+      expect((await stopSite(commandLine, address, REASON)).site.id, address).toBe(a.siteId);
+    // It is no good any more to those who had it, but a report may come late
+    await resumeSite(operator, link);
+    await revokeShare(a.ctx, a.siteId, a.share.id);
+    expect((await stopSite(commandLine, link, REASON)).site.id).toBe(a.siteId);
+
+    const unknown = link.replace(a.token, a.token.split('').reverse().join(''));
+    const { message } = await runAdminCommand(db, ['site', 'stop', unknown, REASON]);
+    expect(message).toContain('/share/…」のサイトが見つかりません');
+    expect(message).not.toContain(unknown.split('/').at(-1));
+    const written = await db.execute(
+      sql`select count(*)::int as n from audit_events where data::text like ${`%${a.token}%`}`,
+    );
+    expect(written.rows).toEqual([{ n: 0 }]);
   });
 
   it('needs a reason', async () => {

@@ -104,6 +104,8 @@ export async function opsListCustomers(op: OperatorContext, qRaw: unknown) {
         periodEnd: e.periodEnd,
         purgeAfter: e.purgeAfter,
         syncedAt: a?.syncedAt ?? null,
+        /** The site with the address that was searched for */
+        siteFound: reported?.orgId === o.id ? reported.name : null,
         members: o.members,
         openTickets: o.openTickets,
         failedEvents: o.failedEvents,

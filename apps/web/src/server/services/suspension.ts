@@ -18,6 +18,7 @@ import type { Database } from '../db/client';
 import {
   memberships,
   organizations,
+  previewShares,
   siteDomains,
   sitePublications,
   sessions,
@@ -60,15 +61,28 @@ const legalUrl = (to: Parameters<typeof languageOf>[0]) =>
 /** The host of a site belongs to it once this has been verified: anybody can type in the domain of somebody else */
 const ofTheSite = inArray(siteDomains.status, ['verified', 'active']);
 
+/** The address of a shared draft. What follows opens it, so it is not repeated in a message or a log */
+const SHARE = /\/share\/([\w-]{20,64})(?![\w-])/;
+
 /** @param which an address of the site as somebody reported it, or its id */
 export async function findSite(
   tx: Tx,
   which: string,
-): Promise<{ id: string; orgId: string } | null> {
-  const columns = { id: sites.id, orgId: sites.orgId };
+): Promise<{ id: string; orgId: string; name: string } | null> {
+  const columns = { id: sites.id, orgId: sites.orgId, name: sites.name };
   if (isUuid(which)) {
     const [site] = await tx.select(columns).from(sites).where(eq(sites.id, which));
     return site ?? null;
+  }
+  const token = SHARE.exec(which)?.[1];
+  if (token) {
+    // Also one that has run out or was taken back since. On whatever host: nobody can guess a token
+    const [site] = await tx
+      .select(columns)
+      .from(previewShares)
+      .innerJoin(sites, eq(sites.id, previewShares.siteId))
+      .where(eq(previewShares.token, token));
+    if (site) return site;
   }
   const host = hostOfAddress(which);
   if (!host) return null;
@@ -91,7 +105,7 @@ async function holdSite(tx: Tx, which: string) {
     throw new AppError(
       404,
       'not_found',
-      `「${which}」のサイトが見つかりません。公開ページのアドレスを、そのまま貼り付けてください`,
+      `「${which.replace(SHARE, '/share/…')}」のサイトが見つかりません。公開ページか限定共有のアドレスを、そのまま貼り付けてください`,
     );
   await holdOrg(tx, found.orgId);
   const site = await lockSite(tx, found, found.id, { evenArchived: true });
