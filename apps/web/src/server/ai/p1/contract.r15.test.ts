@@ -2593,6 +2593,9 @@ describe('A clause that is not understood is asked about: never dropped, and nev
       ['en', 'Mention free delivery in the FAQ'],
       ['en', 'The FAQ should be shorter'],
       ['en', 'Give the FAQ a calmer look'],
+      ['en', 'Turn the FAQ into something friendlier'],
+      ['en', 'Write better answers in the FAQ'],
+      ['en', 'Cut the FAQ by half'],
       ['ko', '자주 묻는 질문을 더 친근하게 해 주세요'],
       ['ko', '자주 묻는 질문을 다듬어 주세요'],
     ] as const) {
@@ -2927,6 +2930,7 @@ describe('A quote is the new text only where a new wording stands', () => {
       'Rewrite the body as "A new body"',
       'Use "A new body" as the body',
       'The body should read "A new body"',
+      'Swap the body for "A new body"',
       'Body: "A new body"',
     ],
     ko: [
@@ -3144,6 +3148,7 @@ describe('A thing in a section is not the section', () => {
         '자주 묻는 질문에서 두 번째 질문을 삭제해 주세요',
         '자주 묻는 질문에서 질문 하나를 삭제해 주세요',
         '자주 묻는 질문의 오타를 지워 주세요',
+        '자주 묻는 질문 마지막 질문을 지워 주세요',
         '마지막 특징을 지워 주세요',
         '특징을 하나 지워 주세요',
       ],
@@ -3190,16 +3195,29 @@ describe('A thing in a section is not the section', () => {
       ['en', 'Remove the outdated FAQ for now'],
       ['ko', '자주 묻는 질문을 페이지에서 지워 주세요'],
       ['ko', '자주 묻는 질문 섹션을 모두 지워 주세요'],
+      ['ko', '자주 묻는 질문 섹션 전체를 지워 주세요'],
     ] as const)
       await accepts(site(l), t, ON_PAGE, [removed(FAQ)], l);
+  });
+
+  it('controls: the selected section can be "this one"', async () => {
+    for (const [l, t] of [
+      ['en', 'Remove this one'],
+      ['en', 'Delete this section'],
+      ['ja', 'これを消して'],
+      ['ko', '이 섹션을 지워 주세요'],
+    ] as const)
+      await accepts(site(l), t, on(FAQ), [removed(FAQ)], l);
   });
 
   it('"all of the FAQ" is not all of the page', async () => {
     for (const [l, t] of [
       ['ja', 'よくある質問を全部書き直して'],
       ['ja', 'よくある質問の全体を短くして'],
+      ['ja', 'よくある質問全体を書き直して'],
       ['en', 'Rewrite everything in the FAQ'],
       ['ko', '자주 묻는 질문을 전부 다시 써 주세요'],
+      ['ko', '자주 묻는 질문 섹션 전체를 다시 써 주세요'],
     ] as const) {
       await accepts(site(l), t, ON_PAGE, [update(FAQ, { heading: 'ZZZ' })], l);
       await rejects(

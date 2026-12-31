@@ -5199,7 +5199,7 @@ const TEXT_FIELDS = ['heading', 'subheading', 'body', 'ctaLabel'] as const;
 const NEW_WORDING: Record<Lang, { before: RegExp; after: RegExp }> = {
   en: {
     before:
-      /(?:^|[\p{P}\uE001]|(?<!\b(?:similar|close|closer|according|refer\w*|allud\w*|true|related|thanks|due)\s+)\b(?:to|into|as|with|be|is|was|says?|said|saying|reads?|reading|calls?|called|names?|named|rename|labels?|labell?ed|titles?|titled|texts?|wordings?|words?|copy|phrase|line|sentence|message|slogan|tagline|use|using|put|set|make|makes|write|writes|type|enter|change|replace|from|than|not|and|or|the|a|an|new|current|old|just|simply|only|exactly|now|please|back|instead)\b)\s*$/iu,
+      /(?:^|[\p{P}\uE001]|(?<!\b(?:similar|close|closer|according|refer\w*|allud\w*|true|related|thanks|due)\s+)\b(?:to|into|as|with|be|is|was|says?|said|saying|reads?|reading|calls?|called|names?|named|rename|labels?|labell?ed|titles?|titled|texts?|wordings?|words?|copy|phrase|line|sentence|message|slogan|tagline|use|using|put|set|make|makes|write|writes|type|enter|change|replace|from|than|not|and|or|the|a|an|new|current|old|just|simply|only|exactly|now|please|back|instead)\b|\b(?:swap|switch|exchange)\b[^.]*\bfor)\s*$/iu,
     after:
       /^\s*(?:$|[\p{P}\uE000]|(?:and|or|but|instead|please|for|on|to|into|with|not|from|rather|so|because|since|then|when|if|only|too|now|again|everywhere|is|was|should|sounds?|would|thanks?|there|here)\b|(?:(?:as|in)\s+)?(?:(?:the|our|your|its|this|that|my|an?|all|both|new|text|of|wording|words|copy)\s+)*\uE000)/iu,
   },
@@ -5306,7 +5306,7 @@ const SHORT_ORDER: Record<Lang, RegExp> = {
 };
 /** Verbs that say how the texts are written, and not which part they are in */
 const OF_WORDING =
-  /^(?:us|mention|emphasi|highlight|stress|focus|address|target|includ|describ|explain|tell|writ|say|show|featur|reflect|match|fit|follow|think|consider|imagin|remember|check|avoid|reduc|cut\s+down|mind|get|see|let|want|need|love|like|thank)|使|用い|避け|控え|減ら|増や|削っ|書|載せ|入れ|触れ|任せ|써|쓰|사용|피해|피하|줄여|줄이|늘려|넣|적|맡기|살려/i;
+  /^(?:us|mention|emphasi|highlight|stress|focus|address|target|includ|describ|explain|tell|writ|say|show|featur|reflect|match|fit|follow|think|consider|imagin|remember|check|avoid|reduc|cut\s+down|mind|get|see|let|want|need|love|like|thank)|少なめ|多め|使|用い|避け|控え|減ら|増や|削っ|書|載せ|入れ|触れ|任せ|써|쓰|사용|피해|피하|줄여|줄이|늘려|넣|적|맡기|살려/i;
 
 // ---- Other verbs of adding a part ----
 //
@@ -6251,7 +6251,9 @@ const REWORKS_SECTION: RegExp[] = [
       '\\b(?:updat\\w+|edit(?:s|ed|ing)?|modif\\w+|rewrit\\w+|rewrote|reword\\w*|rephras\\w+|revis\\w+|correct(?:s|ed|ing)?|fix(?:es|ed|ing)?|adjust\\w*|tweak\\w*|improv\\w+|enhanc\\w+|refresh\\w*|freshen\\w*|polish\\w*|proofread\\w*|translat\\w+|shorten\\w*|lengthen\\w*|simplif\\w+|expand\\w*|condens\\w+|summari[sz]\\w+|tighten\\w*|soften\\w*|brighten\\w*|darken\\w*|lighten\\w*|trim(?:s|med|ming)?|highlight\\w*|emphasi[sz]\\w+|mention\\w*|redesign\\w*|restyl\\w+)\\b',
       '\\bclean\\w*\\b.*\\bup\\b',
       '\\bchang(?:e|es|ed|ing)\\b(?!.*(?<!according\\s)\\b(?:to|into)\\b)',
-      `\\b(?:chang(?:e|es|ed|ing)|make|makes|making|be|sound|feel|look|read)\\b.*${EN_RESULT}`,
+      `\\b(?:chang(?:e|es|ed|ing)|make|makes|making|be|sound|feel|look|read|turn(?!\\s+(?:off|on|down|over)))\\b.*${EN_RESULT}`,
+      '\\bwrit(?:e|es|ing)\\b(?!\\s+off)',
+      '\\bcut(?:s|ting)?\\b.*\\b(?:by|in)\\s+(?:half|a\\s+third|\\d+)',
       '\\b(?:give|gives|giving)\\b.*\\b(?:look|feel|tone|style|voice|touch|mood)\\b',
       '\\b(?:in|into)\\s+(?:[\\w-]+\\s+){0,2}(?:words|language|terms)\\b',
     ].join('|'),
@@ -6428,7 +6430,7 @@ function resolveUnits(units: Unit[], lang: Lang): Unit[] {
 // ---- A thing in a section ----
 
 const SOV_ALL_OF = new RegExp(
-  `(${S_MARK}(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?\\s*)([をはもの을를은는도의])\\s*\uE000B(\\d+)\uE001\\s*([をはも을를은는도])?`,
+  `(${S_MARK}(?:\\s*(?:の\\s*)?${SOV_SECTION_NOUN})?\\s*)([をはもの을를은는도의]?)\\s*\uE000B(\\d+)\uE001\\s*([をはも을를은는도])?`,
   'g',
 );
 const EN_ALL_OF = new RegExp(
@@ -6480,9 +6482,9 @@ function partActedOn(u: Unit): string | null {
       `^(?:(?:the|our|my|your)\\s+)?${EN_NTH}\\s+(?:[\\w'’-]+\\s+)?${S_MARK}(?!\\s+(?:${EN_SECTION_NOUN}|${EN_AREA_NOUN}))`,
       'i',
     );
-    const after = new RegExp(`${S_MARK}\\s+(?:${EN_PIECE}s?|entries)\\b`, 'i');
+    const after = new RegExp(`${S_MARK}\\s+(?:${EN_PIECE}s?|entries|contents?)\\b`, 'i');
     const alone = new RegExp(
-      `^(?:(?:the|our|my|your|this|that)\\s+)?(?:${EN_NTH}\\s+(?:${EN_PIECE}s?|entries)|${EN_PIECE}|(?:question|answer|sentence|line|word)s|entries)(?:\\s+\\d+)?(?=\\s*(?:$|[.,;!?]|(?:to|up|down|above|below|on|for|and|please|now)\\b))`,
+      `^(?!(?:this|that)\\s+one\\b)(?:(?:the|our|my|your|this|that)\\s+)?(?:${EN_NTH}\\s+(?:${EN_PIECE}s?|entries)|${EN_PIECE}|(?:question|answer|sentence|line|word)s|entries)(?:\\s+\\d+)?(?=\\s*(?:$|[.,;!?]|(?:to|up|down|above|below|on|for|and|please|now)\\b))`,
       'i',
     );
     return (nth.exec(object) ?? after.exec(object) ?? alone.exec(object))?.[0] ?? null;
@@ -6497,7 +6499,7 @@ function partActedOn(u: Unit): string | null {
   const after = text.slice(mark.index + mark[0].length);
   // 「よくある質問の最後の質問を」, "자주 묻는 질문에서 전화번호를"
   const inside =
-    /^\s*(?:(?:部品|セクション|ブロック|섹션|블록)\s*)?(?:の(?:中の?)?|から|に(?:ある|入っている)|의|에서|안의|에\s*있는)\s*([^\uE000、。]+?)\s*(?:を|は|も|だけ|을|를|은|는|만|도)(?=[^\uE000]*$)/.exec(
+    /^\s*(?:(?:部品|セクション|ブロック|섹션|블록)\s*)?(?:の(?:中の?)?|から|に(?:ある|入っている)|의|에서|안의|에\s*있는|(?<=^|블록|섹션)\s+(?!섹션|블록|코너|파트)(?=[가-힣]))\s*([^\uE000、。]+?)\s*(?:を|は|も|だけ|을|를|은|는|만|도)(?=[^\uE000]*$)/.exec(
       after,
     )?.[1];
   if (inside && !SOV_WHOLE_SECTION.test(inside)) return inside;
