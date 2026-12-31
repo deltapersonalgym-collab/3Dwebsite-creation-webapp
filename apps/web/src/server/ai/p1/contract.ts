@@ -701,6 +701,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
   let lastNames: OwnerName[] = [];
   // What "it" can mean after the clauses before: a part they add or change, or the section they add
   let said: 'part' | 'section' | null = null;
+  let made: SectionKind | null = null;
   let placed: EditIntent | null = null;
   const names = (c: EditIntent) => [...c.ownerNames, ...c.targetNames];
   const everywhere = focusComponents(null, input.doc);
@@ -726,6 +727,19 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const about =
       nameless && actsOnly(c) && (said === 'section' || !SAID_SECTION.test(c.changeText));
     const ofNew = said === 'section' && nameless && c.modify.length > 0 && OF_IT.test(c.changeText);
+    // "Add a gallery section and put it (or: the gallery section) at the top": the new section and its place belong in one sentence
+    const notYet =
+      made !== null &&
+      c.sectionTypes.length === 1 &&
+      c.sectionTypes[0] === made &&
+      !everywhere.some((x) => x.section.type === made);
+    if (
+      made &&
+      actsOnly(c) &&
+      c.structure.every((k) => k === 'move') &&
+      (notYet || (said === 'section' && about))
+    )
+      return { reason: 'clause_unresolved', question: placeOfNewQuestion(made, c)[loc] };
     if (ofNew || (said && about))
       return { reason: 'clause_unresolved', question: clauseQuestion()[loc] };
     // "…に項目を追加して、一番下に移動して": to move or remove something, it has to be named or selected
@@ -745,6 +759,7 @@ function resolveCompound(intent: EditIntent, input: ContractInput): ContractResu
     const next: EditIntent | undefined = adding && !creating ? intent.clauses[i + 1] : undefined;
     const newPlace = next && !ownersByName(next, input) ? newPlaceOf(next) : null;
     if (newPlace) placed = next!;
+    if (creating) made = c.createdTypes[0] ?? null;
     if (adding || c.modify.length) said = creating ? 'section' : 'part';
     else if (!nameless) said = null;
     if (ownPages.length) lastPages = pageRefs;
@@ -841,6 +856,27 @@ function newPlaceOf(c: EditIntent): EditIntent['newPlace'] {
 
 /** 合成した依頼の、もう満たしている移動の節を読む間だけ真（確かめずに、位置の決まりとして残す。同期の処理の中だけ） */
 let positionSatisfiedOk = false;
+
+/** The sentence that adds the section and says its place */
+function placeOfNewQuestion(type: SectionKind, c: EditIntent): Record<Loc, string> {
+  const n = c.ordinal && c.ordinal > 1 && c.ordinal < 6 ? c.ordinal : null;
+  const last = c.destination === 'last';
+  const at = {
+    ja: last ? '一番下に' : n ? `${n}番目に` : '一番上に',
+    en: last
+      ? 'at the bottom'
+      : n
+        ? `in ${['second', 'third', 'fourth', 'fifth'][n - 2]} place`
+        : 'at the top',
+    ko: last ? '맨 아래에' : n ? `${n}번째에` : '맨 위에',
+  };
+  const name = (l: Loc) => sectionPhrase(type, l);
+  return {
+    ja: `新しい部品の場所は、追加と同じ文に書いてください（例：${name('ja')}を${at.ja}追加して）。1つの文にまとめて、もう一度依頼してください。`,
+    en: `Say in one sentence what to add and where, and ask again. For example: Add ${name('en').replace(/^the (?=([aeiou])?)/i, (_m, vowel) => (vowel ? 'an ' : 'a '))} ${at.en}.`,
+    ko: `새 섹션의 위치는 추가하라는 문장에 함께 적어 주세요(예: ${name('ko')}을(를) ${at.ko} 추가해 주세요). 한 문장으로 다시 요청해 주세요.`,
+  };
+}
 
 function clauseQuestion(): Record<Loc, string> {
   return {
@@ -1696,7 +1732,7 @@ function resolveContract(
       });
     // A new page and its menu item go to the end. Another place can't be kept
     if (intent.destination === 'first' || intent.ordinal || intent.positions.length)
-      return ask('place_unsupported', placeUnsupportedQuestion('page', intent));
+      return ask('place_unsupported', placeUnsupportedQuestion('page', intent, input));
     // 足すページの種類と数（「事例のページを 1 つ」）と、足したページごとのメニューの末尾の項目（P1-A-004 の 7 回目）
     const q = { min: intent.quantity.min, max: intent.quantity.max };
     const kinds = [
@@ -2033,7 +2069,7 @@ function resolveContract(
   }
   // The place of what is added is in the contract, or is asked about: never dropped (P1-C-006)
   if (adds && !placeKept(intent, { membership, presence, positions }))
-    return ask('place_unsupported', placeUnsupportedQuestion(placedPart(intent), intent));
+    return ask('place_unsupported', placeUnsupportedQuestion(placedPart(intent), intent, input));
 
   // 8b. 端末を名指しした依頼（P1-A-004 の 6 回目）：許可をその端末の葉に絞る。端末ごとに分けられない変更（文言・色・
   //     項目・部品の追加や削除・共通の並び・ボタンの付け外し）が残れば、推論せずに確かめる（もう一方の端末も変わるため）
@@ -2889,7 +2925,11 @@ function noRoomQuestion(rule: PositionRule): Record<Loc, string> {
 }
 
 /** The place can't be kept for this kind of element (a button, an item at the top of its list, a page) */
-function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc, string> {
+function placeUnsupportedQuestion(
+  f: FamilyKey,
+  intent: EditIntent,
+  input: ContractInput,
+): Record<Loc, string> {
   const q = (loc: Loc) => familyLabel(f, loc);
   if (f === 'page')
     return {
@@ -2897,6 +2937,36 @@ function placeUnsupportedQuestion(f: FamilyKey, intent: EditIntent): Record<Loc,
       en: "A new page is added at the end of the menu, so another place can't be set. Remove the place and ask again (the order of the menu can be changed afterwards).",
       ko: '새 페이지는 메뉴의 맨 끝에 추가되므로 다른 위치를 지정할 수 없습니다. 위치 지정을 빼고 다시 요청해 주세요(메뉴 순서는 추가한 뒤에 바꿀 수 있습니다).',
     };
+  // The entries of a section and the fields of a form can go to any place that the list has, when a clause of its own says it
+  if (f === 'items' || f === 'form') {
+    if (typeof intent.newPlace === 'number')
+      return {
+        ja: '一覧にその番号の場所はありません。「一番上に置いて」のように書くか、場所を書かずに（最後に追加されます）、もう一度依頼してください。',
+        en: 'The list has no such place. Say "put it at the top", or leave out the place (it goes to the end), and ask again.',
+        ko: '목록에 그 번호의 자리가 없습니다. "맨 위에 놓아 주세요"처럼 적거나 위치를 적지 말고(맨 끝에 추가됩니다) 다시 요청해 주세요.',
+      };
+    // The example has to work here: without a selected section it names one, if need be another one that has a list
+    const selected = input.userScope?.some((ref) => ref.startsWith('section:'));
+    const lists = focusComponents(input.userScope ?? input.focus, input.doc).flatMap((c) =>
+      'items' in c.section.props && c.section.type !== 'extension_block' ? [c.section.type] : [],
+    );
+    const section = intent.sectionTypes[0] ?? (selected ? null : lists[0]) ?? null;
+    const to = (l: Loc) =>
+      f === 'form'
+        ? { ja: 'フォームに', en: ' to the form', ko: '양식에 ' }[l]
+        : section
+          ? `${l === 'en' ? ' to ' : ''}${sectionPhrase(section, l)}${{ ja: 'に', en: '', ko: '에 ' }[l]}`
+          : '';
+    const thing = {
+      items: { ja: '項目', en: 'an item', ko: '항목' },
+      form: { ja: '入力欄', en: 'a field', ko: '입력란' },
+    }[f];
+    return {
+      ja: `${thing.ja}を一覧の最後以外に追加するときは、追加と場所を分けて書いてください（例：${to('ja')}${thing.ja}を追加して、一番上に置いて）。場所を書かなければ、最後に追加されます。`,
+      en: `To add ${thing.en} anywhere but at the end of the list, say the place separately and ask again (without a place it goes to the end). For example: Add ${thing.en}${to('en')} and put it at the top.`,
+      ko: `목록의 맨 끝이 아닌 곳에 ${thing.ko}을(를) 추가하려면 추가와 위치를 나누어 적어 주세요(예: ${to('ko')}${thing.ko}을(를) 추가해 주세요. 맨 위에 놓아 주세요). 위치를 적지 않으면 맨 끝에 추가됩니다.`,
+    };
+  }
   const list = intent.modify.some((x) => MEMBER_WORDS.includes(x));
   return list
     ? {

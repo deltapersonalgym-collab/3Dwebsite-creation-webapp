@@ -2980,3 +2980,82 @@ describe('A quote is the new text only where a new wording stands', () => {
     });
   }
 });
+
+describe('What the review of round 15 found next to an addition', () => {
+  it('a new section and its place: the question names one sentence, and it works', async () => {
+    const TEXTS: Record<Loc, { said: string[]; first: string; last: [string, string] }> = {
+      ja: {
+        said: [
+          'ギャラリーの部品を追加して、一番上に置いて',
+          'ギャラリーの部品を追加して、ギャラリーの部品を一番上に置いて',
+        ],
+        first: 'ギャラリーの部品を一番上に追加して',
+        last: ['CTAの部品を追加して、一番下に置いて', 'CTA の部品を一番下に追加して'],
+      },
+      en: {
+        said: [
+          'Add a gallery section and put it at the top',
+          'Add a gallery section and put the gallery section at the top',
+          'Add a gallery section and move it to the top',
+        ],
+        first: 'Add a gallery section at the top',
+        last: [
+          'Add a gallery section and put it at the bottom',
+          'Add a gallery section at the bottom',
+        ],
+      },
+      ko: {
+        said: [
+          '갤러리 섹션을 추가하고 갤러리 섹션을 맨 위로 옮겨 주세요',
+          '갤러리 섹션을 추가해 주세요. 갤러리 섹션을 맨 위로 옮겨 주세요',
+        ],
+        first: '갤러리 섹션을 맨 위에 추가해 주세요',
+        last: [
+          '갤러리 섹션을 추가하고 갤러리 섹션을 맨 아래로 옮겨 주세요',
+          '갤러리 섹션을 맨 아래에 추가해 주세요',
+        ],
+      },
+    };
+    for (const l of LANGS) {
+      const { said, first, last } = TEXTS[l];
+      for (const [t, works] of [...said.map((x) => [x, first]), last] as [string, string][]) {
+        const d = decide(site(l), t, ON_PAGE, l);
+        expect(asked(d) && withParticles(d.question), t).toContain(works);
+        expect(asked(decide(site(l), works, ON_PAGE, l)), works).toBe(false);
+      }
+    }
+  });
+
+  it('an item at another place than the end: the question names the wording that works', async () => {
+    const TEXTS: Record<Loc, [said: string[], works: string]> = {
+      ja: [
+        ['よくある質問の一番上に項目を追加して', 'よくある質問の先頭に項目を追加して'],
+        'よくある質問の部品に項目を追加して、一番上に置いて',
+      ],
+      en: [
+        ['Add an item to the top of the FAQ', 'Add an item to the FAQ in second place'],
+        'Add an item to the FAQ section and put it at the top',
+      ],
+      ko: [
+        [
+          '자주 묻는 질문 맨 위에 항목을 추가해 주세요',
+          '자주 묻는 질문에 항목을 추가하고 맨 위에 놓아 주세요',
+        ],
+        '자주 묻는 질문 섹션에 항목을 추가해 주세요. 맨 위에 놓아 주세요',
+      ],
+    };
+    for (const l of LANGS) {
+      const [said, works] = TEXTS[l];
+      for (const t of said) {
+        const d = decide(site(l), t, ON_PAGE, l);
+        expect(d, t).toMatchObject({ reason: 'place_unsupported' });
+        expect(asked(d) && withParticles(d.question), t).toContain(works);
+      }
+      await accepts(site(l), works, ON_PAGE, [withItem(site(l), 0)], l);
+      await rejects(site(l), works, ON_PAGE, [['at the end', [withItem(site(l))]]], l);
+    }
+    // A place that the list doesn't have gets another answer
+    const far = decide(site('en'), 'Add an item and put it in 99th place', on(FAQ), 'en');
+    expect(asked(far) && far.question).toContain('no such place');
+  });
+});
