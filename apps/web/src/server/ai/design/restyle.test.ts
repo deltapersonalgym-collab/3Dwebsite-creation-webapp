@@ -211,6 +211,41 @@ describe('what a request is about', () => {
     ["Give it a calmer mood. Don't touch the colors", ['dark', 'look']],
     ['3D를 케이크로 바꿔 주세요', ['subjects']],
     ['분위기를 차분하게. 색은 그대로', ['dark', 'look']],
+    ['色は青に', ['color']],
+    ['メインの色を緑にして', ['color']],
+    ['濃紺を基調に', ['color']],
+    ['青が好きなので青にして', ['color']],
+    ['もう少し明るめの色を使って', ['color']],
+    ['Change the color of the site to blue', ['color']],
+    ['Use a darker theme', AIR],
+    ['Make the background darker', ['dark']],
+    ['We would like a calmer look', AIR],
+    ['사이트 색을 파란색으로 바꿔 주세요', ['color']],
+    ['배경을 어둡게 해 주세요', ['dark']],
+    ['3D를 보여 주는 방식을 바꿔 주세요', ['show']],
+    ['쇼룸처럼 둘러보게 해 주세요', ['show']],
+    ['3Dをスマホに変えて', ['subjects']],
+    // Words for a color or a room that belong to something else
+    ['青山店を追加して', []],
+    ['赤坂に移転しました', []],
+    ['赤いパッケージの商品を追加して', []],
+    ['赤ワインに合う料理を足して', []],
+    ['屋根の色を青に変えて', []],
+    ['夜の営業時間に変えて', []],
+    ['部屋の料金を1万円に変えて', []],
+    ['部屋を2つ追加して', []],
+    ['明るいスタッフが自慢です', []],
+    ['Show our red bags first', []],
+    ['We design gardens in Kyoto', []],
+    ['Change the red package description', []],
+    ['검색 결과를 바꿔 주세요', []],
+    ['빨간 상자 상품을 추가해 주세요', []],
+    ['전시 안내를 바꿔 주세요', []],
+    // The arrangement on one device
+    ['スマホではトップの特長を一番上に表示して', []],
+    ['On mobile, show the features section first', []],
+    ['모바일에서는 특징을 맨 위에 보여 주세요', []],
+    ['スマホで見たときだけ背景を暗くして', []],
     // The ordinary edit knows these better
     ['スタッフ紹介をもっとおしゃれに', []],
     ['見出しをかっこよくして', []],
@@ -241,6 +276,12 @@ describe('what a request is about', () => {
     const r = asked(instruction, ['カップ', '本', 'book', '책']);
     expect([...r.aspects].sort()).toEqual([...aspects].sort());
     expect(r.rest).toEqual(rest);
+  });
+
+  it('takes a mood for the whole site only where the whole site was chosen', () => {
+    expect([...asked('いい感じにして', []).aspects].sort()).toEqual(AIR);
+    expect(asked('いい感じにして', [], false).aspects.size).toBe(0);
+    expect([...asked('背景を暗くして', [], false).aspects]).toEqual(['dark']);
   });
 
   it('is not cut inside quotation marks', () => {

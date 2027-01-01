@@ -46,14 +46,26 @@ const ALL: Aspect[] = ['subjects', 'color', 'dark', 'look', 'show'];
 /** What makes the mood of a site. Its things and the way through them change only by name. */
 const AIR: Aspect[] = ['color', 'dark', 'look'];
 
+/** The names of colors, and not the beginning of another word: 青山, 赤ワイン, 보라카이 */
+const COLOR_JA =
+  '(?<![\\p{scx=Han}--[濃淡深薄]])(?:青|赤|緑|黄|紫|紺)(?![[\\p{scx=Han}\\p{scx=Katakana}]--[色系基調]])(?!ちゃん)|ピンク|オレンジ|ブルー|グリーン';
+const COLOR_KO = '파란|빨간|초록|노란|분홍|주황(?!불)|보라(?=색|빛|로|$)';
+const COLOR_EN = '\\b(?:blue|red|green|yellow|purple|pink|orange|navy|brown|teal)\\b';
+const COLORS = new RegExp(`${COLOR_JA}|${COLOR_KO}|${COLOR_EN}`, 'iv');
+
 const WORDS: Record<Aspect, RegExp> = {
   subjects: /[3３][DdＤ]|立体|オブジェ|입체/,
-  color:
-    /色|カラー|青|赤(?!ちゃん)|緑(?!茶)|黄|紫|紺|ピンク|オレンジ|ブルー|グリーン|colou?r|palette|\b(?:blue|red|green|yellow|purple|pink|orange|navy|brown|teal)\b|색|파란|빨간|초록|노란|보라|분홍|주황/i,
-  dark: /暗く|暗い|ダーク|黒く|黒い|黒っぽ|黒基調|夜の|白く|白い|白っぽ|白基調|明るい|ライトモード|\bdark|\blight(?:er)? (?:theme|mode|background)|\bblack|\bwhite|어둡|어두운|다크|검은|검정|하얀|밝은/i,
+  color: new RegExp(
+    `色|カラー|colou?r|palette|(?<![검특각염탈])색(?![다인])|${COLORS.source}`,
+    'iv',
+  ),
+  dark: /暗く|暗い|ダーク|黒く|黒い|黒っぽ|黒基調|夜の(?:よう|感じ|イメージ)|白く|白い|白っぽ|白基調|明るい|ライトモード|\bdark|\blight(?:er)? (?:theme|mode|background)|\bblack|\bwhite|어둡|어두운|다크|검은|검정|하얀|밝은/i,
   look: /見た目|雰囲気|デザイン|テイスト|印象|スタイル|テーマ|\blook\b|\bfeel\b|\bdesign|\bstyle|\bmood|\btheme|디자인|분위기|느낌|스타일|테마/i,
-  show: /見せ方|部屋|ショールーム|スクロールで|スクロールに|showroom|\broom\b|\bscroll|보여|전시|스크롤/i,
+  show: /見せ方|部屋|ショールーム|スクロールで|スクロールに|showroom|\broom\b|\bscroll|보여\s?주는 (?:방식|방법)|보이는 방식|전시|쇼룸|스크롤/i,
 };
+/** A way to show the 3D, where the 3D itself is not named: a hotel also has rooms */
+const SHOW_ITSELF =
+  /見せ方|(?:部屋|ショールーム)(?:に(?:並|置|飾|し|変)|の(?:中|よう)|風|みたい|を(?:見て|歩|回))|スクロールで|スクロールに|(?:in|like|into) (?:a|the) (?:show)?room\b|\bscroll|보여\s?주는 (?:방식|방법)|보이는 방식|(?:전시장|전시실|쇼룸)처럼|스크롤/i;
 /** Parts and settings that the ordinary edit takes care of, more exactly than this way could. */
 const PART =
   /見出し|文章|文言|本文|説明|ボタン|ページ|メニュー|フォーム|写真|画像|ロゴ|アイコン|書体|フォント|文字|表の|質問|リンク|セクション|部品|heading|headline|title|\btext|copy|button|\bpages?\b|menu|\bform|photo|image|logo|font|\blink|section|제목|문구|글자|버튼|페이지|메뉴|사진|이미지|로고|글꼴|링크|섹션/i;
@@ -64,6 +76,10 @@ const KEEP =
 const BUT_THIS = /以外|ほかは|他は|\bexcept|\bother than|제외|외에/i;
 const REMOVE =
   /消し|消す|削除|なくし|外し|取り除|やめ|\bremove|\bdelete|\bhide|get rid|삭제|없애|지워|제거|빼/i;
+
+/** The arrangement on one device is a matter of the ordinary edit. A phone can also be the thing in the 3D. */
+const DEVICE =
+  /(?:スマホ|スマートフォン|携帯|モバイル|パソコン|PC|タブレット|デスクトップ)(?:で|版|表示|画面|の(?:とき|時|画面|表示))|\b(?:on|for) (?:a |the |my )?(?:mobile|phones?|desktops?|tablets?|computers?)\b|(?:모바일|스마트폰|휴대폰|태블릿|데스크톱|PC)(?:에서|용|\s?화면)/i;
 
 /** How a site as a whole may seem. It counts only where nothing else is named: see `aboutAll`. */
 const MOOD =
@@ -91,9 +107,21 @@ const withoutSite = (text: string) =>
     );
 /** "Make it more elegant", "もっと上品に": about the site, and not about something in it. */
 const aboutAll = (text: string) =>
-  !/を|[\p{scx=Han}\p{scx=Katakana}][はが]|[\uac00-\ud7a3](?:을|를|은|는)(?:\s|$)|\b(?:the|my|our|your|make|add|change|turn|set|put|write|use)\b/iu.test(
+  !/を|[\p{scx=Han}\p{scx=Katakana}][はが]|[\uac00-\ud7a3](?:을|를|은|는)(?:\s|$)|\b(?:the|my|our|your|we|they|make|add|show|change|turn|set|put|write|use)\b/iu.test(
     withoutSite(text),
   );
+/** The words for the look itself, as the thing that a request is about: "the color", 「背景を」, "분위기를" */
+const LOOK_ITSELF = [
+  /(?<![\p{scx=Han}\p{scx=Katakana}]の)(?:(?:今|メイン|アクセント|ベース|キー|基調)の?)?(?:(?:テーマ|メイン|アクセント|キー|ベース|イメージ)?カラー|色合い|色味|配色|色|トーン|背景|見た目|雰囲気|デザイン性?|テイスト|印象|イメージ|スタイル|テーマ|見せ方|基調|部屋)[をはがの]/gu,
+  new RegExp(`(?:${COLOR_JA}|黒|白)(?:色|系)*[をはがの]`, 'gv'),
+  /(?:^|\s)(?:(?:메인|포인트|배경|전체|주요)\s*)?(?:색상|색깔|색|컬러|배경|톤|분위기|디자인|느낌|스타일|테마|인상|보여\s?주는 (?:방식|방법)|보이는 방식)(?:을|를|은|는|이|가|의)?(?=\s|$)/g,
+  /\b(?:(?:use|make|change|set|turn|give(?: it)?|go for|switch to|try)\s+)?(?:the|a|an|our|my|your|this)\s+(?:[\w-]+,?\s+){0,3}?(?:colou?rs?|palette|background|theme|look|feel|feeling|design|style|mood|tone|atmosphere)(?:\s+(?:of|for)\s+(?:the|my|our|this)\s+(?:whole\s+|entire\s+)?(?:web)?site)?(?=\s*(?:$|[,.]|(?:to|into|so|and|or|as|like|with|from|a bit|a little|much|more|less|instead|please|everywhere|dark\w*|light\w*|bright\w*|warm\w*|cool\w*|calm\w*|bold\w*|black|white|blue|red|green|yellow|purple|pink|orange|navy|brown|teal)\b))/gi,
+  /\b(?:use|make|set)\s+(?=(?:more |less )?(?:black|white|blue|red|green|yellow|purple|pink|orange|navy|brown|teal)\b)/gi,
+  /\b(?:we|i)(?:['’]d| would)?\s+(?:want|like|need|prefer)\s+(?:to have\s+)?/gi,
+];
+/** "Make the background darker", 「色は青に」: not 「青山店を足して」 or "Show our red bags" */
+const aboutLook = (text: string) =>
+  aboutAll(LOOK_ITSELF.reduce((t, words) => t.replace(words, ' '), withoutSite(text)));
 /** Words between the wishes, such as "please" */
 const COURTESY =
   /^(?:(?:どうぞ)?(?:よろしく)?お願い(?:し|いた|致)?(?:ます)?|よろしく|ありがとう(?:ございます)?|すみません|please|thanks?(?: you)?|부탁(?:해요|드려요|드립니다|합니다)?|감사(?:합니다|해요)?|고마워요?)$/i;
@@ -141,9 +169,10 @@ export interface Asked {
 }
 /**
  * What a request wants to have changed here. A clause that protects something takes it back from the whole request, and
- * a clause about a part of the page, or about a setting of the 3D, is none of ours.
+ * a clause about a part of the page, or about a setting of the 3D, is none of ours. Where a page was chosen and not the
+ * whole site, "make it nicer" is about what stands on that page.
  */
-export function asked(instruction: string, things: string[]): Asked {
+export function asked(instruction: string, things: string[], whole = true): Asked {
   const aspects = new Set<Aspect>();
   const kept = new Set<Aspect>();
   const rest: string[] = [];
@@ -167,6 +196,7 @@ export function asked(instruction: string, things: string[]): Asked {
     if (
       SETTING.test(plain) ||
       REMOVE.test(plain) ||
+      DEVICE.test(plain) ||
       // The ground of one 3D view, not of the site
       (thing && GROUND.test(plain)) ||
       (PART.test(plain) && !WORDS.subjects.test(plain))
@@ -176,12 +206,20 @@ export function asked(instruction: string, things: string[]): Asked {
     }
     // "The color of the 3D" is about the thing, not about the site. "How the 3D is shown" is about neither
     if (thing) {
-      if (!/見せ方/.test(plain)) aspects.add('subjects');
+      if (!/見せ方|\bhow\b|방식|방법/i.test(plain)) aspects.add('subjects');
       if (named.includes('show')) aspects.add('show');
-    } else if (named.includes('look') || (MOOD.test(plain) && aboutAll(plain) && !ONLY.test(plain)))
-      for (const a of [...AIR, ...named]) aspects.add(a);
+      continue;
+    }
+    const wishes = aboutLook(plain)
+      ? named.filter((a) => a !== 'show' || SHOW_ITSELF.test(plain))
+      : [];
+    if (
+      wishes.includes('look') ||
+      (whole && MOOD.test(plain) && aboutAll(plain) && !ONLY.test(plain))
+    )
+      for (const a of [...AIR, ...wishes]) aspects.add(a);
     else if (BRIGHT.test(plain) && (GROUND.test(plain) || aboutAll(plain))) aspects.add('dark');
-    else if (named.length) for (const a of named) aspects.add(a);
+    else if (wishes.length) for (const a of wishes) aspects.add(a);
     else if (withoutSite(plain).trim() && !COURTESY.test(plain)) rest.push(clause);
   }
   for (const a of kept) aspects.delete(a);
@@ -645,7 +683,7 @@ export async function runDesignEdit(
         ),
       ]
     : [];
-  const wish = now ? asked(opts.instruction, things) : null;
+  const wish = now ? asked(opts.instruction, things, where === 'site') : null;
   if (opts.brandLocked) for (const a of ['look', 'color', 'dark'] as const) wish?.aspects.delete(a);
   if (!where || !now || !wish?.aspects.size)
     return edit({ doc: opts.doc, instruction: opts.instruction });
