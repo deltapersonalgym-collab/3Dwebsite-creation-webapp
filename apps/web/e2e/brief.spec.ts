@@ -125,8 +125,25 @@ test('in the workspace: the first site and every later one begin in the same fie
   await expect(page.getByTestId('growing-band')).toHaveCount(0);
   const first = chat(page).locator('.vx-turn').first();
   await expect(first).toHaveAttribute('data-status', 'succeeded');
-  const { document } = await new SiteApi(page.request, org.id, siteOf(page)).draft();
+  const api = new SiteApi(page.request, org.id, siteOf(page));
+  const { document } = await api.draft();
   expect(document.pages.length).toBeGreaterThanOrEqual(3);
+
+  // Another thing in the 3D, by words alone. Nothing else of the site moves
+  await expect(chat(page).getByTestId('ai-status')).not.toHaveText(/待機|実行/, {
+    timeout: 30_000,
+  });
+  const before = (await api.draft()).document;
+  await chat(page).getByRole('textbox').fill('3Dをケーキに変えて');
+  await chat(page).getByRole('button', { name: 'AIに依頼' }).click();
+  const turn = chat(page).locator('.vx-turn').last();
+  await expect(turn).toContainText('3Dをケーキに変えて');
+  await expect(turn).toHaveAttribute('data-status', 'succeeded', { timeout: 30_000 });
+  const after = (await api.draft()).document;
+  const cake = (d: typeof after) => JSON.stringify(d.pages[0]).includes('"下の段"');
+  expect([cake(before), cake(after)]).toEqual([false, true]);
+  expect(after.pages.map((p) => p.sections)).toEqual(before.pages.map((p) => p.sections));
+  await snap(page, 'brief-another-thing', { mobile: true });
 
   // The next one, beside the site that is there now
   await page.goto(`/app/${org.slug}`);

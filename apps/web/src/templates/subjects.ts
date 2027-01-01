@@ -697,6 +697,51 @@ const THINNEST = 0.01;
 /** Finishes that bring a color of their own, which a chosen color would spoil. */
 const OWN_COLOR = new Set<SceneMaterial['kind']>(['gold', 'copper', 'chrome', 'obsidian']);
 
+/**
+ * The things among the objects of a scene, in their order, recognized by the names and the kinds of their parts. What
+ * somebody has renamed or taken apart is no thing of ours any more.
+ */
+export function thingsAmong(
+  objects: SceneObject[],
+  say: Say,
+): { thing: Chosen; ids: string[]; names: string[] }[] {
+  const taken = new Set<string>();
+  const out: { at: number; thing: Chosen; ids: string[]; names: string[] }[] = [];
+  for (const key of SUBJECT_KEYS) {
+    const subject: Subject | undefined = key in SUBJECTS ? SUBJECTS[key as BuiltKey] : undefined;
+    const parts = subject
+      ? subject.parts.map((p) => ({ key: p.key as string, name: say(p.name), as: p.as }))
+      : [{ key: key as string, name: undefined, as: 'main' as const }];
+    const own: SceneObject[] = [];
+    for (const p of parts) {
+      const o = objects.find(
+        (o) =>
+          !taken.has(o.id) &&
+          !own.includes(o) &&
+          o.source.kind === 'catalog' &&
+          o.source.key === p.key &&
+          o.name === p.name,
+      );
+      if (o) own.push(o);
+    }
+    if (own.length < parts.length) continue;
+    for (const o of own) taken.add(o.id);
+    const made = own[parts.findIndex((p) => p.as === 'main')]?.material;
+    const [kind, color] = subject?.finish ?? [];
+    out.push({
+      at: objects.indexOf(own[0]!),
+      thing: {
+        key,
+        ...(made && made.kind !== kind ? { finish: made.kind } : {}),
+        ...(made?.color && made.color !== color ? { color: made.color } : {}),
+      },
+      ids: own.map((o) => o.id),
+      names: own.flatMap((o) => (o.name ? [o.name] : [])),
+    });
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...found }) => found);
+}
+
 /** The objects of a thing that stands at a place of a set. */
 export function standing(
   { key, color, finish }: Chosen,

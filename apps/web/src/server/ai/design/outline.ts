@@ -17,7 +17,7 @@ import { factsBlock } from '../prompts';
 import type { ChatMessage } from '../provider';
 
 /** Raise it with every change of the wording (stored with each run). */
-export const DESIGN_PROMPT_VERSION = 'design-2027-01-01.3';
+export const DESIGN_PROMPT_VERSION = 'design-2027-01-01.4';
 export const DESIGN_CATALOG_VERSION = 'design-catalog-2027-01-01.1';
 
 export const LANGUAGE = {
@@ -52,7 +52,7 @@ const EXAMPLE = {
   missing: ['…'],
 };
 
-const LOOK_MEANING: Record<TemplateKey, string> = {
+export const LOOK_MEANING: Record<TemplateKey, string> = {
   launch: '黒い舞台に置いた1つの物。新製品、家電、車、時計、音楽、高級感、先進的',
   story: 'スクロールすると物が部品に分かれて戻る。機械・工程・品質・技術の説明、製造業',
   app: '画面や物が浮かぶ明るい場面。アプリ、Webサービス、オンラインの教室、予約の仕組み',
@@ -63,7 +63,15 @@ const LOOK_MEANING: Record<TemplateKey, string> = {
   event: '1色で塗った元気な場面。イベント、採用、子ども、ジム、ペット、キャンペーン',
 };
 
-const FINISHES = [
+export const SHOW_MEANING: Record<Show, string> = {
+  thing: '物を置いて見せる。商品・料理・道具など、形のあるものを売るとき',
+  turn: '物がゆっくり回る。回して見せたい、全方向から見せたい、という希望があるとき',
+  scroll:
+    'ページを送ると視点が動き、順に説明する。教室・相談・代行・工事・システムなど、形のないサービスのとき',
+  room: '部屋を見て回る。ギャラリー・展示会・ショールーム・モデルルーム・宿など、場所そのものを見せるとき',
+};
+
+export const FINISHES = [
   'matte',
   'satin',
   'gloss',
@@ -145,6 +153,8 @@ export interface OutlinePage {
   /** What the page says, for the one who writes it. */
   about: string;
   sections: Written[];
+  /** Stands below the form, on the page that has it. */
+  form?: boolean;
 }
 export interface Outline {
   siteName: string;
@@ -190,12 +200,12 @@ const STAND_IN: Record<TemplateKey, Chosen['key']> = {
 /** Pages with copy of their own; the page with the form comes on top. */
 export const DESIGN_MAX_PAGES = 3;
 
-const Subject = z.object({
+export const Subject = z.object({
   item: z.enum(SUBJECT_KEYS as unknown as [Chosen['key'], ...Chosen['key'][]]),
   color: Hex.optional().catch(undefined),
   finish: z.enum(FINISHES).optional().catch(undefined),
 });
-const each = <T>(schema: z.ZodType<T>, list: unknown[]): T[] =>
+export const each = <T>(schema: z.ZodType<T>, list: unknown[]): T[] =>
   list.flatMap((v) => {
     const r = schema.safeParse(v);
     return r.success ? [r.data] : [];
@@ -236,12 +246,17 @@ export function readOutline(raw: unknown, lang: SiteLang): ReadOutline {
   const first = given.find((p) => p.key === 'home' || p.kind === 'home') ?? given[0];
   if (!first) return { problems: ['pages: トップページ（key は home）を書いてください'] };
   const pages = [first, ...given.filter((p) => p !== first)].slice(0, DESIGN_MAX_PAGES);
-  const shown = pages.find((p, i) => i > 0 && (p.kind === 'product' || p.kind === 'service'));
   const subjects = each(Subject, r.subjects)
     .filter((s, i, all) => all.findIndex((o) => o.item === s.item) === i)
     .slice(0, 3)
     .map(({ item, color, finish }): Chosen => ({ key: item, color, finish }));
   const { contact = { ...CONTACT[lang], purpose: 'inquiry' as const } } = r;
+  // Two pages of the same name in the menu: what one says about the visit belongs to the form for it
+  const same = (title: string) => title.normalize('NFKC').replace(/\s/g, '').toLowerCase();
+  const twin = pages.find((p, i) => i > 0 && same(p.title) === same(contact.title));
+  const shown = pages.find(
+    (p, i) => i > 0 && p !== twin && (p.kind === 'product' || p.kind === 'service'),
+  );
   return {
     outline: {
       siteName: r.siteName,
@@ -254,23 +269,31 @@ export function readOutline(raw: unknown, lang: SiteLang): ReadOutline {
       color: isColor(r.color) ? r.color : r.dark || r.look === 'launch' ? '#c9a227' : '#3a4a55',
       subjects: subjects.length ? subjects : [{ key: STAND_IN[r.look] }],
       alt: r.alt || r.siteName,
-      pages: pages.map((p, i) => ({
-        ...p,
-        key: i === 0 ? 'home' : p.key === 'home' ? `page_${i}` : p.key,
-        title: i === 0 ? sayIn(lang)(HOME) : p.title,
-        home: i === 0,
-        kind: i === 0 ? 'home' : p.kind === 'home' ? 'custom' : p.kind,
-        view: i === 0 || p === shown,
-        sections: sound(p.sections, i === 0, i === 0 || p === shown),
-      })),
+      pages: pages.map((p, i) => {
+        const view = i === 0 || (p === shown && p !== twin);
+        return {
+          ...p,
+          key: p === twin ? 'contact' : i === 0 ? 'home' : p.key === 'home' ? `page_${i}` : p.key,
+          title: i === 0 ? sayIn(lang)(HOME) : p.title,
+          home: i === 0,
+          kind: i === 0 ? 'home' : p.kind === 'home' ? 'custom' : p.kind,
+          view,
+          sections: sound(p.sections, i === 0, view),
+          ...(p === twin ? { form: true } : {}),
+        };
+      }),
       contact,
       reply: r.reply,
-      missing: r.missing.slice(0, 3),
+      // A small model may close its brackets twice
+      missing: r.missing
+        .map((m) => m.replace(/[\]}"]+$/, '').trim())
+        .filter(Boolean)
+        .slice(0, 3),
     },
   };
 }
 
-const list = (m: Record<string, string>) =>
+export const list = (m: Record<string, string>) =>
   Object.entries(m)
     .map(([k, v]) => `- ${k}: ${v}`)
     .join('\n');
@@ -292,10 +315,7 @@ export function outlineMessages(i: DesignInput): ChatMessage[] {
 ${list(LOOK_MEANING)}
 2. dark：背景を暗くするなら true。黒・夜・高級・ダークなどの希望があるとき、または夜の商売のとき
    show：トップの 3D の見せ方を1つ
-   - thing: 物を置いて見せる。商品・料理・道具など、形のあるものを売るとき
-   - turn: 物がゆっくり回る。回して見せたい、全方向から見せたい、という希望があるとき
-   - scroll: ページを送ると視点が動き、順に説明する。教室・相談・代行・工事・システムなど、形のないサービスのとき
-   - room: 部屋を見て回る。ギャラリー・展示会・ショールーム・モデルルーム・宿など、場所そのものを見せるとき
+${list(SHOW_MEANING).replace(/^/gm, '   ')}
 3. color：その事業らしい色（#RRGGBB）。依頼に色の希望があればその色。灰色・白・黒は避け、扱う物や土地の色から選ぶ
 4. subjects：3D で見せる物を1〜3個。最初の1つが主役。item は次から選ぶ。color（#RRGGBB）と finish は変えたいときだけ書く
 ${list(SUBJECT_MEANING)}

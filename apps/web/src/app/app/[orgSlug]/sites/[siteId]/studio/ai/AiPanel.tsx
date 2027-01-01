@@ -27,8 +27,9 @@ const NEW_SITE: MessageKey[] = [
   'panels.ai.newSite.studio',
 ];
 const CHANGES: MessageKey[] = [
+  'panels.ai.change.subject',
+  'panels.ai.change.mood',
   'panels.ai.change.heading',
-  'panels.ai.change.faq',
   'panels.ai.change.page',
 ];
 

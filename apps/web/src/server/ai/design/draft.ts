@@ -118,7 +118,10 @@ function build(
         ? [{ type: 'hero', props: { heading: p.title } }]
         : [{ type: 'text', props: { heading: p.title, body: outline.siteName } }];
   const shown = new Map<string, number[]>();
-  const pages = outline.pages.map((p) => {
+  const below = outline.pages.find((p) => p.form);
+  const said = below ? (copies.get(below.key)?.sections ?? []) : [];
+  const pages = outline.pages.flatMap((p) => {
+    if (p.form) return [];
     const copy = copies.get(p.key);
     const sections = copy?.sections ?? waiting(p);
     shown.set(
@@ -135,6 +138,8 @@ function build(
     };
   });
   const { title, heading, body, purpose } = outline.contact;
+  // The form has no place in the outline
+  shown.set('contact', [-1, ...said.flatMap((s, i) => (s ? [i] : []))]);
   const plan = {
     status: 'ok',
     siteName: outline.siteName,
@@ -145,7 +150,10 @@ function build(
         title,
         slug: 'contact',
         kind: 'contact',
-        sections: [{ type: 'contact_form', props: { heading, body: body || undefined, purpose } }],
+        sections: [
+          { type: 'contact_form', props: { heading, body: body || undefined, purpose } },
+          ...said.filter((s) => s !== null),
+        ],
       },
     ],
   };

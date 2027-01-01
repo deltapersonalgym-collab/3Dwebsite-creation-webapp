@@ -87,6 +87,8 @@ export class SimulatedProvider implements InferenceProvider {
       text = JSON.stringify(simulateDraft(user, request, marker('unverified_price') && !isRepair));
     } else if (system.startsWith('【設計】')) {
       text = JSON.stringify(simulateOutline(user, request));
+    } else if (system.startsWith('【見た目】')) {
+      text = JSON.stringify(simulateSight(request));
     } else if (system.startsWith('【文章】')) {
       const name = readSection(user, 'このページ').split('\n')[0]!.replace('（トップ）', '');
       const sections = system.match(/sections は「(.+?)」/)?.[1]?.split(', ') ?? [];
@@ -162,6 +164,39 @@ function parseFacts(user: string): SimFact[] {
     .map((l) => l.match(/^- \[(.+?)\] (\S+)（(\w+)）(.+?): (.*)$/))
     .filter((m): m is RegExpMatchArray => !!m)
     .map((m) => ({ status: m[1]!, key: m[2]!, category: m[3]!, label: m[4]!, value: m[5]! }));
+}
+
+/** 模擬の見た目の変更：決まった言葉だけを読む */
+function simulateSight(request: string) {
+  const first = <T>(list: [RegExp, T][]) => list.find(([words]) => words.test(request))?.[1];
+  const item = first([
+    [/ケーキ|cake|케이크/i, 'cake'],
+    [/花|flower|꽃/i, 'flower'],
+    [/時計|watch|시계/i, 'watch'],
+    [/カップ|cup|컵/i, 'cup'],
+  ]);
+  const color = first([
+    [/青|blue|파란/i, '#1F4E9F'],
+    [/赤|red|빨간/i, '#A8322A'],
+    [/緑|green|초록/i, '#2F6B46'],
+  ]);
+  const dark = first([
+    [/暗|黒|ダーク|dark|black|어두/i, true],
+    [/明る|白|light|white|밝/i, false],
+  ]);
+  const look = first([
+    [/落ち着|calm|차분/i, 'studio'],
+    [/元気|lively|활기/i, 'event'],
+  ]);
+  if (!item && !color && dark === undefined && !look) return { status: 'other' };
+  return {
+    status: 'ok',
+    ...(item ? { subjects: [{ item }], alt: item } : {}),
+    ...(color ? { color } : {}),
+    ...(dark === undefined ? {} : { dark }),
+    ...(look ? { look } : {}),
+    reply: '3D と見た目を変えました',
+  };
 }
 
 const clean = (s: string) => s.replace(/\[\[sim:[a-z_]+\]\]/g, '').trim();

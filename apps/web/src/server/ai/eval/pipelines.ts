@@ -7,6 +7,7 @@ import { PROMPT_VERSION } from '../prompts';
 import type { InferenceProvider } from '../provider';
 import { DESIGN_CATALOG_VERSION, DESIGN_PROMPT_VERSION } from '../design/outline';
 import { runDesignDraft } from '../design/draft';
+import { RESTYLE_PROMPT_VERSION, runDesignEdit } from '../design/restyle';
 import { BrowserRenderer } from '../p1/browser-reviewer';
 import { runDraftP1 } from '../p1/draft';
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../p1/edit';
@@ -179,6 +180,7 @@ const withDesign = (id: string, edits: EvalPipeline): EvalPipeline => ({
     ...edits.versions,
     pipeline: `design-2027-01-01.3+${edits.versions.pipeline}`,
     design: DESIGN_PROMPT_VERSION,
+    restyle: RESTYLE_PROMPT_VERSION,
     designCatalog: DESIGN_CATALOG_VERSION,
   },
   draft: (a) =>
@@ -194,7 +196,22 @@ const withDesign = (id: string, edits: EvalPipeline): EvalPipeline => ({
       temperature: a.temperature,
       pageConcurrency: getConfig().AI_P1_PAGE_CONCURRENCY,
     }),
-  edit: (a) => edits.edit(a),
+  edit: (a) =>
+    runDesignEdit(
+      {
+        provider: a.provider,
+        facts: a.facts,
+        doc: a.doc,
+        instruction: a.instruction,
+        scope: a.scope,
+        allowedPaths: a.allowedPaths,
+        contentLocale: a.contentLocale,
+        responseLocale: a.responseLocale,
+        maxTokens: a.maxTokens,
+        temperature: a.temperature,
+      },
+      (o) => edits.edit({ ...a, ...o }),
+    ),
 });
 
 export const PIPELINES: Record<string, EvalPipeline> = {

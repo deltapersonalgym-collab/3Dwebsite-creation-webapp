@@ -43,7 +43,7 @@ const bright = (color: string) => until(color, '#ffffff', '#0a0a0b', 6);
 /** Light enough to carry black text, and still a color. */
 const loud = (color: string) => until(color, '#ffffff', INK, 7.5);
 /** Whether two colors are hard to tell apart. */
-function near(a: string | undefined, b: string): boolean {
+export function near(a: string | undefined, b: string): boolean {
   if (!a) return false;
   const part = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const [x, y] = [part(a), part(b)];
@@ -496,17 +496,12 @@ const LOOKS: Record<TemplateKey, Look> = {
     scene({ color, subjects, say }) {
       const stone = { kind: 'matte' as const, color: tint('#f1efeb', color, 0.03) };
       const shown = fitting(subjects, 3, MAX - 3);
-      // Rooms with an empty plinth look unfinished
-      const more = (
-        [
-          { key: 'sphere', color, finish: 'gloss' },
-          { key: 'knot', finish: 'obsidian' },
-          { key: 'torus', finish: 'chrome' },
-          { key: 'gem' },
-        ] satisfies Chosen[]
-      ).filter((m) => !shown.some((s) => s.key === m.key)) as Chosen[];
-      while (shown.length < 3 && shown.reduce((n, s) => n + partsOf(s.key), 0) < MAX - 3)
-        shown.push(more.shift()!);
+      // Where fewer things are shown, plaster forms in the color of the room keep them company and say nothing
+      const form = (key: 'sphere' | 'torus', foot: Triple, height: number) =>
+        place({ key, color: stone.color, finish: 'matte' }, foot, height, 0.6, say).map((o) => ({
+          ...o,
+          name: say(['飾り', 'Ornament', '장식']),
+        }));
       const spots: { at: Triple; tall: number; top: number }[] = [
         { at: [0, -1, 0.35], tall: 2.1, top: -0.118 },
         { at: [-1.55, -1, -0.25], tall: 1.5, top: -0.37 },
@@ -525,13 +520,18 @@ const LOOKS: Record<TemplateKey, Look> = {
         motion: turning(0.3),
         background: { color: tint('#dcd9d3', color, 0.06) },
         stage: { shadow: 'contact', glow: tint('#f3f1ec', color, 0.03), level: -1 },
-        objects: shown.flatMap((s, i) => {
-          const { at, tall, top } = spots[i]!;
-          return [
-            piece('plinth_box', names[i]!, at, [0.5, tall, 0.5], stone),
-            ...place(s, [at[0], top, at[2]], i ? 0.88 : 1.02, 0.48, say),
-          ];
-        }),
+        objects: [
+          ...spots.slice(0, Math.max(shown.length, 2)).flatMap(({ at, tall, top }, i) => {
+            const foot: Triple = [at[0], top, at[2]];
+            return [
+              piece('plinth_box', names[i]!, at, [0.5, tall, 0.5], stone),
+              ...(shown[i]
+                ? place(shown[i], foot, i ? 0.88 : 1.02, 0.48, say)
+                : form('sphere', foot, 0.74)),
+            ];
+          }),
+          ...(shown.length < 3 ? form('torus', spots[2]!.at, 1.24) : []),
+        ],
         mobile: { quality: 'medium', distance: 11.5 },
       };
     },
@@ -637,8 +637,10 @@ const WALK: [number, number, number][] = [
 /** The set of a look with a camera that walks through it beside the text. */
 function lookWalk(key: TemplateKey, input: LookInput): SceneDraft {
   const { hotspots: _hotspots, ...set } = lookScene(key, input);
-  const { distance, height, azimuth = 0 } = set.camera;
-  const elevation = (Math.atan2(height, distance) * 180) / Math.PI;
+  const { height, azimuth = 0 } = set.camera;
+  // Three plinths, and a screen with something beside it, are wider than the place beside the text
+  const distance = set.camera.distance * (key === 'showroom' ? 1.4 : key === 'app' ? 1.15 : 1);
+  const elevation = (Math.atan2(height, set.camera.distance) * 180) / Math.PI;
   return {
     ...set,
     preset: 'scroll_explainer',
@@ -671,6 +673,8 @@ export function lookHome(key: TemplateKey, input: LookInput, show: Show): SceneD
   return key === 'showroom' ? { ...scene, preset: 'product_turntable', motion: still } : scene;
 }
 
+/** The floor under a thing that stands alone. No set has the same, so a site tells by it that its thing stands alone. */
+export const ALONE = -1.1;
 /** The main thing alone in the same place, for a page about it: closer, from another side, and slowly turning. */
 export function lookDetail(key: TemplateKey, input: LookInput): SceneDraft {
   const { steps: _steps, ...set } = lookScene(key, input);
@@ -685,8 +689,8 @@ export function lookDetail(key: TemplateKey, input: LookInput): SceneDraft {
     display: behind,
     camera: { ...camera, azimuth: azimuth + 24 },
     motion: turning(2),
-    stage: { ...set.stage, level: -1.1 },
-    objects: place(shown, [0, -1.1, 0], 2, 1.2, input.say),
+    stage: { ...set.stage, level: ALONE },
+    objects: place(shown, [0, ALONE, 0], 2, 1.2, input.say),
   };
 }
 

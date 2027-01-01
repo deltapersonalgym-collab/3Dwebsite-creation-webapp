@@ -29,6 +29,7 @@ import {
   type Totals,
 } from '../ai/pipeline';
 import { runDesignDraft } from '../ai/design/draft';
+import { RESTYLE_PROMPT_VERSION, runDesignEdit } from '../ai/design/restyle';
 import {
   DESIGN_CATALOG_VERSION,
   DESIGN_MAX_PAGES,
@@ -828,14 +829,17 @@ async function reportProgress(db: Database, run: AiRun, progress: AiRunProgress)
 export function pipelineVersions(kind: string): { prompt: string; catalog: string } {
   if (kind === 'draft' && getConfig().AI_DRAFT === 'design')
     return { prompt: DESIGN_PROMPT_VERSION, catalog: DESIGN_CATALOG_VERSION };
+  // An edit may go through the change of the 3D and the look first
+  const sight =
+    kind === 'edit' && getConfig().AI_DRAFT === 'design' ? `+${RESTYLE_PROMPT_VERSION}` : '';
   if (getConfig().AI_PIPELINE !== 'p1' || kind === 'translate')
-    return { prompt: PROMPT_VERSION, catalog: CATALOG_VERSION };
+    return { prompt: `${PROMPT_VERSION}${sight}`, catalog: CATALOG_VERSION };
   const review = kind === 'draft' && getConfig().AI_RENDER_REVIEW === 'on';
   return {
     prompt:
       kind === 'draft'
         ? `${P1_PROMPT_VERSION}${review ? `+${REVIEW_VERSION}` : ''}`
-        : P1_EDIT_PROMPT_VERSION,
+        : `${P1_EDIT_PROMPT_VERSION}${sight}`,
     catalog: `${CATALOG_VERSION}+${GUIDANCE_VERSION}`,
   };
 }
@@ -1226,16 +1230,25 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                       contentLocale: defaultLang(doc),
                       responseLocale: asLocale(run.responseLocale),
                     })
-                : await (c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit)({
-                    ...common2,
-                    instruction: run.instruction,
-                    scope: run.scope,
-                    allowedPaths: run.allowedPaths,
-                    responseLocale: asLocale(run.responseLocale),
-                    // 省略した部分修正は、サイトの既定の言語の文章を変える（初稿と同じ。日本語と決めつけると、韓国語・英語の
-                    // サイトで新しい文言の検査が外れ、モデルにも違う言語を伝えていた。P1-C-002）
-                    contentLocale: editLang ?? defaultLang(doc),
-                  });
+                : await (async () => {
+                    const editing = {
+                      ...common2,
+                      instruction: run.instruction,
+                      scope: run.scope,
+                      allowedPaths: run.allowedPaths,
+                      responseLocale: rloc,
+                      // 省略した部分修正は、サイトの既定の言語の文章を変える（初稿と同じ。日本語と決めつけると、韓国語・英語の
+                      // サイトで新しい文言の検査が外れ、モデルにも違う言語を伝えていた。P1-C-002）
+                      contentLocale: editLang ?? defaultLang(doc),
+                    };
+                    const edit = c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit;
+                    // Translated pages share the 3D and the look with the site, so these are changed in its own language
+                    return c.AI_DRAFT === 'design' && !translating
+                      ? runDesignEdit({ ...editing, brandLocked }, (o) =>
+                          edit({ ...editing, ...o }),
+                        )
+                      : edit(editing);
+                  })();
       } catch (raw) {
         await stopIfAborted(raw instanceof AiError ? raw.usage : undefined);
         const err =

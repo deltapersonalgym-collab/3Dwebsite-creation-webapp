@@ -245,6 +245,49 @@ describe('a site from a request', () => {
     expect(doc.pages[0]!.scene!.preset).toBe('spatial_exhibit');
   });
 
+  it('has no two pages of one name: what is said about the visit stands below the form', async () => {
+    const { document: doc } = await site((req) =>
+      req.schemaName === 'site_outline'
+        ? {
+            ...OUTLINE,
+            pages: OUTLINE.pages.map((p) =>
+              p.key === 'menu' ? { ...p, key: 'visit', title: 'ご 予約' } : p,
+            ),
+            contact: { ...OUTLINE.contact, title: 'ご予約' },
+            missing: ['住所', '料金]}}]}'],
+          }
+        : pageOf(req.messages[0]!.content),
+    );
+    expect(doc.pages.map((p) => p.title)).toEqual(['ホーム', 'ご予約']);
+    const [home, contact] = doc.pages;
+    expect(contact!.sections.map((s) => s.type)).toEqual(['contact_form', 'features', 'faq']);
+    expect(contact!.scene).toBeUndefined();
+    expect(home!.sections[0]!.props).not.toHaveProperty('secondaryCta');
+  });
+
+  it('says something new below the headline, or nothing', async () => {
+    const sub = async (subheading: string, description?: string) => {
+      const { document: doc } = await site((req) => {
+        if (req.schemaName === 'site_outline') return OUTLINE;
+        const page = pageOf(req.messages[0]!.content) as {
+          sections: { type: string; props: object }[];
+        };
+        return {
+          ...page,
+          description,
+          sections: page.sections.map((s) =>
+            s.type === 'hero' ? { ...s, props: { ...s.props, subheading } } : s,
+          ),
+        };
+      });
+      return (doc.pages[0]!.sections[0]!.props as { subheading?: string }).subheading;
+    };
+    const { headline } = OUTLINE;
+    expect(await sub(`${headline}。海のそばの店です。`)).toBe('海のそばの店です。');
+    expect(await sub(headline, '海のそばの小さな店です')).toBe('海のそばの小さな店です');
+    expect(await sub(`${headline}。`)).toBeUndefined();
+  });
+
   it('keeps facts that nobody stated out of a table, and asks for them', async () => {
     const r = await site((req) =>
       req.schemaName === 'site_outline'

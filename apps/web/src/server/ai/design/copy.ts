@@ -70,13 +70,13 @@ ${factsBlock(i.facts)}
 
 ### サイト
 名前：${outline.siteName}
-ページ：${outline.pages.map((p) => p.title).join('、')}、${outline.contact.title}
+ページ：${[...outline.pages.filter((p) => !p.form).map((p) => p.title), outline.contact.title].join('、')}
 訪問者にしてほしいこと：${outline.contact.button}
 トップの見出し（決定済み。同じ言葉を繰り返さない）：${outline.headline}
 
 ### このページ
 ${page.title}${page.home ? '（トップ）' : ''}
-伝えること：${page.about || outline.siteName}
+伝えること：${page.about || outline.siteName}${page.form ? '\n申し込みのフォームは、この部品の上にもうある。フォームのことは書かない' : ''}
 
 ### 言語
 サイトの文章：${LANGUAGE[i.contentLocale]}。初めからその言語で書いたように自然に書く。店名・商品名・数・単位は依頼文のまま。`;
@@ -103,6 +103,16 @@ export function stated(value: string, source: string): boolean {
   const terms = termsOf(value);
   const numbers = terms.filter((t) => /^\d/.test(t));
   return numbers.every(knows) && terms.filter(knows).length * 2 >= Math.max(terms.length, 1);
+}
+
+/** What a text says besides the heading above it. */
+export function beyond(text: string, heading: string): string {
+  const bare = (s: string) => s.replace(/[\s。、．，.,!！?？]/g, '').toLowerCase();
+  const rest = text
+    .trim()
+    .split(/(?<=[。．！？!?]|[.](?=\s))\s*/)
+    .filter((s) => bare(s) && bare(s) !== bare(heading));
+  return rest.join(/[。！？]/.test(text) ? '' : ' ');
 }
 
 export interface PageCopy {
@@ -133,7 +143,7 @@ export function readPage(
     : [];
   const used = new Set<unknown>();
   const button = { label: outline.contact.button, to: 'page:contact' };
-  const other = page.home ? outline.pages[1] : undefined;
+  const other = page.home ? outline.pages.find((p) => !p.home && !p.form) : undefined;
   const problems: string[] = [];
   const unknown: string[] = [];
   const source = [brief, ...facts.map((f) => `${f.label} ${f.value}`)].join('\n');
@@ -157,6 +167,10 @@ export function readPage(
       });
     if (type === 'hero') {
       props.heading = page.home ? outline.headline : page.title;
+      const more = [props.subheading, r.description].flatMap((t) =>
+        typeof t === 'string' ? [beyond(t, props.heading as string)] : [],
+      );
+      props.subheading = more.find(Boolean) || undefined;
       props.primaryCta = button;
       if (other) props.secondaryCta = { label: other.title, to: `page:${other.key}` };
       else delete props.secondaryCta;

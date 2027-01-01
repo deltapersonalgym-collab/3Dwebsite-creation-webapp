@@ -105,6 +105,9 @@ async function ask(
   });
 }
 
+const BRIEF =
+  '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。';
+
 let owner: Awaited<ReturnType<typeof createOwner>>;
 let siteId: string;
 
@@ -179,8 +182,6 @@ describe('初稿の生成（R01）：P0 の手順（AI_DRAFT=pipeline）', () =>
 });
 
 describe('初稿の生成：見た目と構成を決めてから書く手順（既定）', () => {
-  const BRIEF =
-    '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。';
   /** Looks at the run while the model answers, as the studio does */
   const watched = (at: string, look: () => Promise<void>) => () => {
     const inner = new SimulatedProvider({ latencyMs: 0, timeoutMs: 2000 });
@@ -260,6 +261,79 @@ describe('初稿の生成：見た目と構成を決めてから書く手順（�
       expect(await aiRevisions()).toBe(0);
     },
   );
+});
+
+describe('会話で 3D と見た目を変える', () => {
+  const withoutSight = (doc: SiteDocument) => ({
+    ...doc,
+    theme: null,
+    pages: doc.pages.map(({ scene: _scene, ...page }) => ({
+      ...page,
+      sections: page.sections.map(({ style: _style, ...section }) => section),
+    })),
+  });
+  /** A site the AI has made, and a request about it. */
+  async function afterDraft(instruction: string, more: Record<string, unknown> = {}) {
+    await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    await runJob();
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, { kind: 'edit', instruction, ...more });
+    await runJob();
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    return { before, done, after: await getDraft(owner.ctx, siteId) };
+  }
+
+  it('「3Dをケーキに変えて」は 3D だけを変え、1つの版を残し、取り消せる', async () => {
+    const { before, done, after } = await afterDraft('3Dをケーキに変えて');
+    expect(done).toMatchObject({
+      status: 'succeeded',
+      summary: '3D と見た目を変えました',
+      promptVersion: expect.stringContaining('restyle-'),
+      usage: { calls: 1 },
+    });
+    expect(done.changes!.every((c) => c.scope === 'scene')).toBe(true);
+    expect(after.revision.number).toBe(before.revision.number + 1);
+    expect(after.document.theme).toEqual(before.document.theme);
+    expect(withoutSight(after.document)).toEqual(withoutSight(before.document));
+    expect(after.document.pages[0]!.scene!.objects!.map((o) => o.name)).toContain('下の段');
+
+    await undoRevision(owner.ctx, siteId, done.resultRevisionId!, {
+      baseRevisionId: after.revision.id,
+    });
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+  });
+
+  it('見た目を変えても、文章・リンク・ページ・フォームは変わらない', async () => {
+    const { before, after } = await afterDraft('サイト全体を暗くして、色は青に');
+    expect(after.document.theme.colors).not.toEqual(before.document.theme.colors);
+    expect(withoutSight(after.document)).toEqual(withoutSight(before.document));
+  });
+
+  it('3D と文章を一緒に頼んでも、1つの版になる', async () => {
+    const { before, done, after } = await afterDraft(
+      '3Dをケーキに変えて。トップページの見出しを「甘い朝」に変えて',
+    );
+    expect(done.status).toBe('succeeded');
+    expect(after.revision.number).toBe(before.revision.number + 1);
+    expect(after.document.pages[0]!.sections[0]!.props).toMatchObject({ heading: '甘い朝' });
+    expect(after.document.pages[0]!.scene!.objects!.map((o) => o.name)).toContain('下の段');
+  });
+
+  it('サイト全体の見た目は、ページだけを選んだ依頼では変えずに質問する', async () => {
+    await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    await runJob();
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, {
+      kind: 'edit',
+      instruction: 'もっと落ち着いた雰囲気に',
+      scope: [`page:${before.document.pages[0]!.id}`],
+    });
+    await runJob();
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    expect(done).toMatchObject({ status: 'needs_input', resultRevisionId: null });
+    expect(done.questions!.join()).toContain('サイト全体');
+    expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(before.revision.id);
+  });
 });
 
 describe('部分修正（R02）', () => {
