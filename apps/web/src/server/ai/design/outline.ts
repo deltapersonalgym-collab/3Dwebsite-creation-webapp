@@ -8,7 +8,7 @@
 import type { SceneMaterial, SiteLang } from '@mirai/site-schema';
 import { z } from 'zod';
 import { HOME, TEMPLATE_KEYS, type TemplateKey } from '@/templates';
-import { isColor } from '@/templates/looks';
+import { isColor, SHOWS, type Show } from '@/templates/looks';
 import { sayIn } from '@/templates/scenes';
 import { SUBJECT_KEYS, SUBJECT_MEANING, type Chosen } from '@/templates/subjects';
 import type { FactInput } from '../fact-guard';
@@ -17,7 +17,7 @@ import { factsBlock } from '../prompts';
 import type { ChatMessage } from '../provider';
 
 /** Raise it with every change of the wording (stored with each run). */
-export const DESIGN_PROMPT_VERSION = 'design-2027-01-01.2';
+export const DESIGN_PROMPT_VERSION = 'design-2027-01-01.3';
 export const DESIGN_CATALOG_VERSION = 'design-catalog-2027-01-01.1';
 
 export const LANGUAGE = {
@@ -26,16 +26,40 @@ export const LANGUAGE = {
   ko: '韓国語（한국어）',
 } as const satisfies Record<SiteLang, string>;
 
+/** An answer to learn the form from. Its trade is rare, as small models copy from it. */
+const EXAMPLE = {
+  status: 'ok',
+  siteName: '…',
+  headline: '止まった時計を、もう一度動かす',
+  look: 'studio',
+  dark: false,
+  show: 'scroll',
+  color: '#1F4E5F',
+  subjects: [{ item: 'watch', color: '#1F4E5F', finish: 'steel' }],
+  alt: '青い文字盤の腕時計',
+  pages: [
+    {
+      key: 'home',
+      title: '…',
+      kind: 'home',
+      about: '…',
+      sections: ['hero', 'features', 'text', 'specs', 'cta'],
+    },
+    { key: 'repair', title: '…', kind: 'service', about: '…', sections: ['features', 'faq'] },
+  ],
+  contact: { purpose: 'inquiry', title: '…', button: '…', heading: '…', body: '…' },
+  reply: '…',
+  missing: ['…'],
+};
+
 const LOOK_MEANING: Record<TemplateKey, string> = {
   launch: '黒い舞台に置いた1つの物。新製品、家電、車、時計、音楽、高級感、先進的',
-  story:
-    'スクロールすると物が部品に分かれて戻る。仕組み・工程・品質・技術の説明、製造業。スクロールに合わせて見せたい、という希望があるとき',
+  story: 'スクロールすると物が部品に分かれて戻る。機械・工程・品質・技術の説明、製造業',
   app: '画面や物が浮かぶ明るい場面。アプリ、Webサービス、オンラインの教室、予約の仕組み',
   shop: '1色の棚に商品が並ぶ。カフェ、食品、化粧品、雑貨、花、木の店など小さな店。あたたかい、やさしい',
   studio: '広い余白に1つの立体。デザイン、写真、建築、コンサルティング、個人の仕事。静か、ミニマル',
   corporate: '空の下の建物や台。会社案内、工務店、不動産、病院、士業、行政。誠実、安心',
-  showroom:
-    '静かな部屋の3つの台。ギャラリー、家具、宿、伝統工芸、和食、ブランドの世界観。展示や空間を見て回る、という希望があるとき',
+  showroom: '静かな部屋の3つの台。ギャラリー、展示会、家具のショールーム、宿、伝統工芸',
   event: '1色で塗った元気な場面。イベント、採用、子ども、ジム、ペット、キャンペーン',
 };
 
@@ -88,7 +112,7 @@ const Raw = z.discriminatedUnion('status', [
     headline: z.string().trim().max(80).catch(''),
     look: z.enum(TEMPLATE_KEYS).catch('corporate'),
     dark: z.boolean().catch(false),
-    turn: z.boolean().catch(false),
+    show: z.enum(SHOWS).catch('thing'),
     color: Hex.catch('#164257'),
     subjects: z.array(z.unknown()).catch([]),
     alt: z.string().trim().max(200).catch(''),
@@ -128,8 +152,8 @@ export interface Outline {
   headline: string;
   look: TemplateKey;
   dark: boolean;
-  /** The person asked to see the thing from all sides, so it turns. */
-  turn: boolean;
+  /** How the 3D of the home page shows its things. */
+  show: Show;
   color: string;
   subjects: Chosen[];
   alt: string;
@@ -198,6 +222,8 @@ export function readOutline(raw: unknown, lang: SiteLang): ReadOutline {
     };
   const r = parsed.data;
   if (r.status === 'needs_input') return { questions: r.questions };
+  if (r.headline === EXAMPLE.headline)
+    return { problems: ['headline: 見本の文です。依頼文の言葉で書いてください'] };
   const foreign = scriptProblem(lang, [r.headline, r.contact?.heading].join(' '));
   if (foreign) return { problems: [foreign] };
   const seen = new Set<string>();
@@ -220,9 +246,10 @@ export function readOutline(raw: unknown, lang: SiteLang): ReadOutline {
     outline: {
       siteName: r.siteName,
       headline: r.headline || r.siteName,
-      look: r.look,
+      // The colors and the arrangement of the room belong to it
+      look: r.show === 'room' ? 'showroom' : r.look,
+      show: r.show,
       dark: r.dark,
-      turn: r.turn,
       // On a gray there is nothing to build a look on, except in a room that is black or white anyway
       color: isColor(r.color) ? r.color : r.dark || r.look === 'launch' ? '#c9a227' : '#3a4a55',
       subjects: subjects.length ? subjects : [{ key: STAND_IN[r.look] }],
@@ -264,7 +291,11 @@ export function outlineMessages(i: DesignInput): ChatMessage[] {
 1. look：場面と配置。依頼の業種と雰囲気に合うものを1つ
 ${list(LOOK_MEANING)}
 2. dark：背景を暗くするなら true。黒・夜・高級・ダークなどの希望があるとき、または夜の商売のとき
-   turn：物を回して見せたい、全方向から見せたい、という希望があるときだけ true
+   show：トップの 3D の見せ方を1つ
+   - thing: 物を置いて見せる。商品・料理・道具など、形のあるものを売るとき
+   - turn: 物がゆっくり回る。回して見せたい、全方向から見せたい、という希望があるとき
+   - scroll: ページを送ると視点が動き、順に説明する。教室・相談・代行・工事・システムなど、形のないサービスのとき
+   - room: 部屋を見て回る。ギャラリー・展示会・ショールーム・モデルルーム・宿など、場所そのものを見せるとき
 3. color：その事業らしい色（#RRGGBB）。依頼に色の希望があればその色。灰色・白・黒は避け、扱う物や土地の色から選ぶ
 4. subjects：3D で見せる物を1〜3個。最初の1つが主役。item は次から選ぶ。color（#RRGGBB）と finish は変えたいときだけ書く
 ${list(SUBJECT_MEANING)}
@@ -283,7 +314,7 @@ ${list(SECTION_MEANING)}
 - siteName は依頼文の店名・会社名。なければ業種が分かる短い仮の名前。
 
 出力形式：
-{"status":"ok","siteName":"…","headline":"朝に焼いた豆を、その日のうちに","look":"shop","dark":false,"turn":false,"color":"#7B4A2B","subjects":[{"item":"cup","color":"#F3F0EA","finish":"ceramic"},{"item":"package"}],"alt":"棚に並んだ白いコーヒーカップと紙袋","pages":[{"key":"home","title":"…","kind":"home","about":"…","sections":["hero","features","text","specs","cta"]},{"key":"menu","title":"…","kind":"product","about":"…","sections":["features","faq"]}],"contact":{"purpose":"reservation","title":"…","button":"…","heading":"…","body":"…"},"reply":"…","missing":["…"]}
+${JSON.stringify(EXAMPLE)}
 または {"status":"needs_input","questions":["…"]}`;
   const user = `### 依頼
 ${i.brief}

@@ -673,9 +673,11 @@ const sizeOf = (key: SubjectKey): [height: number, reach: number] => {
   return [height, reach];
 };
 /** The scale at which a thing fills a place of this height and this width from its middle. */
+/** A thousandth is finer than anybody sees. */
+export const round = (n: number) => Math.round(n * 1000) / 1000;
 export function scaleFor(key: SubjectKey, height: number, reach: number): number {
   const [h, r] = sizeOf(key);
-  return Math.round(Math.min(height / h, reach / r) * 1000) / 1000;
+  return round(Math.min(height / h, reach / r));
 }
 export const partsOf = (key: SubjectKey): number =>
   key in SUBJECTS ? SUBJECTS[key as BuiltKey].parts.length : 1;
@@ -710,7 +712,7 @@ export function standing(
     return [
       object({
         source: { kind: 'catalog', key: key as PlainKey | MockupKey },
-        position: [x, y + SIZE[key as PlainKey | MockupKey][1] * scale, z],
+        position: [x, y + SIZE[key as PlainKey | MockupKey][1] * scale, z].map(round) as Triple,
         rotation: [0, 0, 0],
         scale: [scale, scale, scale],
         ...(kind || color
@@ -736,9 +738,11 @@ export function standing(
     return object({
       source: { kind: 'catalog', key: p.key },
       name: say(p.name),
-      position: [x + p.at[0] * scale, y + p.at[1] * scale, z + p.at[2] * scale],
+      position: [x + p.at[0] * scale, y + p.at[1] * scale, z + p.at[2] * scale].map(
+        round,
+      ) as Triple,
       rotation: p.turn ?? [0, 0, 0],
-      scale: p.scale.map((n) => Math.max(THINNEST, n * scale)) as Triple,
+      scale: p.scale.map((n) => round(Math.max(THINNEST, n * scale))) as Triple,
       material: { kind: surface, ...(tone ? { color: tone } : {}) },
     });
   });

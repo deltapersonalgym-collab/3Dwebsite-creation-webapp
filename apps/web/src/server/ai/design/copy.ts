@@ -86,8 +86,29 @@ ${page.title}${page.home ? '（トップ）' : ''}
   ];
 }
 
+/** The words of a text that say something by themselves: numbers, names and terms. */
+const termsOf = (text: string): string[] =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/(?<=\d),(?=\d)/g, '')
+    .match(
+      /\d+(?:\.\d+)?|[a-z]{4,}|[\u30a1-\u30fa\u30fc]{2,}|[\u3005\u3400-\u9fff]|[\uac00-\ud7a3]{2,}/g,
+    ) ?? [];
+/** A table states facts, so each of its values has to come from what the person wrote. */
+export function stated(value: string, source: string): boolean {
+  const known = new Set(termsOf(source));
+  const korean = [...known].filter((t) => /[\uac00-\ud7a3]/.test(t)).map((t) => t.slice(0, 2));
+  const knows = (t: string) => known.has(t) || korean.includes(t.slice(0, 2));
+  const terms = termsOf(value);
+  const numbers = terms.filter((t) => /^\d/.test(t));
+  return numbers.every(knows) && terms.filter(knows).length * 2 >= Math.max(terms.length, 1);
+}
+
 export interface PageCopy {
   description?: string;
+  /** What the writer made up for a table, so that the person can fill it in. */
+  unknown: string[];
   /** One for each section of the outline; `null` where nothing usable came back. */
   sections: (PlanSection | null)[];
 }
@@ -98,6 +119,7 @@ export interface PageCopy {
  */
 export function readPage(
   raw: unknown,
+  brief: string,
   page: OutlinePage,
   outline: Outline,
   facts: FactInput[],
@@ -113,6 +135,8 @@ export function readPage(
   const button = { label: outline.contact.button, to: 'page:contact' };
   const other = page.home ? outline.pages[1] : undefined;
   const problems: string[] = [];
+  const unknown: string[] = [];
+  const source = [brief, ...facts.map((f) => `${f.label} ${f.value}`)].join('\n');
   const sections = page.sections.map((type): PlanSection | null => {
     const found = given.find((g) => g.type === type && !used.has(g));
     // The first view of a page beside the home page is complete with its name
@@ -125,6 +149,12 @@ export function readPage(
     delete props.type;
     for (const k of ['items', 'rows'])
       if (Array.isArray(props[k])) props[k] = (props[k] as unknown[]).slice(0, 8);
+    if (type === 'specs' && Array.isArray(props.rows))
+      props.rows = (props.rows as { label?: unknown; value?: unknown }[]).filter((row) => {
+        if (typeof row?.value !== 'string' || stated(row.value, source)) return true;
+        if (typeof row.label === 'string' && row.label.trim()) unknown.push(row.label.trim());
+        return false;
+      });
     if (type === 'hero') {
       props.heading = page.home ? outline.headline : page.title;
       props.primaryCta = button;
@@ -170,6 +200,7 @@ export function readPage(
       ...(typeof r.description === 'string' && r.description.trim()
         ? { description: r.description.trim().slice(0, 200) }
         : {}),
+      unknown,
       sections,
     },
     problems: enough && !wrong ? [] : problems,

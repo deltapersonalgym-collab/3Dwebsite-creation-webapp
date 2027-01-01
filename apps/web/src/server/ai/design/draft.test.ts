@@ -2,6 +2,7 @@ import { createStarterDocument, validateDocument, type SiteLang } from '@mirai/s
 import { describe, expect, it } from 'vitest';
 import { HOME } from '@/templates';
 import { AiError, type CompletionRequest, type InferenceProvider } from '../provider';
+import { stated } from './copy';
 import { givenIn, runDesignDraft, type DesignDraftOptions, type DraftProgress } from './draft';
 import { DESIGN_MAX_PAGES, readOutline } from './outline';
 
@@ -215,14 +216,75 @@ describe('a site from a request', () => {
       return doc.pages[0]!.scene!;
     };
     expect((await home({})).motion.autoRotate).toBe(false);
-    expect((await home({ turn: true })).motion.autoRotate).toBe(true);
-    // A story goes on with the page instead
-    expect((await home({ turn: true, look: 'story' })).preset).toBe('scroll_explainer');
+    for (const look of ['shop', 'story', 'showroom'])
+      expect(await home({ show: 'turn', look })).toMatchObject({
+        preset: 'product_turntable',
+        motion: { autoRotate: true },
+      });
+  });
+
+  it('walks through the set beside the text where a service is explained', async () => {
+    const { document: doc } = await site((req, n) =>
+      req.schemaName === 'site_outline' ? { ...OUTLINE, show: 'scroll' } : good(req, n),
+    );
+    const { scene, sections } = doc.pages[0]!;
+    expect(scene).toMatchObject({
+      preset: 'scroll_explainer',
+      display: { desktop: 'story', mobile: 'backdrop' },
+      motion: { autoRotate: false, scrollLinked: true },
+    });
+    // One place of the camera for each section but the last, and the text leaves room for the 3D
+    expect(scene!.steps!.map((s) => s.sectionId)).toEqual(sections.slice(0, -1).map((s) => s.id));
+    expect(sections.find((s) => s.type === 'text')?.style?.variant).toBeUndefined();
+  });
+
+  it('shows a place as a room', async () => {
+    const { document: doc } = await site((req, n) =>
+      req.schemaName === 'site_outline' ? { ...OUTLINE, show: 'room' } : good(req, n),
+    );
+    expect(doc.pages[0]!.scene!.preset).toBe('spatial_exhibit');
+  });
+
+  it('keeps facts that nobody stated out of a table, and asks for them', async () => {
+    const r = await site((req) =>
+      req.schemaName === 'site_outline'
+        ? {
+            ...OUTLINE,
+            pages: [{ ...OUTLINE.pages[0], sections: ['hero', 'features', 'specs', 'cta'] }],
+          }
+        : pageOf(req.messages[0]!.content, (type) =>
+            type === 'specs'
+              ? {
+                  heading: '店のこと',
+                  rows: [
+                    { label: 'ブレンド', value: '1杯600円' },
+                    { label: '営業時間', value: '朝から午後まで' },
+                  ],
+                }
+              : COPY[type],
+          ),
+    );
+    const table = r.document.pages[0]!.sections.find((s) => s.type === 'specs')!;
+    expect(table.props.rows.map((row) => row.label)).toEqual(['ブレンド']);
+    expect(r.notes.join()).toContain('営業時間');
+  });
+
+  it('asks again when the model copies the example', async () => {
+    const { calls } = await site((req, n) =>
+      req.schemaName === 'site_outline' && req.messages.length === 2
+        ? { ...OUTLINE, headline: '止まった時計を、もう一度動かす' }
+        : req.schemaName === 'site_outline'
+          ? OUTLINE
+          : good(req, n),
+    );
+    expect(calls).toHaveLength(4);
   });
 
   it('tells its story part by part where the look does', async () => {
     const { document: doc } = await site((req, n) =>
-      req.schemaName === 'site_outline' ? { ...OUTLINE, look: 'story' } : good(req, n),
+      req.schemaName === 'site_outline'
+        ? { ...OUTLINE, look: 'story', show: 'scroll' }
+        : good(req, n),
     );
     const { steps = [] } = doc.pages[0]!.scene!;
     const ids = doc.pages[0]!.sections.map((s) => s.id);
@@ -309,6 +371,25 @@ describe('a site from a request', () => {
     );
     await expect(result).rejects.toBeTruthy();
     expect(calls.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('a value of a table', () => {
+  const SOURCE =
+    'We coach beginners over 40 in Osaka, in Japanese and English. 豆の量り売り、1杯600円、木の家具。무료 상담은 오사카에서 합니다.';
+  it.each<[string, boolean]>([
+    ['1杯600円', true],
+    ['1杯６００円', true],
+    ['1杯800円', false],
+    ['木の家具', true],
+    ['朝から午後まで', false],
+    ['Japanese and English', true],
+    ['Monday to Friday', false],
+    ['오사카', true],
+    ['매일 오전 열 시', false],
+    ['—', false],
+  ])('%s: %s', (value, known) => {
+    expect(stated(value, SOURCE)).toBe(known);
   });
 });
 

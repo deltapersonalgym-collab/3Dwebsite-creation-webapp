@@ -94,7 +94,7 @@ function frameOf(outline: Outline, lang: DesignInput['contentLocale']): Frame {
       {
         id: newId('scene'),
         ...(p.home
-          ? { alt: outline.alt, ...lookHome(outline.look, input, outline.turn) }
+          ? { alt: outline.alt, ...lookHome(outline.look, input, outline.show) }
           : { alt: p.title, ...lookDetail(outline.look, input) }),
       },
     ]);
@@ -176,7 +176,9 @@ function build(
     const types = (r.document.pages.find((p) => p.id === op.pageId)?.sections ?? []).map(
       (s) => s.type as Parameters<typeof lookStyles>[1][number],
     );
-    const style = lookStyles(outline.look, types, {
+    // Beside the 3D that follows the text there is room for one column only
+    const arranged = key === 'home' && outline.show === 'scroll' ? 'story' : outline.look;
+    const style = lookStyles(arranged, types, {
       home: key === 'home',
       surface: colors.surface,
     })[n];
@@ -279,7 +281,7 @@ export async function runDesignDraft(opts: DesignDraftOptions): Promise<Outcome>
       const text = await call({ ...perPage, signal }, talk, 'page_copy', totals);
       talk.push({ role: 'assistant', content: text });
       try {
-        const read = readPage(extractJson(text), page, plan, facts, opts.contentLocale);
+        const read = readPage(extractJson(text), opts.brief, page, plan, facts, opts.contentLocale);
         wrong = read.problems;
         if (wrong.length === 0) {
           copies.set(page.key, read.copy);
@@ -311,11 +313,12 @@ export async function runDesignDraft(opts: DesignDraftOptions): Promise<Outcome>
   });
   const built = build(plan, frame, copies, opts, facts);
   if ('problems' in built) throw invalid(built.problems, totals);
+  const missing = new Set([...[...copies.values()].flatMap((c) => c.unknown), ...plan.missing]);
   return {
     ...built,
     notes: [
       ...built.notes,
-      ...(plan.missing.length ? [MISSING[opts.responseLocale](plan.missing)] : []),
+      ...(missing.size ? [MISSING[opts.responseLocale]([...missing].slice(0, 5))] : []),
     ],
     totals,
   };

@@ -1296,6 +1296,9 @@ h1.site-heading {
 .site-story .site-container > * {
   max-width: min(34em, 41cqi);
 }
+:where(.site-story > .site-section) .site-hero__heading {
+  --col: 41cqi;
+}
 .site-story .site-prose {
   font-size: 1.0625em;
 }

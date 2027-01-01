@@ -2,7 +2,7 @@ import { createStarterDocument, newId, SITE_LANGS, validateDocument } from '@mir
 import { describe, expect, it } from 'vitest';
 import { contrast, readableOn } from '@/site-renderer/tone';
 import { TEMPLATE_KEYS } from '.';
-import { isColor, lookColors, lookDetail, lookScene, lookStyles } from './looks';
+import { isColor, lookColors, lookDetail, lookHome, lookScene, lookStyles, SHOWS } from './looks';
 import { sayIn } from './scenes';
 import { partsOf, SUBJECT_KEYS, SUBJECT_MEANING, type Chosen } from './subjects';
 
@@ -85,6 +85,28 @@ describe('the things an AI can put on a stage', () => {
         }
     },
   );
+
+  it.each(TEMPLATE_KEYS)('can be shown in every way in the look %s', (key) => {
+    const PRESET = {
+      thing: 'product_turntable',
+      turn: 'product_turntable',
+      scroll: 'scroll_explainer',
+      room: 'spatial_exhibit',
+    } as const;
+    for (const show of SHOWS) {
+      const subjects: Chosen[] = [{ key: 'tower' }, { key: 'sphere' }];
+      const input = { color: '#7b4a2b', subjects, say: sayIn('ja'), sectionIds: [] as string[] };
+      const doc = siteWith(key, subjects, false);
+      input.sectionIds = doc.pages[0]!.sections.map((s) => s.id);
+      const scene = lookHome(key, input, show);
+      doc.pages[0]!.scene = { id: newId('scene'), alt: 'Acme', ...scene };
+      const checked = validateDocument(doc);
+      expect(checked.ok ? [] : checked.issues, `${key} ${show}`).toEqual([]);
+      expect(scene.preset).toBe(PRESET[show]);
+      // Long fractions look like phone numbers to the check for invented contacts
+      expect(JSON.stringify(scene.objects)).not.toMatch(/\.\d{5}/);
+    }
+  });
 
   it('have names in every language of a site', () => {
     for (const lang of SITE_LANGS) {

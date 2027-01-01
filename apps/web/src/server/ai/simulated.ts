@@ -745,12 +745,16 @@ function simulateOutline(user: string, request: string) {
   const form = sim.pages.flatMap((p) => p.sections).find((s) => s.type === 'contact_form');
   const hero = sim.pages.flatMap((p) => p.sections).find((s) => s.type === 'hero');
   const contact = sim.pages.find((p) => p.sections.includes(form!));
+  const preset = sim.pages.find((p) => p.scene)?.scene?.preset;
+  const show =
+    preset === 'scroll_explainer' ? 'scroll' : preset === 'spatial_exhibit' ? 'room' : 'thing';
   const button = (hero?.props.primaryCta as { label?: string } | undefined)?.label;
   return {
     status: 'ok',
     siteName: sim.siteName,
     headline: hero?.props.heading ?? sim.siteName,
     look,
+    show,
     dark: /黒|夜|ダーク|dark|검정/i.test(brief),
     color,
     subjects: items.map((item) => ({ item })),

@@ -13,7 +13,15 @@ import {
 } from '@mirai/site-schema';
 import { contrast, luminance, mixHex } from '@/site-renderer/tone';
 import type { Say, SceneDraft } from './scenes';
-import { colorOf, partsOf, scaleFor, standing, type Chosen, type SubjectKey } from './subjects';
+import {
+  colorOf,
+  partsOf,
+  round,
+  scaleFor,
+  standing,
+  type Chosen,
+  type SubjectKey,
+} from './subjects';
 import type { TemplateKey } from './index';
 
 type Triple = [number, number, number];
@@ -69,7 +77,6 @@ const MAX = 12;
 const still = { autoRotate: false, rotateSpeed: 0, scrollLinked: false };
 const turning = (rotateSpeed: number) => ({ autoRotate: true, rotateSpeed, scrollLinked: false });
 const behind = { desktop: 'backdrop', mobile: 'backdrop' } as const;
-const round = (n: number) => Math.round(n * 1000) / 1000;
 
 function piece(
   key:
@@ -615,11 +622,54 @@ export function lookScene(key: TemplateKey, input: LookInput): SceneDraft {
   const scene = LOOKS[key].scene(input);
   return input.dark && key !== 'launch' ? atNight(scene, input.color) : scene;
 }
-/** Looks whose 3D turns, or moves with the page, already. */
-const MOVING: readonly TemplateKey[] = ['launch', 'story', 'showroom'];
-/** The first view of a site. What has to be seen from all sides stands alone, as a set would pass in front of it. */
-export const lookHome = (key: TemplateKey, input: LookInput, turn: boolean): SceneDraft =>
-  turn && !MOVING.includes(key) ? lookDetail(key, input) : lookScene(key, input);
+/** How the first view shows its things: placed, turning, told step by step while the page scrolls, or as a room. */
+export const SHOWS = ['thing', 'turn', 'scroll', 'room'] as const;
+export type Show = (typeof SHOWS)[number];
+
+/** Where the camera goes from the place that the look gives it: degrees around, degrees up, share of the distance. */
+const WALK: [number, number, number][] = [
+  [0, 0, 1],
+  [20, 5, 0.95],
+  [-16, 9, 0.98],
+  [12, 2, 0.9],
+  [-8, 6, 1],
+];
+/** The set of a look with a camera that walks through it beside the text. */
+function lookWalk(key: TemplateKey, input: LookInput): SceneDraft {
+  const { hotspots: _hotspots, ...set } = lookScene(key, input);
+  const { distance, height, azimuth = 0 } = set.camera;
+  const elevation = (Math.atan2(height, distance) * 180) / Math.PI;
+  return {
+    ...set,
+    preset: 'scroll_explainer',
+    display: { desktop: 'story', mobile: 'backdrop' },
+    motion: { ...still, scrollLinked: true },
+    steps: input.sectionIds.slice(0, WALK.length).map((sectionId, i) => {
+      const [around, up, near] = WALK[i]!;
+      return {
+        id: newId('item'),
+        sectionId,
+        caption: '',
+        camera: {
+          azimuth: round(azimuth + around),
+          elevation: round(elevation + up),
+          distance: round(distance * near),
+        },
+      };
+    }),
+  };
+}
+
+/** The first view of a site, in the set of its look. */
+export function lookHome(key: TemplateKey, input: LookInput, show: Show): SceneDraft {
+  if (show === 'room') return lookScene('showroom', input);
+  if (show === 'scroll') return key === 'story' ? lookScene(key, input) : lookWalk(key, input);
+  // What has to be seen from all sides stands alone, as a set would pass in front of it. The same holds for a thing
+  // that would come apart with the page
+  if (key === 'story' || (show === 'turn' && key !== 'launch')) return lookDetail(key, input);
+  const scene = lookScene(key, input);
+  return key === 'showroom' ? { ...scene, preset: 'product_turntable', motion: still } : scene;
+}
 
 /** The main thing alone in the same place, for a page about it: closer, from another side, and slowly turning. */
 export function lookDetail(key: TemplateKey, input: LookInput): SceneDraft {
@@ -659,7 +709,7 @@ const SPLIT: SectionStyle = { variant: 'split' };
 const LAYOUT: Record<TemplateKey, Partial<Record<SectionKind, SectionStyle>>> = {
   launch: { features: ROWS, cases: LIST },
   // The text stands beside the 3D, which needs the other half
-  story: { features: ROWS, text: {}, cases: LIST },
+  story: { features: ROWS, text: {}, specs: {}, faq: {}, cases: LIST },
   app: { features: { columns: 3 }, cases: LIST },
   shop: { features: LIST, cases: LIST },
   studio: { features: { columns: 3 }, cases: LIST },

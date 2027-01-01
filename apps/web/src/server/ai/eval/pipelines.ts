@@ -177,7 +177,7 @@ const withDesign = (id: string, edits: EvalPipeline): EvalPipeline => ({
   id,
   versions: {
     ...edits.versions,
-    pipeline: `design-2027-01-01.1+${edits.versions.pipeline}`,
+    pipeline: `design-2027-01-01.3+${edits.versions.pipeline}`,
     design: DESIGN_PROMPT_VERSION,
     designCatalog: DESIGN_CATALOG_VERSION,
   },
