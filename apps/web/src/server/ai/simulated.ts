@@ -195,7 +195,6 @@ function simulateSight(request: string) {
     ...(color ? { color } : {}),
     ...(dark === undefined ? {} : { dark }),
     ...(look ? { look } : {}),
-    reply: '3D と見た目を変えました',
   };
 }
 

@@ -38,11 +38,13 @@ import { localizedChanges } from '../user-text';
 import { FINISHES, LANGUAGE, list, LOOK_MEANING, SHOW_MEANING, Subject, each } from './outline';
 
 /** Raise it with every change of the wording (stored with each run). */
-export const RESTYLE_PROMPT_VERSION = 'restyle-2027-01-01.2';
+export const RESTYLE_PROMPT_VERSION = 'restyle-2027-01-01.3';
 
 /** What a request can change on this way. */
 export type Aspect = 'subjects' | 'color' | 'dark' | 'look' | 'show';
 const ALL: Aspect[] = ['subjects', 'color', 'dark', 'look', 'show'];
+/** What makes the mood of a site. Its things and the way through them change only by name. */
+const AIR: Aspect[] = ['color', 'dark', 'look'];
 
 const WORDS: Record<Aspect, RegExp> = {
   subjects: /[3３][DdＤ]|立体|オブジェ|입체/,
@@ -63,6 +65,39 @@ const BUT_THIS = /以外|ほかは|他は|\bexcept|\bother than|제외|외에/i;
 const REMOVE =
   /消し|消す|削除|なくし|外し|取り除|やめ|\bremove|\bdelete|\bhide|get rid|삭제|없애|지워|제거|빼/i;
 
+/** How a site as a whole may seem. It counts only where nothing else is named: see `aboutAll`. */
+const MOOD =
+  /落ち着|にぎやか|賑やか|おしゃれ|お洒落|かっこよ|格好良|かわい|可愛|シンプルに|シンプルな|モダン|シック|ポップ|上品|高級|ゴージャス|ミニマル|クール|暖か|温か|あたたか|楽しげ|大人っぽ|和風|洋風|北欧|未来的|感じに|感じで|\b(?:modern|elegant|calm|lively|livelier|playful|premium|luxur\w*|minimal\w*|simple|simpler|stylish|cool|cooler|warm|warmer|cozy|cosy|fun|sleek|bold|bolder|classy|futuristic|friendly|friendlier|serious)\b|차분|활기|세련|고급|귀엽|귀여|멋지|멋있|심플|모던|따뜻|미니멀|화사|발랄/i;
+/** Brighter than now: the ground of the site, unless something else is named */
+const BRIGHT = /明るく|\bbright(?:er)?\b|\blighter\b|밝게/i;
+const GROUND = /背景|\bbackground\b|배경/i;
+const ONLY = /だけ|のみ|\bonly\b|\bjust\b|[\uac00-\ud7a3]만(?:\s|$)/i;
+
+/** The words of a request without the site itself: nothing is left of "the whole site" */
+const withoutSite = (text: string) =>
+  text
+    .replace(
+      /(?:この|今の)?(?:ウェブ|Web)?(?:サイト|ホームページ|全体|全部|これ|それ)(?:の?全体)?[をはがの]/gi,
+      '',
+    )
+    .replace(/感[をがの]/g, '')
+    .replace(
+      /(?:이|지금)?\s*(?:사이트|홈페이지|전체|전부|이걸|이것)(?:\s*전체)?(?:을|를|은|는|의)?/g,
+      '',
+    )
+    .replace(
+      /\b(?:make|give|turn|let)\s+(?:it|this|everything|(?:(?:the|this|my|our)\s+)?(?:whole\s+|entire\s+)?(?:web)?site)\b/gi,
+      '',
+    );
+/** "Make it more elegant", "もっと上品に": about the site, and not about something in it. */
+const aboutAll = (text: string) =>
+  !/を|[\p{scx=Han}\p{scx=Katakana}][はが]|[\uac00-\ud7a3](?:을|를|은|는)(?:\s|$)|\b(?:the|my|our|your|make|add|change|turn|set|put|write|use)\b/iu.test(
+    withoutSite(text),
+  );
+/** Words between the wishes, such as "please" */
+const COURTESY =
+  /^(?:(?:どうぞ)?(?:よろしく)?お願い(?:し|いた|致)?(?:ます)?|よろしく|ありがとう(?:ございます)?|すみません|please|thanks?(?: you)?|부탁(?:해요|드려요|드립니다|합니다)?|감사(?:합니다|해요)?|고마워요?)$/i;
+
 /** The sentences of a request. Nothing is cut inside quotation marks. */
 export function clausesOf(instruction: string): string[] {
   const out = [''];
@@ -77,7 +112,7 @@ export function clausesOf(instruction: string): string[] {
   return out
     .flatMap((s) =>
       s.split(
-        /(?<=そのままで|変えずに|変えないで|残して|維持して)|(?<=[a-z"”\uac00-\ud7a3])(?:\.|,)\s+(?:and\s+)?|\s+but\s+|\s+and\s+(?=(?:make|change|turn|set|add|keep|put|write|remove|rename|replace)\b)/i,
+        /(?<=そのままで|変えずに|変えないで|残して|維持して)|(?<=[a-z"”\uac00-\ud7a3])\.\s+|(?<=["”\uac00-\ud7a3]),\s+|(?<=[a-z]),\s+(?:and\s+|then\s+)?(?=(?:make|change|turn|set|add|keep|put|write|remove|rename|replace|give|use|show|leave|delete|don['’]?t|do not|without)\b)|,?\s+but\s+|\s+and\s+(?=(?:make|change|turn|set|add|keep|put|write|remove|rename|replace)\b)/i,
       ),
     )
     .map((s) => s.trim())
@@ -123,7 +158,7 @@ export function asked(instruction: string, things: string[]): Asked {
       continue;
     }
     if (KEEP.test(plain)) {
-      for (const a of named.includes('look') ? ALL : named) kept.add(a);
+      for (const a of named.includes('look') ? [...AIR, ...named] : named) kept.add(a);
       if (thing) kept.add('subjects');
       // Whoever protects a part speaks about the other changes too
       if (PART.test(plain) || SETTING.test(plain)) rest.push(clause);
@@ -132,16 +167,22 @@ export function asked(instruction: string, things: string[]): Asked {
     if (
       SETTING.test(plain) ||
       REMOVE.test(plain) ||
+      // The ground of one 3D view, not of the site
+      (thing && GROUND.test(plain)) ||
       (PART.test(plain) && !WORDS.subjects.test(plain))
     ) {
       rest.push(clause);
       continue;
     }
-    // "The color of the 3D" is about the thing, not about the site
-    if (thing) aspects.add('subjects');
-    else if (named.includes('look')) for (const a of ALL) aspects.add(a);
+    // "The color of the 3D" is about the thing, not about the site. "How the 3D is shown" is about neither
+    if (thing) {
+      if (!/見せ方/.test(plain)) aspects.add('subjects');
+      if (named.includes('show')) aspects.add('show');
+    } else if (named.includes('look') || (MOOD.test(plain) && aboutAll(plain) && !ONLY.test(plain)))
+      for (const a of [...AIR, ...named]) aspects.add(a);
+    else if (BRIGHT.test(plain) && (GROUND.test(plain) || aboutAll(plain))) aspects.add('dark');
     else if (named.length) for (const a of named) aspects.add(a);
-    else rest.push(clause);
+    else if (withoutSite(plain).trim() && !COURTESY.test(plain)) rest.push(clause);
   }
   for (const a of kept) aspects.delete(a);
   return { aspects, rest: aspects.size ? rest : [] };
@@ -216,7 +257,6 @@ const Answer = z.discriminatedUnion('status', [
       .catch(undefined),
     subjects: z.preprocess(named, z.array(z.unknown())).optional().catch(undefined),
     alt: z.string().trim().max(200).optional().catch(undefined),
-    reply: z.string().trim().max(400).catch(''),
   }),
   z.object({
     status: z.literal('needs_input'),
@@ -257,16 +297,15 @@ function restyleMessages(
 
 変えてよい項目（依頼にあるものだけを書く。書かない項目は今のまま）：
 ${open.map((a) => `- ${FIELD[a]}`).join('\n')}
-- reply：何をどう変えたかを、話し言葉で1文
 
 規則：
 - 出力は JSON だけ。前置き・説明・コードブロックは付けない。
 - 雰囲気を変える依頼では、今と違う look を選ぶか、dark か color を変える。
-- 依頼の物が一覧にないときは、いちばん近い物を選び、reply でそう伝える。
+- 依頼の物が一覧にないときは、いちばん近い物を選ぶ。
 - 依頼が 3D と見た目のことでなければ {"status":"other"}。どう変えるか決められないときだけ {"status":"needs_input","questions":["…"]}。
 
 出力形式：
-{"status":"ok",${open.map((a) => SHAPE[a]).join(',')},"reply":"…"}`;
+{"status":"ok",${open.map((a) => SHAPE[a]).join(',')}}`;
   const user = `### 依頼
 ${instruction}
 
@@ -280,7 +319,7 @@ subjects：${now.subjects.map((s) => s.key).join(', ') || '（なし）'}
 
 ### 言語
 alt：${LANGUAGE[lang]}
-reply・questions：${LANGUAGE[reply]}`;
+questions：${LANGUAGE[reply]}`;
   return [
     { role: 'system', content: system },
     { role: 'user', content: user },
@@ -332,6 +371,50 @@ const NOTE = {
     scope: '사이트 전체의 모습을 바꾸려면 대상을 ‘사이트 전체’로 선택해 보내 주세요',
     spots: '3D에 붙어 있던 표시는 뺐습니다',
     full: '물건이 많아 자리에 다 들어가지 않아서, 놓는 수를 줄였습니다',
+  },
+} as const;
+
+/** What was changed, as it was. The word of a model is no proof of it: one wrote "blue" and had chosen green. */
+function summaryOf(
+  things: Chosen[],
+  changed: Exclude<Aspect, 'subjects'>[],
+  lang: SiteLang,
+): string {
+  const t = DONE[lang];
+  const names = things.map((s) =>
+    lang === 'ja' ? SUBJECT_MEANING[s.key].split('（')[0]! : s.key.replace(/[_-]/g, ' '),
+  );
+  const look = changed.map((a) => t[a]);
+  return [
+    ...(names.length ? [t.things(names)] : []),
+    ...(look.length ? [t.others(look, names.length > 0)] : []),
+  ].join(lang === 'ja' ? '' : ' ');
+}
+const DONE = {
+  ja: {
+    things: (n: string[]) => `3Dを${n.join('・')}に変えました。`,
+    others: (w: string[], also: boolean) => `${w.join('・')}${also ? 'も' : 'を'}変えました。`,
+    color: 'サイトの色',
+    dark: '背景の明るさ',
+    look: '見た目',
+    show: '3Dの見せ方',
+  },
+  en: {
+    things: (n: string[]) => `Changed the 3D: ${n.join(', ')}.`,
+    others: (w: string[], also: boolean) => `Changed ${w.join(' and ')}${also ? ' as well' : ''}.`,
+    color: 'the color of the site',
+    dark: 'the brightness of the background',
+    look: 'the look',
+    show: 'how the 3D is shown',
+  },
+  ko: {
+    things: () => '3D를 바꿨습니다.',
+    others: (w: string[], also: boolean) =>
+      `${w.join(' · ')}${also ? '도' : w.at(-1)!.endsWith('기') ? '를' : '을'} 바꿨습니다.`,
+    color: '사이트 색',
+    dark: '배경 밝기',
+    look: '디자인',
+    show: '3D를 보여 주는 방식',
   },
 } as const;
 
@@ -532,7 +615,14 @@ async function restyle(
       document: applied.document,
       changes,
       targets: applied.targets,
-      summary: a.reply || localizedChanges(changes.slice(0, 1), reply)[0]?.label || '',
+      summary:
+        summaryOf(
+          things,
+          (['look', 'color', 'dark', 'show'] as const).filter((k) => next[k] !== now[k]),
+          reply,
+        ) ||
+        localizedChanges(changes.slice(0, 1), reply)[0]?.label ||
+        '',
       notes: [...new Set(notes)],
       totals,
     },

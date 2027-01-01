@@ -287,7 +287,7 @@ describe('会話で 3D と見た目を変える', () => {
     const { before, done, after } = await afterDraft('3Dをケーキに変えて');
     expect(done).toMatchObject({
       status: 'succeeded',
-      summary: '3D と見た目を変えました',
+      summary: '3Dをケーキに変えました。',
       promptVersion: expect.stringContaining('restyle-'),
       usage: { calls: 1 },
     });

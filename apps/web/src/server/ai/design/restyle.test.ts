@@ -170,19 +170,36 @@ const things = (doc: SiteDocument, page = 0) =>
   thingsAmong(doc.pages[page]!.scene!.objects!, sayIn('ja')).map((t) => t.thing);
 
 describe('what a request is about', () => {
-  const ALL: Aspect[] = ['subjects', 'color', 'dark', 'look', 'show'];
+  const AIR: Aspect[] = ['color', 'dark', 'look'];
   it.each<[string, Aspect[], string[]?]>([
     ['3Dをケーキに変えて', ['subjects']],
     ['カップをケーキに変えて', ['subjects']],
     ['3Dの色を赤に', ['subjects']],
     ['サイトの色を青にして', ['color']],
     ['背景を暗くして', ['dark']],
-    ['もっと落ち着いた雰囲気に', ALL],
+    ['もっと落ち着いた雰囲気に', AIR],
+    ['もっとおしゃれにして', AIR],
+    ['サイト全体を、もっと高級感が出るように', AIR],
+    ['暗く、落ち着いた感じに', AIR],
+    ['Give it a warmer, livelier mood', AIR],
+    ['Make it more modern, please', AIR],
+    ['Make the whole site calmer and more elegant', AIR],
+    ['더 세련되게 바꿔 주세요', AIR],
+    ['背景を明るくして', ['dark']],
+    ['もっと明るくして', ['dark']],
+    ['Only make it brighter', ['dark']],
+    ['배경을 밝게 해 주세요', ['dark']],
+    ['雰囲気はそのままで、3Dをケーキに', ['subjects']],
+    ['3Dをケーキに変えて。お願いします', ['subjects']],
+    ['Change the 3D to a cake, thanks', ['subjects']],
     ['部屋を見て回る見せ方に', ['show']],
-    ['落ち着いた雰囲気に。色はそのままで', ['subjects', 'dark', 'look', 'show']],
+    ['3Dの見せ方を変えて', ['show']],
+    ['3Dを部屋の家具に変えて', ['subjects', 'show']],
+    ['Show the 3D while the page scrolls', ['subjects', 'show']],
+    ['落ち着いた雰囲気に。色はそのままで', ['dark', 'look']],
     ['色は変えないで、3Dをケーキに', ['subjects']],
     ['3Dをケーキに変えて。3D以外はそのままで', ['subjects']],
-    ['3Dはそのままで雰囲気を変えて', ['color', 'dark', 'look', 'show']],
+    ['3Dはそのままで雰囲気を変えて', AIR],
     ['3Dをケーキに、見出しを「青、赤」に変えて', ['subjects'], ['見出しを「青、赤」に変えて']],
     ['Change the 3D to a cake', ['subjects']],
     [
@@ -191,10 +208,19 @@ describe('what a request is about', () => {
       ['change the heading to "Blue"'],
     ],
     ['Make it blue but keep the 3D', ['color']],
-    ["Give it a calmer mood. Don't touch the colors", ['subjects', 'dark', 'look', 'show']],
+    ["Give it a calmer mood. Don't touch the colors", ['dark', 'look']],
     ['3D를 케이크로 바꿔 주세요', ['subjects']],
-    ['분위기를 차분하게. 색은 그대로', ['subjects', 'dark', 'look', 'show']],
+    ['분위기를 차분하게. 색은 그대로', ['dark', 'look']],
     // The ordinary edit knows these better
+    ['スタッフ紹介をもっとおしゃれに', []],
+    ['見出しをかっこよくして', []],
+    ['Make the reviews more modern', []],
+    ['후기를 더 세련되게', []],
+    ['営業時間は10時からです', []],
+    ['Only make it more modern', []],
+    ['3Dの背景を暗くして', []],
+    ['写真を明るくして', []],
+    ['店内をもっと明るく', []],
     ['3Dの回転を半分の速さにして', []],
     ['3Dの照明を暖かく', []],
     ['3Dを消して', []],
@@ -295,7 +321,6 @@ describe('another thing in the 3D', () => {
     status: 'ok',
     subjects: [{ item: 'cake' }],
     alt: 'ケーキ',
-    reply: 'ケーキにしました',
   };
 
   it('takes the place of the one before, on every page that showed it, and nothing else changes', async () => {
@@ -307,7 +332,7 @@ describe('another thing in the 3D', () => {
     expect(after.theme).toEqual(cafe.theme);
     expect(after.pages.map((p) => p.sections)).toEqual(cafe.pages.map((p) => p.sections));
     expect(words(after)).toEqual(words(cafe));
-    expect(outcome.summary).toBe('ケーキにしました');
+    expect(outcome.summary).toBe('3Dをケーキに変えました。');
     expect(outcome.ops.map((o) => o.op)).toEqual(['set_scene', 'set_scene']);
     expect(calls).toHaveLength(1);
     expect(edits).toEqual([]);
@@ -400,7 +425,7 @@ describe('another thing in the 3D', () => {
     expect(edits).toEqual([`見出しを「${heading}」に変えて`]);
     expect(things(after)).toEqual([{ key: 'cake' }]);
     expect(after.pages[0]!.sections[0]!.props).toMatchObject({ heading });
-    expect(outcome.summary).toBe('ケーキにしました 見出しを変えました');
+    expect(outcome.summary).toBe('3Dをケーキに変えました。 見出しを変えました');
     expect(outcome.totals).toMatchObject({ calls: 2, inputTokens: 107 });
     expect(applyOps(cafe, outcome.ops).document).toEqual(after);
   });
@@ -432,7 +457,6 @@ describe('the thing by its name', () => {
       status: 'ok',
       subjects: [{ item: 'cake' }],
       alt: '39,800円のケーキ',
-      reply: '変えました',
     });
     expect(things(after)).toEqual([{ key: 'cake' }]);
     expect(after.pages[0]!.scene!.alt).toBe(cafe.pages[0]!.scene!.alt);
@@ -445,7 +469,6 @@ describe('another look', () => {
     const { after } = await changed('サイト全体を暗くして', {
       status: 'ok',
       dark: true,
-      reply: '暗くしました',
     });
     expect(after.theme.colors).toEqual(lookColors('shop', cafe.theme.colors.primary, true));
     expect(after.theme.typography).toEqual(cafe.theme.typography);
@@ -454,10 +477,10 @@ describe('another look', () => {
   });
 
   it('remembers the color while the site is dark', async () => {
-    const dark = await changed('サイトを暗くして', { status: 'ok', dark: true, reply: 'x' });
+    const dark = await changed('サイトを暗くして', { status: 'ok', dark: true });
     const { after } = await changed(
       'サイトを明るくして、背景は白く',
-      { status: 'ok', dark: false, reply: 'x' },
+      { status: 'ok', dark: false },
       { doc: dark.after },
     );
     const [was, is] = [cafe, after].map((d) => d.theme.colors.primary);
@@ -473,7 +496,7 @@ describe('another look', () => {
     const old = things(doc)[0]!.color;
     const { after } = await changed(
       'サイトの色を青にして',
-      { status: 'ok', color: '#1F4E9F', reply: 'x' },
+      { status: 'ok', color: '#1F4E9F' },
       { doc },
     );
     expect(old).toBe(doc.theme.colors.primary);
@@ -483,13 +506,12 @@ describe('another look', () => {
   it.each(TEMPLATE_KEYS.flatMap((look) => SHOWS.map((show) => [look, show] as const)))(
     '%s, %s: a sound site with the same words',
     async (look, show) => {
-      const { after } = await changed('雰囲気を変えて', {
+      const { after } = await changed('雰囲気を変えて、3Dの見せ方も変えて', {
         status: 'ok',
         look,
         show,
         color: '#2F6B46',
         subjects: [{ item: 'cup' }, { item: 'plant' }],
-        reply: '変えました',
       });
       expect(words(after)).toEqual(words(cafe));
       expect(after.pages.map((p) => p.sections.map((s) => s.id))).toEqual(
@@ -506,7 +528,7 @@ describe('another look', () => {
 
 describe('a room', () => {
   const room = async () =>
-    (await changed('部屋を見て回る見せ方に', { status: 'ok', show: 'room', reply: 'x' })).after;
+    (await changed('部屋を見て回る見せ方に', { status: 'ok', show: 'room' })).after;
 
   it('shows the thing between plaster forms that are no things', async () => {
     const doc = await room();
@@ -518,14 +540,14 @@ describe('a room', () => {
   it('is left with another look', async () => {
     const { after } = await changed(
       '落ち着いた雰囲気に',
-      { status: 'ok', look: 'studio', reply: 'x' },
+      { status: 'ok', look: 'studio' },
       { doc: await room() },
     );
     expect(sightOf(after, 'ja')).toMatchObject({ look: 'studio', show: 'thing' });
   });
 
   it('says so when it has no place for everything', async () => {
-    const two = { status: 'ok', subjects: [{ item: 'flower' }, { item: 'cake' }], reply: 'x' };
+    const two = { status: 'ok', subjects: [{ item: 'flower' }, { item: 'cake' }] };
     const { after, outcome } = await changed('3Dを花とケーキに', two, { doc: await room() });
     expect(things(after).map((t) => t.key)).toEqual(['flower']);
     expect(outcome.notes.join()).toContain('減らしました');
