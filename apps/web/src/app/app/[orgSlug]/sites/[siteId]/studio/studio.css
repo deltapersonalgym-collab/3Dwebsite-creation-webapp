@@ -1251,7 +1251,6 @@ span.vx-twisty {
 /* ---- things to add ---- */
 .vx-add,
 .vx-assets,
-.vx-ai,
 .vx-langs {
   display: grid;
   /* Names have any length. Left to itself, the column grows with them and out of the panel */
@@ -1778,6 +1777,141 @@ img.vx-siteicon {
   right: 2px;
   color: var(--vx-text-3);
   pointer-events: none;
+}
+/* ---- the conversation with the AI ---- */
+.vx-panel--left[data-panel='ai'] {
+  width: 320px;
+}
+/* The conversation scrolls, the field for the next request stays */
+.vx-panel[data-panel='ai'] .vx-panel__body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.vx-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.vx-chat__log {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 16px 20px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vx-line-strong) transparent;
+}
+.vx-chat__log > ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.vx-chat__start {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.vx-chat__start h3 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.vx-chat__start p {
+  color: var(--vx-text-2);
+  line-height: 1.7;
+}
+.vx-chat__start ul {
+  display: grid;
+  margin-top: 12px;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-chat__start li {
+  border-bottom: 1px solid var(--vx-line);
+}
+.vx-chat__example {
+  display: block;
+  width: 100%;
+  padding: 10px 0;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  line-height: 1.6;
+  text-align: start;
+}
+@media (hover: hover) {
+  .vx-chat__example:hover {
+    color: var(--vx-text);
+  }
+}
+.vx-turn,
+.vx-turn__answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.vx-turn__asked {
+  justify-self: end;
+  max-width: 92%;
+  padding: 8px 12px;
+  background: var(--vx-field);
+  border-radius: 10px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.vx-turn__answer {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.vx-turn__answer > :is(.vx-btn, .vx-tag) {
+  justify-self: start;
+}
+.vx-steps {
+  display: grid;
+  gap: 6px;
+}
+.vx-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.5;
+}
+/* The tick and the dot stand in one column */
+.vx-step > :is(.vx-pulse, svg) {
+  flex: none;
+  box-sizing: content-box;
+}
+.vx-step > .vx-pulse {
+  margin: 0 3px;
+}
+.vx-step[data-inner] {
+  padding-left: 22px;
+}
+.vx-step[data-done] {
+  color: var(--vx-text-2);
+}
+.vx-chat__foot {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+.vx-chat__foot > :is(.vx-note, .vx-meter) {
+  padding: 0 4px;
+}
+.vx-prompt--chat {
+  border: 1px solid var(--vx-line-strong);
+}
+.vx-prompt--chat textarea {
+  min-height: 64px;
+  max-height: 220px;
+  resize: none;
+  field-sizing: content;
 }
 .vx-prompt--small {
   grid-template-columns: minmax(0, 1fr) auto;

@@ -266,6 +266,11 @@ export function otherAreas<A extends { scope?: string[] | null }>(
   );
 }
 
+/** A site as it is created without a template. Nothing is lost if another one takes its place. */
+export const isBlank = (site: SiteDocument): boolean =>
+  site.pages.length === 1 &&
+  site.pages.every((p) => p.sections.length <= 1 && !p.scene?.objects?.length && !p.scene?.model);
+
 /** 文書の中のセクションを探す */
 export function findSection(doc: SiteDocument, sectionId: string) {
   for (const page of doc.pages) {

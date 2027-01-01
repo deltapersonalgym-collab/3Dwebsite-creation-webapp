@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useState, type DragEvent } from 'react';
+import { AiChatProvider } from './ai/chat';
 import { Canvas } from './canvas/Canvas';
 import { useStudio } from './context';
 import { Inspector } from './inspector/Inspector';
@@ -21,9 +22,16 @@ const stay = (e: DragEvent) => {
  * sit on the left edge, the settings of whatever is selected on the right, and `\` puts both away.
  */
 export function Shell() {
+  const { ai, canEdit } = useStudio();
   return (
     <PartAiProvider>
-      <Layout />
+      {ai && canEdit ? (
+        <AiChatProvider>
+          <Layout />
+        </AiChatProvider>
+      ) : (
+        <Layout />
+      )}
     </PartAiProvider>
   );
 }

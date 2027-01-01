@@ -1,6 +1,7 @@
 import type { Change, SiteDocument } from '@mirai/site-schema';
 import { apiFetch } from '@/lib/api-client';
 import { assetFileUrl } from '@/lib/asset-url';
+import { dropBrief, readBrief } from '@/lib/brief';
 import type { DraftPayload, EditResponse, RevisionMeta } from '../studio-types';
 import type { FileLibrary, LibraryAsset, LibraryState, StudioBackend } from './backend';
 import { openStore } from './open-stores';
@@ -107,6 +108,7 @@ export function serverBackend({
       const lang = page?.lang ? `?lang=${page.lang}` : '';
       return `/preview/${orgSlug}/${siteId}${page?.slug ? `/${page.slug}` : ''}${lang}`;
     },
+    brief: { read: () => readBrief(siteId), drop: () => dropBrief(siteId) },
     home: { href: home },
   };
 }

@@ -68,7 +68,7 @@ const heading = (draft: Awaited<ReturnType<SiteApi['draft']>>) =>
 
 /** 「AIに依頼」から初稿を依頼し、完了まで待つ（模擬の推論） */
 async function askDraft(panel: Locator) {
-  await panel.getByRole('radio', { name: '初稿を作る' }).check();
+  await panel.getByLabel('対象', { exact: true }).selectOption('new');
   await panel
     .getByLabel('誰に、何を伝え、どんな行動をしてほしいか')
     .fill(

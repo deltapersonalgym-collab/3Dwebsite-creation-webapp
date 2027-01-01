@@ -178,7 +178,7 @@ export function Canvas() {
   const { source, doc, page: ownPage } = useDoc();
   const act = useActions();
   const places = usePlaces();
-  const { selection, device, lang, playing, suggestion, illustrative, stills } = s;
+  const { selection, device, lang, playing, suggestion, growing, illustrative, stills } = s;
   const { active, attention } = s;
   const { files } = s.backend;
 
@@ -191,9 +191,9 @@ export function Canvas() {
       return null;
     }
   }, [suggestion, source, lang]);
-  const shown = suggested ?? doc;
+  const shown = growing ?? suggested ?? doc;
   const page = shown.pages.find((p) => p.id === ownPage.id) ?? ownPage;
-  const editable = s.canEdit && !suggested && !playing;
+  const editable = s.canEdit && !growing && !suggested && !playing;
   const [moving, stopMoving] = useMotionShown(editable && isScene(selection), page);
   const hands = editable && active && isScene(selection) && !moving;
 

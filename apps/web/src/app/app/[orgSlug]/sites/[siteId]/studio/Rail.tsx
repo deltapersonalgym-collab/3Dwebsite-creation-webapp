@@ -3,9 +3,9 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from '@/components/Icon';
 import { useT } from '@/i18n/client';
+import { AiPanel } from './ai/AiPanel';
 import { useStudio, type PanelKey } from './context';
 import { AddPanel } from './panels/AddPanel';
-import { AiPanel } from './panels/AiPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { HistoryPanel } from './panels/HistoryPanel';
 import { KeysPanel } from './panels/KeysPanel';
@@ -14,10 +14,10 @@ import { LayersPanel } from './panels/LayersPanel';
 import { ThemePanel } from './panels/ThemePanel';
 
 const ITEMS: { key: PanelKey; icon: IconName; edit?: boolean }[] = [
+  { key: 'ai', icon: 'spark', edit: true },
   { key: 'add', icon: 'plus', edit: true },
   { key: 'layers', icon: 'layers' },
   { key: 'assets', icon: 'image' },
-  { key: 'ai', icon: 'spark', edit: true },
   { key: 'design', icon: 'palette', edit: true },
   { key: 'languages', icon: 'globe' },
   { key: 'history', icon: 'history' },

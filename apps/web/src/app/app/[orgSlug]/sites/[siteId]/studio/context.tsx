@@ -33,7 +33,7 @@ import type { DraftPayload, StudioExtension } from '../studio-types';
 import type { StudioBackend } from './backend';
 import { useAttention, useOwnWidth, type Attention, type Embedding } from './embed';
 import { unsaved } from './held';
-import { stillThere, type Device, type Selection } from './model';
+import { isBlank, stillThere, type Device, type Selection } from './model';
 import { refusal } from './refusal';
 import type { ToolMode } from './scene/SceneTool';
 import { share } from './share';
@@ -177,6 +177,9 @@ export interface StudioValue {
   /** AI suggestion shown on the canvas instead of the document. */
   suggestion: EditOp[] | null;
   setSuggestion(ops: EditOp[] | null): void;
+  /** The site that the AI is making, shown on the canvas as far as it is. */
+  growing: SiteDocument | null;
+  setGrowing(document: SiteDocument | null): void;
 
   notices: Notice[];
   say(notice: Omit<Notice, 'id'>): void;
@@ -358,21 +361,20 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
   const [step, setStep] = useState(0);
   const [playing, setPlayingState] = useState(false);
   const [narrow, setNarrow] = useState(false);
-  // Someone who started from an empty page wants something on it; a template is already a draft
+  // One goes on by saying what to change. Without the AI, somebody who started from an empty page wants something on it
   const [panel, setPanel] = useState<PanelKey | null>(
     () =>
       props.startPanel ??
-      (canEdit &&
-      state.head.number <= 1 &&
-      source.pages.every((p) => !p.scene?.objects?.length && !p.scene?.model)
-        ? ai
-          ? 'ai'
-          : 'add'
-        : 'layers'),
+      (canEdit && ai
+        ? 'ai'
+        : canEdit && state.head.number <= 1 && isBlank(source)
+          ? 'add'
+          : 'layers'),
   );
   const [insertAt, setInsertAt] = useState<number | null>(null);
   const [inspector, setInspectorState] = useState(true);
   const [suggestion, setSuggestion] = useState<EditOp[] | null>(null);
+  const [growing, setGrowing] = useState<SiteDocument | null>(null);
   const [brandLocked, setBrandLocked] = useState(!!props.brandLocked);
   const engine = useRef<SceneEngine | null>(null);
 
@@ -607,6 +609,8 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       setInspector,
       suggestion,
       setSuggestion,
+      growing,
+      setGrowing,
       notices,
       say,
       dismiss,
@@ -661,6 +665,7 @@ export function StudioProvider({ children, ...props }: StudioProps & { children:
       inspector,
       setInspector,
       suggestion,
+      growing,
       notices,
       say,
       dismiss,

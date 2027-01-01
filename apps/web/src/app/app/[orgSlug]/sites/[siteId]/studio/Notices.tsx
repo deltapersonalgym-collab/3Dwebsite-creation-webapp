@@ -175,6 +175,7 @@ export function Bands() {
         </button>
       </Band>
     );
+  if (s.growing) return <Band tone="select" testId="growing-band" text={t('panels.ai.growing')} />;
   if (s.suggestion)
     return (
       <Band tone="select" testId="proposal-banner" text={t('canvas.view.suggestion')}>

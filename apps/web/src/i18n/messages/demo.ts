@@ -52,6 +52,10 @@ export const demo = defineMessages({
         title: 'AIへの依頼にはアカウントが必要です',
         why: 'AIの処理には費用がかかるため、使った量をアカウントごとに数えています。',
       },
+      draft: {
+        title: '続きはアカウントを作ってから',
+        why: 'AIの処理には費用がかかるため、使った量をアカウントごとに数えています。書いた依頼はそのまま残り、登録の後にサイトを作り始めます。',
+      },
       translate: {
         title: '自動翻訳にはアカウントが必要です',
         why: '翻訳はAIが行うため、使った量をアカウントごとに数えています。',
@@ -128,6 +132,10 @@ export const demo = defineMessages({
         title: 'Asking the AI needs an account',
         why: 'Each request costs money to run, so usage is counted per account.',
       },
+      draft: {
+        title: 'Create an account to go on',
+        why: 'Running the AI costs money, so its use is counted for each account. Your request is kept, and the site is made from it once you have signed up.',
+      },
       translate: {
         title: 'Automatic translation needs an account',
         why: 'The AI translates, and its usage is counted per account.',
@@ -203,6 +211,10 @@ export const demo = defineMessages({
       ai: {
         title: 'AI에게 맡기려면 계정이 필요합니다',
         why: 'AI 처리에는 비용이 들기 때문에 사용량을 계정별로 셉니다.',
+      },
+      draft: {
+        title: '계정을 만든 뒤 이어집니다',
+        why: 'AI 처리에는 비용이 들기 때문에 사용량을 계정별로 셉니다. 적은 요청은 그대로 남아 있으며, 가입한 뒤에 사이트를 만들기 시작합니다.',
       },
       translate: {
         title: '자동 번역에는 계정이 필요합니다',

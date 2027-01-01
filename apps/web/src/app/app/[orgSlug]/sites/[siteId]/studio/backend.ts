@@ -1,6 +1,7 @@
 import type { AssetRef, Change, SiteLang } from '@mirai/site-schema';
 import type { UiLocale } from '@/i18n/locales';
 import type { apiFetch } from '@/lib/api-client';
+import type { Brief } from '@/lib/brief';
 import type { DraftPayload } from '../studio-types';
 import type { EditorApi, EditorStore } from './store';
 
@@ -70,6 +71,8 @@ export interface StudioBackend {
     path: string,
     init?: Parameters<typeof apiFetch>[1],
   ): Promise<T>;
+  /** What was asked of the AI before the site was there. Left out: nothing can have been. */
+  brief?: { read(): Brief | null; drop(): void };
   /** Address of a page around the studio, or null where nobody is signed in. */
   href(to: Place, page?: { slug: string; lang: SiteLang | null }): string | null;
   /** Where the symbol in the corner leads. Null: nowhere, the studio is a part of the page. */
@@ -92,11 +95,15 @@ export interface StudioBackend {
 }
 
 /** What somebody without an account wanted to use. */
-export type AccountNeed = Place | 'ai' | 'translate' | 'members';
+export type AccountNeed = Place | 'ai' | 'draft' | 'translate' | 'members';
 
 /** Thrown where the answer is an account. */
 export class NeedsAccount extends Error {
-  constructor(readonly need: AccountNeed) {
+  constructor(
+    readonly need: AccountNeed,
+    /** What somebody wrote to have a site made. */
+    readonly brief?: string,
+  ) {
     super(`needs an account: ${need}`);
     this.name = 'NeedsAccount';
   }

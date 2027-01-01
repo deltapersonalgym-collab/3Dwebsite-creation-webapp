@@ -24,11 +24,13 @@ export class DemoBackend implements StudioBackend {
   readonly changesOf = (id: string) => this.editor.changesOf(id);
   readonly href = () => null;
   readonly request: StudioBackend['request'] = async (_of, path, init) => {
-    throw new NeedsAccount(needFor(path, init?.body));
+    const { instruction } = (init?.body ?? {}) as { instruction?: string };
+    throw new NeedsAccount(needFor(path, init?.body), instruction);
   };
 }
 
 function needFor(path: string, body: unknown): AccountNeed {
   if (path.startsWith('/brand-lock')) return 'members';
-  return (body as { kind?: string } | undefined)?.kind === 'translate' ? 'translate' : 'ai';
+  const { kind } = (body ?? {}) as { kind?: string };
+  return kind === 'translate' || kind === 'draft' ? kind : 'ai';
 }

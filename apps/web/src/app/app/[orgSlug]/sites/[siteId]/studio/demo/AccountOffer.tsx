@@ -4,8 +4,10 @@ import { useEffect, useId, useState, type MouseEvent } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Icon } from '@/components/Icon';
 import { useLocale, useT } from '@/i18n/client';
+import { keepBrief, MAKE_SITE } from '@/lib/brief';
 import { LOG_IN_WITH_WORK, TAKE_WORK } from '@/lib/kept-work';
 import { inLanguage } from '@/lib/public-pages';
+import { withNext } from '@/lib/safe-next';
 import { NeedsAccount, type AccountNeed } from '../backend';
 import { useStudio } from '../context';
 import type { Keeper } from './keeper';
@@ -19,7 +21,9 @@ export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: 
   const t = useT();
   const locale = useLocale();
   const { offers, store, round } = useStudio();
-  const [asked, setAsked] = useState<{ need: AccountNeed; round: number } | null>(null);
+  const [asked, setAsked] = useState<{ need: AccountNeed; brief?: string; round: number } | null>(
+    null,
+  );
   const [leaving, setLeaving] = useState(false);
   /** The work cannot come along. */
   const [lost, setLost] = useState(false);
@@ -27,7 +31,7 @@ export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: 
   useEffect(() => {
     offers.current = (e) => {
       if (!(e instanceof NeedsAccount)) return false;
-      setAsked({ need: e.need, round });
+      setAsked({ need: e.need, brief: e.brief, round });
       setLost(keeper.get() === 'failed');
       return true;
     };
@@ -36,9 +40,12 @@ export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: 
     };
   }, [offers, keeper, round]);
   if (asked?.round !== round) return null;
-  const { need } = asked;
+  const { need, brief = '' } = asked;
+  /** The AI makes a new site. This one is not what they go on with, but it is kept as well. */
+  const anew = need === 'draft';
   const close = () => setAsked(null);
   const leave = async (e: MouseEvent<HTMLAnchorElement>) => {
+    if (anew) keepBrief(brief);
     // They know that it stays behind
     if (lost) return;
     const { href } = e.currentTarget;
@@ -61,31 +68,40 @@ export function AccountOffer({ keeper, signedIn }: { keeper: Keeper; signedIn?: 
       titleClassName="vx-account__title"
     >
       <p id={why}>
-        {lost
+        {lost || anew
           ? t(`demo.account.${need}.why`)
           : t('demo.account.text', {
               why: t(`demo.account.${need}.why`),
               goesAlong: t('demo.account.goesAlong'),
             })}
       </p>
-      {lost && (
+      {lost && !anew && (
         <p className="vx-account__lost" role="alert">
           {t('demo.account.staysBehind')}
         </p>
       )}
       <div className="vx-account__actions">
         {signedIn ? (
-          <a className="vx-btn vx-btn--main" href={TAKE_WORK} onClick={leave} data-autofocus>
+          <a
+            className="vx-btn vx-btn--main"
+            href={anew ? MAKE_SITE : TAKE_WORK}
+            onClick={leave}
+            data-autofocus
+          >
             {t('demo.account.goOn')}
           </a>
         ) : (
           <>
-            <a className="vx-btn" href={inLanguage(locale, LOG_IN_WITH_WORK)} onClick={leave}>
+            <a
+              className="vx-btn"
+              href={inLanguage(locale, anew ? withNext('/login', MAKE_SITE) : LOG_IN_WITH_WORK)}
+              onClick={leave}
+            >
               {t('demo.account.logIn')}
             </a>
             <a
               className="vx-btn vx-btn--main"
-              href={inLanguage(locale, '/signup')}
+              href={inLanguage(locale, anew ? withNext('/signup', MAKE_SITE) : '/signup')}
               onClick={leave}
               data-autofocus
             >

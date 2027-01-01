@@ -122,6 +122,7 @@ export default defineConfig({
         AI_SIM_LATENCY_MS: '800',
         // P1 の手順で同じ画面の試験を通す（E2E_AI_PIPELINE=p1。既定は監査済みの p0）
         AI_PIPELINE: process.env.E2E_AI_PIPELINE === 'p1' ? 'p1' : 'p0',
+        AI_DRAFT: process.env.E2E_AI_PIPELINE === 'p1' ? 'pipeline' : 'design',
       },
     },
     {

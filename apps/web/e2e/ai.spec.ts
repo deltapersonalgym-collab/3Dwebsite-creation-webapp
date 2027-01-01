@@ -70,7 +70,7 @@ async function getDraft(api: APIRequestContext, siteId: string): Promise<Draft> 
 /** AIに依頼し、結果の状態（完了・失敗・確認待ちなど）まで待つ */
 async function ask(page: Page, text: string, kind: 'draft' | 'edit' = 'edit') {
   const panel = page.getByRole('region', { name: 'AIに依頼' });
-  await panel.getByRole('radio', { name: kind === 'draft' ? /初稿を作る/ : '部分修正' }).check();
+  await panel.getByLabel('対象', { exact: true }).selectOption(kind === 'draft' ? 'new' : 'site');
   await panel
     .getByLabel(kind === 'draft' ? '誰に、何を伝え、どんな行動をしてほしいか' : '依頼内容')
     .fill(text);
@@ -94,9 +94,10 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
   const start = await draft();
   expect(start.document.pages).toHaveLength(1);
 
-  // 新しいサイトでは初稿の依頼が選ばれている
+  // 新しいサイトでは、新しく作る依頼が選ばれている
   const panel = page.getByRole('region', { name: 'AIに依頼' });
-  await expect(panel.getByRole('radio', { name: /初稿を作る/ })).toBeChecked();
+  await expect(panel.getByLabel('対象', { exact: true })).toHaveValue('new');
+  await expect(panel.getByRole('heading', { name: 'どんなサイトを作りますか' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expectUsable(page, panel.getByRole('button', { name: 'AIに依頼' }));
 
@@ -165,17 +166,21 @@ test('文章だけで初稿を作り、製品の回転だけを半分にして�
     await expect(field).toHaveValue('いい感じにして');
     await snap(page, 'm04-ai-question', { mobile: true });
     await field.fill('製品ページの回転を半分の速さにしてください');
-    await panel.getByRole('button', { name: 'もう一度依頼する' }).click();
+    await panel.getByRole('button', { name: 'AIに依頼' }).click();
     await waitResult(panel, '製品ページの回転を半分の速さにしてください');
     await expect(panel.getByTestId('ai-instruction')).not.toContainText('いい感じにして');
     await expect(panel.getByTestId('ai-status')).toHaveText('完了');
     expect((await product()).scene!.motion.rotateSpeed).toBe(speed / 2);
   });
 
-  await test.step('履歴：依頼と結果を一覧できる', async () => {
-    await panel.getByText('最近の依頼').click();
-    const items = panel.getByRole('list', { name: '最近のAIへの依頼' }).getByRole('listitem');
-    expect(await items.count()).toBeGreaterThanOrEqual(5);
+  await test.step('履歴：依頼と結果が会話として残り、開き直しても続きから頼める', async () => {
+    const turns = panel.getByRole('list', { name: '最近のAIへの依頼' }).locator(':scope > li');
+    await expect(turns).toHaveCount(5);
+    await page.reload();
+    await studio.open('AI');
+    await expect(turns).toHaveCount(5);
+    await expect(turns.first()).toContainText('リングライト R1');
+    await expect(turns.last()).toContainText('製品ページの回転を半分の速さにしてください');
     await expectNoHorizontalOverflow(page);
   });
 });
