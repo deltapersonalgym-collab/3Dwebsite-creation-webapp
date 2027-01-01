@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
+import { aiForEverybody } from '../billing/connection';
 import type { AppConfig } from '../config';
 import { senderDomain } from '../config';
 import type { DnsLookup } from '../domains/dns';
@@ -187,6 +188,13 @@ export async function checkInference(add: Add, config: AppConfig, doFetch: typeo
     return add('info', '推論', 'AI を付けていません（AI_DRIVER=none）。画面にも料金表にも出ません');
   if (config.AI_DRIVER === 'simulated')
     return add('info', '推論', '規則で応答する模擬です（開発・試験用）');
+  add(
+    'info',
+    '無料の枠',
+    aiForEverybody(config)
+      ? `Free でも、1人・1か月に ${config.AI_FREE_ALLOWANCE_YEN} 円まで AI を使えます`
+      : 'Free では AI を使えません。トップページにも「どんなサイトを作りますか」の欄は出ません（AI_FREE_ALLOWANCE_YEN）',
+  );
   if (!config.AI_BASE_URL || !config.AI_MODEL) return;
   let res: Response;
   try {

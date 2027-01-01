@@ -434,6 +434,12 @@ describe('doctor', () => {
       expect(asked).toEqual(['GET /v1/models']);
       expect(text(report)).toContain('モデルの一覧がないサービス');
     });
+
+    it('says whether people on Free can use the AI, as the front page depends on it', async () => {
+      expect(text(await outside.doctor())).toContain('Free では AI を使えません');
+      outside.env.AI_FREE_ALLOWANCE_YEN = '20';
+      expect(text(await outside.doctor())).toContain('1か月に 20 円まで AI を使えます');
+    });
   });
 
   describe('addresses and certificates', () => {

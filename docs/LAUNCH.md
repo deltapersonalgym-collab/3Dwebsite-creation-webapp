@@ -80,7 +80,7 @@ curl -L https://fly.io/install.sh | sh
 | `LEGAL_SELLER`・`LEGAL_REPRESENTATIVE`・`LEGAL_ADDRESS`・`LEGAL_PHONE`・`LEGAL_EMAIL` | 会社の情報 | 1章 | |
 | `LEGAL_PROCESSORS` | 個人情報を預ける会社。見本に入っている | 事業者を変えたときだけ直す | |
 
-ファイルの保存先（Tigris）の鍵は、5章のコマンドがアプリに直接設定します。書く必要はありません。AI の値は、AI を付けるときに足します（17章）。
+ファイルの保存先（Tigris）の鍵は、5章のコマンドがアプリに直接設定します。書く必要はありません。AI の値は 17章で足します。voxigon は「文章で頼むと、AI がサイトを作る」製品なので、公開の前に 17章の 1 から 3 まで済ませることを勧めます。
 
 ### GitHub に設定する値
 
@@ -554,15 +554,20 @@ fly scale count web=0 worker=0 -a voxigon-staging
 
 ## 17. AI を付けて公開する
 
-最初は AI なしで公開します。画面・料金・規約のどこにも、AI は出ません。AI の品質の基準（R03）を、本番で使うモデルでまだ満たしていないためです（D-05）。
+トップページ・サイトの作成・制作スタジオの入口は、「どんなサイトを作りますか」の欄です。ここに書くと、AI がサイトを作ります。**AI を付けずに公開すると、この欄はどこにも出ません。** 見本から自分で作る製品になります。画面・料金・規約からも、AI の話は消えます。
 
-基準を満たし、製品責任者が承認したら、次の順に付けます。
+AI の品質の基準（R03）は、本番で使うモデルでまだ測っていません。次の順に進めます。
 
-1. 値のファイルの最後にある `AI_` の行から `# ` を消し、値を書きます。`AI_DRIVER` は `openai_compatible` のままにし、`AI_BASE_URL`、`AI_MODEL`、`AI_MODEL_REVISION`、`AI_API_KEY`、2つの単価（`AI_PRICE_INPUT_YEN_PER_MTOK`・`AI_PRICE_OUTPUT_YEN_PER_MTOK`）を足します。評価したものと同じモデルと版にします。
+1. **試行を承認します（D-05）。** 推論サービスの契約と鍵、払う額の上限が要ります。案と費用は[試行の案](evaluations/p1/D05-PILOT.md)にあります（見込み約500円、上限の勧めは5,000円）。
+2. 候補のモデルで基準を測り、結果を見て、使うモデルを決めます（R03）。
+3. Free の人が使える額を決めます（D-13）。1人・1か月の金額を `AI_FREE_ALLOWANCE_YEN` に書きます。**これがないと Free では AI を使えず、トップページの欄も出ません。**
+
+決まったら、次の順に付けます。
+
+1. 値のファイルの最後にある `AI_` の行から `# ` を消し、値を書きます。`AI_DRIVER` は `openai_compatible` のままにし、`AI_BASE_URL`、`AI_MODEL`、`AI_MODEL_REVISION`、`AI_API_KEY`、2つの単価（`AI_PRICE_INPUT_YEN_PER_MTOK`・`AI_PRICE_OUTPUT_YEN_PER_MTOK`）、`AI_FREE_ALLOWANCE_YEN` を足します。評価したものと同じモデルと版にします。
 2. `infra/fly/fly.production.toml` の `AI_DRIVER = "none"` は変えません。値のファイルの同じ名前が優先されます。ここを変えると、鍵のない CI の試験が止まり、配備できなくなります。
 3. `LEGAL_PROCESSORS` の最後に `; ai=<会社名> (<国>)` を足します。規約とプライバシーポリシーに、AI の説明が出ます。
-4. Free にも AI を付けるなら、`AI_FREE_ALLOWANCE_YEN` に1人・1か月の金額を設定します（D-13）。
-5. 送って、点検して、配備します（7章・10章・11章）。AI をやめるときは、`AI_DRIVER` を `none` にして送り、配備します。
+4. 送って、点検して、配備します（7章・10章・11章）。AI をやめるときは、`AI_DRIVER` を `none` にして送り、配備します。
 
 ## 困ったとき
 
