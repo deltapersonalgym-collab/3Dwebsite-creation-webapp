@@ -3,7 +3,7 @@
 [正式リリースの受け入れ試験](RELEASE_ACCEPTANCE.md)の出荷手順 1（候補版を固定し、R01〜R12 の記録を1枚の結果表からたどれるようにする）のための表。各行の詳細は工程の証跡にある。顧客のデータや個人情報を含む証跡はリポジトリに置かない（ここにあるのは架空のデータの試験の記録だけ）。
 
 <!-- RC3 -->
-## RC3（2026-12-31）
+## RC3（2027-01-01）
 
 > RC2（2026-12-23、`a937f6d`〜`a5620d7`）に、独立監査 14 回目の修正の後の見直し（44 件）と、Firefox・Safari の仕組みでの修正を足したもの。違いは [見直しの記録](evidence/launch/self-review/README.md)。
 
@@ -11,13 +11,13 @@
 
 | 項目 | 値 |
 |---|---|
-| コミット | `58f036d48d81f906e10f2aba4ced1669f9b11463`（ブランチ `claude/gallant-knuth-l4wfbn`） |
+| コミット | `1ece2566a9fdbb6f55c2a1ca6a1b72e7fa6daefc`（ブランチ `claude/gallant-knuth-l4wfbn`） |
 | DB の移行 | `0000`〜`0030`。前進のみ |
 | 設計スキーマ | v3（v1・v2 のサイトは読み込むときに移行） |
 | 推論 | 使わない（`AI_DRIVER=none`、T-128）。付けるときの既定は `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off` |
 | 演出と拡張 | three.js 0.187.0。SDK `@voxigon/extension-sdk` 1.0.0、公式の拡張 `voxigon.ga4`・`voxigon.hubspot-forms`・`voxigon.slack-notify` |
 | 配備の案 | Fly.io `sin`・Neon・Tigris・Resend・Stripe（T-127、[LAUNCH.md](LAUNCH.md)） |
-| 試験 | 単体・結合 8,168 件、画面の試験 305 件が合格、失敗 0（端末限定の skip 53）。CI では Firefox と WebKit でも画面の試験を流す。接続プール越しの結合試験とイメージの組み立ては CI。Neon は本物の一時プロジェクトでも確かめた。詳しくは [証跡](evidence/launch/README.md) |
+| 試験 | 単体・結合 8,169 件、画面の試験 311 件が合格、失敗 0（端末限定の skip 55）。CI では Firefox と WebKit でも画面の試験を流す。接続プール越しの結合試験とイメージの組み立ては CI。Neon は本物の一時プロジェクトでも確かめた。詳しくは [証跡](evidence/launch/README.md) |
 
 状態は「自己検証済み」（実装者の試験に合格。独立監査の合格ではない）、「一部」（外部入力が必要な部分を残す）、「未達」。AI を使わずに公開するので、AI の部分は R03 が合格してから付ける。
 

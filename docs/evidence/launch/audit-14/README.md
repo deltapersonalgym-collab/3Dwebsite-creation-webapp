@@ -169,7 +169,7 @@ LA-C-201・203〜213・218 は、直した後の画面で、監査者が求め�
 | 公開の通し稽古（各社の代役） | 最後まで通った（ビルドは `d59e7e2`。`a5620d7` との違いは単体の試験 1 行だけ） |
 | CI | [push](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/51360899023)・[プルリクエスト](https://github.com/deltapersonalgym-collab/3Dwebsite-creation-webapp/actions/runs/51360914804) とも、12 の段すべて合格 |
 
-その後の見直しの修正（[self-review](../self-review/README.md)）まで含めた全体の検証は、`58f036d` で行った（2026-12-31、[launch/README.md](../README.md) 3 章）。
+その後の見直しの修正（[self-review](../self-review/README.md)）まで含めた全体の検証は、`1ece256` で行った（2027-01-01、[launch/README.md](../README.md) 3 章）。
 
 ## 4. 配備の前に知っておくこと
 
