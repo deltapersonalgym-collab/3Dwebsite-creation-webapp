@@ -86,6 +86,8 @@ interface ChatValue {
   loaded: boolean;
   /** The request that is being worked on. */
   active: AiRun | null;
+  /** The request has ended, but the studio does not show its result yet. */
+  settling: boolean;
   /** What is on its way to the server. */
   sending: string | null;
   error: string | null;
@@ -126,6 +128,9 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
   // The same request that is sent again after a lost connection runs once
   const [requestIds] = useState(() => new RequestIds());
   const active = runs.find(isActive) ?? null;
+  const [watched, setWatched] = useState<string | null>(null);
+  if (active && active.id !== watched) setWatched(active.id);
+  const settling = !active && watched !== null;
 
   const put = useCallback(
     (run: AiRun) =>
@@ -177,24 +182,21 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
     if (!grown.current) openPage(home);
     setGrowing((grown.current = grown.current ? share(grown.current, document) : document));
   }, [active, home, openPage, setGrowing]);
-  const was = useRef<string | null>(null);
+  const settled = useRef<string | null>(null);
   useEffect(() => {
-    if (active) {
-      was.current = active.id;
-      return;
-    }
-    const ended = runs.find((r) => r.id === was.current);
-    was.current = null;
-    if (!ended) return;
+    if (active || !watched || settled.current === watched) return;
+    settled.current = watched;
+    const ended = runs.find((r) => r.id === watched);
     void loadUsage();
     // The canvas keeps what has grown until the saved site has taken its place
     void (async () => {
-      if (ended.status === 'succeeded' && ended.resultRevisionId)
+      if (ended?.status === 'succeeded' && ended.resultRevisionId)
         await store.pull(ended.resultRevisionId);
       grown.current = null;
       setGrowing(null);
+      setWatched(null);
     })();
-  }, [active, runs, store, loadUsage, setGrowing]);
+  }, [active, watched, runs, store, loadUsage, setGrowing]);
 
   /* ---- asking ---- */
   const ask = useCallback(
@@ -294,6 +296,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       runs,
       loaded,
       active,
+      settling,
       sending,
       error,
       setError,
@@ -310,6 +313,7 @@ export function AiChatProvider({ children }: { children: ReactNode }) {
       runs,
       loaded,
       active,
+      settling,
       sending,
       error,
       usage,

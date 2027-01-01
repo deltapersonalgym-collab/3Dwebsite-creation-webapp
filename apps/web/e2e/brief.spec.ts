@@ -110,8 +110,23 @@ test('in the workspace: the first site and every later one begin in the same fie
 
   // It grows on the page, and nobody can change it meanwhile
   await expect(page.getByTestId('growing-band')).toBeVisible({ timeout: 20_000 });
-  await expectMade(page, new SiteApi(page.request, org.id, siteOf(page)));
+  // What is written meanwhile is about this site, also where the site takes a moment to arrive
+  const next = '見出しを短くして';
+  await chat(page).getByRole('textbox').fill(next);
+  const saved = /\/api\/v1\/.*\/sites\/[0-9a-f-]{36}$/;
+  await page.route(saved, async (route) => {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await route.fallback();
+  });
+  const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/ai/runs'));
+  await chat(page).getByRole('button', { name: 'AIに依頼' }).click({ timeout: 30_000 });
+  expect((await asked).postDataJSON()).toMatchObject({ kind: 'edit', instruction: next });
+  await page.unroute(saved);
   await expect(page.getByTestId('growing-band')).toHaveCount(0);
+  const first = chat(page).locator('.vx-turn').first();
+  await expect(first).toHaveAttribute('data-status', 'succeeded');
+  const { document } = await new SiteApi(page.request, org.id, siteOf(page)).draft();
+  expect(document.pages.length).toBeGreaterThanOrEqual(3);
 
   // The next one, beside the site that is there now
   await page.goto(`/app/${org.slug}`);

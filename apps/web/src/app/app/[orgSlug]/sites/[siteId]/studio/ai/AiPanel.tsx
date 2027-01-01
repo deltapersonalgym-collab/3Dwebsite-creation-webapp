@@ -157,7 +157,7 @@ function Composer({
   const labels = useLabels();
   const s = useStudio();
   const { source, page } = useDoc();
-  const { text, setText, send, active, sending, waiting, usage } = useAiChat();
+  const { text, setText, send, active, settling, sending, waiting, usage } = useAiChat();
   const [chosen, setChosen] = useState<Area['id'] | null>(null);
 
   // A request about a part that the AI has a question about comes back into the field, to be corrected and sent whole.
@@ -206,7 +206,8 @@ function Composer({
   const area = areas.find((a) => a.id === chosen) ?? areas[0]!;
   const draft = area.id === 'new';
   const answering = open?.kind === 'draft' && !draft;
-  const busy = sending != null || !!active || !!waiting || !!usage?.blocked;
+  // Until the new site is here, it is not known whether a request is about it or begins one
+  const busy = sending != null || !!active || settling || !!waiting || !!usage?.blocked;
 
   const submit = async () => {
     const instruction = text.trim();
