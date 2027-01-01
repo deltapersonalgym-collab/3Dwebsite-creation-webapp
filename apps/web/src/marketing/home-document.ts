@@ -50,7 +50,8 @@ export const homeTheme = (base: SiteDocument['theme']): SiteDocument['theme'] =>
 /** The typefaces that the headlines of these pages are cut from (scripts/build-fonts.ts), with all their letters. */
 const HEADING_FONT: Record<UiLocale, FontFamily> = { ja: 'seed', en: 'wide', ko: 'wide' };
 
-export function homeDocument(lang: UiLocale): SiteDocument {
+/** `ai`: the first view has the field where a site is asked for. It takes more room than the buttons (home.css). */
+export function homeDocument(lang: UiLocale, ai = false): SiteDocument {
   const { stage, header, site } = TEXTS[lang];
   const doc = createStarterDocument({ name: 'voxigon', lang });
   const scene: Page['scene'] = {
@@ -84,12 +85,12 @@ export function homeDocument(lang: UiLocale): SiteDocument {
       minHeight: 100,
       // Up to very wide windows the text starts at the same edge as the logo
       width: 1920,
-      padBottom: 72,
+      padBottom: ai ? 140 : 72,
       mobile: { valign: 'end', minHeight: 100 },
     },
     props: {
-      heading: stage.heading,
-      subheading: stage.sub,
+      heading: (ai ? stage.brief : stage).heading,
+      subheading: (ai ? stage.brief : stage).sub,
       primaryCta: {
         label: header.start,
         action: { type: 'page', pageId: HOME_SIGNUP },

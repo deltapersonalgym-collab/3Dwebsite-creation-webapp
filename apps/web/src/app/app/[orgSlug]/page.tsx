@@ -7,8 +7,10 @@ import { formatRelative } from '@/i18n/format';
 import { getT } from '@/i18n/server';
 import { assetFileUrl } from '@/lib/asset-url';
 import { can } from '@/server/authz';
+import { hasAi } from '@/server/config';
 import { pageOrg } from '@/server/page-auth';
 import { listArchivedSites, listSiteCards } from '@/server/services/sites';
+import { BriefStart } from './new/BriefStart';
 import { keepsWork, TemplateGallery } from './new/TemplateGallery';
 import { ArchivedSites, SiteList, SiteMenu } from './SiteList';
 import '../sites.css';
@@ -36,13 +38,20 @@ export default async function SitesPage({
   const start = canCreate && cards.length === 0;
   const kept = start && (await keepsWork());
   const first = archived.length === 0;
+  const ai = canCreate && hasAi();
   return (
     <main className="adm-main vx-sites">
       <div className="adm-pagehead">
         {start ? (
           <div>
-            <h1 className="adm-h1">{t(first ? 'sites.create.first' : 'sites.create.submit')}</h1>
-            {!kept && <p className="adm-muted">{t('sites.create.lead')}</p>}
+            <h1 className="adm-h1">
+              {t(ai ? 'sites.brief.ask' : first ? 'sites.create.first' : 'sites.create.submit')}
+            </h1>
+            {ai ? (
+              <p className="adm-muted">{t('panels.ai.newSite.lead')}</p>
+            ) : (
+              !kept && <p className="adm-muted">{t('sites.create.lead')}</p>
+            )}
           </div>
         ) : (
           <h1 className="adm-h1">{t('sites.title')}</h1>
@@ -53,6 +62,8 @@ export default async function SitesPage({
           </Link>
         )}
       </div>
+      {ai && <BriefStart orgId={orgId} orgSlug={orgSlug} examples={start} />}
+      {ai && start && !kept && <h2 className="adm-h2">{t('sites.create.kept.templates')}</h2>}
       {start && (
         <TemplateGallery
           ctx={ctx}

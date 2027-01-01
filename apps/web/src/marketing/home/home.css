@@ -46,6 +46,45 @@
     margin-top: 22px;
   }
 }
+/*
+ * The field where a site is asked for takes the place of the buttons. They keep their room (home-document.ts), so the text
+ * stands where the studio has it, and they are there without scripts.
+ */
+.home-brief {
+  position: absolute;
+  z-index: 3;
+  right: var(--mk-pad);
+  bottom: 44px;
+  left: var(--mk-pad);
+  max-width: 620px;
+}
+.home-brief textarea {
+  max-height: 80px;
+}
+.home-stage__first .vx-brief {
+  background: rgb(12 12 12 / 0.92);
+}
+@media (scripting: enabled) {
+  .home-stage[data-brief] .home-stage__first .site-actions {
+    visibility: hidden;
+  }
+}
+@media (scripting: none) {
+  .home-brief {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .home-brief {
+    bottom: 20px;
+  }
+}
+/* The renderer keeps less room below in upright windows, and there is no studio to agree with */
+@media (orientation: portrait) {
+  .home-stage[data-brief] .home-stage__first .site-actions {
+    margin-bottom: 72px;
+  }
+}
 .home-stage__studio,
 .home-stage__end {
   display: none;

@@ -56,6 +56,10 @@ test('the public pages do not speak of AI', async ({ page }) => {
       await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
       await expectNone(page, `/${lang}${path}`);
     }
+  // Nothing is asked for in words there, and the buttons of the first view stand in their place
+  await page.goto('/ja');
+  await expect(page.locator('.home-brief')).toHaveCount(0);
+  await expect(page.locator('.home-stage__first .site-actions a').first()).toBeVisible();
   // What is looked for is there where the product has it
   await page.goto(`${E2E_BASE_URL}/ja/pricing`);
   expect(await words(page)).toMatch(AI);

@@ -5,6 +5,7 @@ import { withParts } from '@/components/withParts';
 import { useT } from '@/i18n/client';
 import { planLabel } from '@/i18n/plan-text';
 import { apiFetch } from '@/lib/api-client';
+import { MAKE_SITE } from '@/lib/brief';
 import { choiceIn } from '@/lib/plan-choice';
 import { START_PAGE, withNext } from '@/lib/safe-next';
 
@@ -19,6 +20,7 @@ export function SignupForm({ next }: { next: string }) {
           {t('auth.signup.thenPlan', { plan: planLabel(t, chosen.plan, chosen.every) })}
         </p>
       )}
+      {next === MAKE_SITE && <p className="adm-muted">{t('auth.signup.thenSite')}</p>}
       <AsyncForm
         submitLabel={t('auth.signup.submit')}
         onSubmit={async (f) => {

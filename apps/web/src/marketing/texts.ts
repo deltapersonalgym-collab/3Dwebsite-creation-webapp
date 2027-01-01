@@ -42,6 +42,17 @@ const WRITTEN = defineMessages({
       skipEditor: 'エディターの次へ進む',
       openEditor: 'エディターを試す',
       loading: 'エディターを用意しています',
+      /** In place of the texts above where the AI builds the site */
+      brief: {
+        heading: '言葉でつくる、\n3Dのサイト。',
+        sub: '業種と、見た人にしてほしいことを書いてください。構成、文章、3Dまで、AIがまとめて作ります。',
+        ask: 'どんなサイトを作りますか',
+        placeholder: '例：木の家具に囲まれた小さなカフェ。近所の人に、席を予約してほしい。',
+        send: 'サイトを作る',
+        title: '言葉でつくる、3Dのサイト',
+        description:
+          '業種と伝えたいことを書くと、AIがページの構成、文章、3Dまで作ります。できたサイトは、言葉でも手でも直せます。1サイトまで無料で公開できます。',
+      },
     },
     editor: {
       phone: {
@@ -372,6 +383,17 @@ const WRITTEN = defineMessages({
       skipEditor: 'Skip the editor',
       openEditor: 'Try the editor',
       loading: 'Getting the editor ready',
+      brief: {
+        heading: 'Describe it.\nGet a 3D website.',
+        sub: 'Say what your business is and what visitors should do. The AI makes the pages, the text and the 3D.',
+        ask: 'What site do you want to make?',
+        placeholder:
+          'Example: A small café full of wooden furniture. Neighbors should book a table.',
+        send: 'Make the site',
+        title: 'Describe it. Get a 3D website',
+        description:
+          'Write what your business is, and the AI makes the pages, the text and the 3D. Change the result in words or by hand. One site is free to publish.',
+      },
     },
     editor: {
       phone: {
@@ -702,6 +724,16 @@ const WRITTEN = defineMessages({
       skipEditor: '에디터 건너뛰기',
       openEditor: '에디터 써 보기',
       loading: '에디터를 준비하고 있습니다',
+      brief: {
+        heading: '말로 만드는\n3D 웹사이트.',
+        sub: '업종과 방문자가 해 주었으면 하는 일을 적어 주세요. 구성, 글, 3D까지 AI가 한 번에 만듭니다.',
+        ask: '어떤 사이트를 만들까요?',
+        placeholder: '예: 나무 가구로 꾸민 작은 카페. 동네 분들이 자리를 예약해 주었으면 합니다.',
+        send: '사이트 만들기',
+        title: '말로 만드는 3D 웹사이트',
+        description:
+          '업종과 전하고 싶은 내용을 적으면 AI가 페이지 구성, 글, 3D까지 만듭니다. 만든 사이트는 말로도 손으로도 고칠 수 있습니다. 사이트 1개까지 무료로 공개할 수 있습니다.',
+      },
     },
     editor: {
       phone: {

@@ -132,7 +132,7 @@ test('search engines and shared links get an address, a title and a picture for 
 
 test('a language once chosen stays, on this page and on the next', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('h1')).toContainText(ja.stage.heading.split('\n')[0]!);
+  await expect(page.locator('h1')).toContainText(ja.stage.brief.heading.split('\n')[0]!);
   await page.locator('.mk-lang summary').click();
   await page.locator('.mk-lang').getByRole('link', { name: 'English' }).click();
   await expect(page).toHaveURL(/\/en$/);

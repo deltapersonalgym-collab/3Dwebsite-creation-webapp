@@ -22,6 +22,7 @@ export const auth = defineMessages({
       consent:
         'アカウントを作成すると、{terms}に同意したものとします。個人情報の扱いは、{privacy}で確認できます。',
       thenPlan: 'この後、{plan}の申し込みに進みます。',
+      thenSite: '登録したメールアドレスを確認すると、書いていただいた内容でサイトを作り始めます。',
       displayName: 'お名前',
       orgName: '会社・団体名',
       email: 'メールアドレス',
@@ -117,6 +118,8 @@ export const auth = defineMessages({
       consent:
         'By creating an account, you agree to the {terms}. The {privacy} says how we handle personal data.',
       thenPlan: 'Next, you subscribe to {plan}.',
+      thenSite:
+        'We start on the site you described as soon as you have confirmed your email address.',
       displayName: 'Your name',
       orgName: 'Company or organization',
       email: 'Email',
@@ -212,6 +215,7 @@ export const auth = defineMessages({
       consent:
         '계정을 만들면 {terms}에 동의하는 것으로 봅니다. 개인정보를 어떻게 다루는지는 {privacy}에서 확인할 수 있습니다.',
       thenPlan: '이어서 {plan} 신청으로 넘어갑니다.',
+      thenSite: '이메일 주소를 확인하면 적어 주신 내용으로 사이트를 만들기 시작합니다.',
       displayName: '이름',
       orgName: '회사·단체명',
       email: '이메일',

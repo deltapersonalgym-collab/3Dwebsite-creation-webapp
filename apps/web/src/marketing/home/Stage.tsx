@@ -19,6 +19,7 @@ import type { Stills } from '@/site-renderer/scene/stills';
 import { SceneWatchContext } from '@/site-renderer/scene/watch';
 import type * as Studio from './Editor';
 import type { Turned, TurnTool } from './turn-tool';
+import { HomeBrief, type HomeBriefProps } from './HomeBrief';
 import { eased, overPage, pageIn, stepBack, type Rect, type Size, type View } from './zoom';
 
 /**
@@ -48,6 +49,7 @@ export interface StageProps {
     captionText: string;
     keep: string;
     skipEditor: string;
+    openEditor: string;
   };
   /** Where the buttons of the first view lead, by the page they name. */
   leads: Record<string, string>;
@@ -57,6 +59,8 @@ export interface StageProps {
   goOn: string;
   /** The product has AI. */
   ai: boolean;
+  /** The field where a site is asked for, in place of the buttons of the first view. */
+  brief: Omit<HomeBriefProps, 'editor'> | null;
   signedIn: boolean;
   /** Texts of the studio's interface. They are fetched only where the studio opens. */
   texts: string;
@@ -371,6 +375,7 @@ export function Stage(props: StageProps) {
       className="home-stage"
       data-mode={mode ?? undefined}
       data-live={handle ? '' : undefined}
+      data-brief={props.brief ? '' : undefined}
     >
       <div className="home-stage__pin">
         <div
@@ -393,6 +398,12 @@ export function Stage(props: StageProps) {
               children
             )}
           </SceneWatchContext>
+          {props.brief && (
+            <HomeBrief
+              {...props.brief}
+              editor={{ href: props.studioAt, label: words.openEditor }}
+            />
+          )}
         </div>
         <a className="mk-skip" href={props.next}>
           {words.skipEditor}

@@ -32,7 +32,9 @@ test('a new site: look at a template, type a name, and find the site in the list
   await page.context().addCookies((await request.storageState()).cookies);
   const home = `/app/${org.slug}`;
   await page.goto(home);
-  await expect(page.getByRole('heading', { name: '最初のサイトを作成', level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'どんなサイトを作りますか', level: 1 }),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await snap(page, 'site-templates', { mobile: true });
 

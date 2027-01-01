@@ -300,9 +300,9 @@ test('未ログインで管理画面を開くとログインへ移動し、ロ�
     await fresh.page.getByLabel('パスワード').fill(PASSWORD);
     await fresh.page.getByRole('button', { name: 'ログイン' }).click();
     await fresh.page.waitForURL(new RegExp(`/app/${org.slug}$`));
-    // An organization without a site starts with the templates, in its own name
+    // An organization without a site starts with the request, and the templates in its own name
     await expect(
-      fresh.page.getByRole('heading', { name: '最初のサイトを作成', level: 1 }),
+      fresh.page.getByRole('heading', { name: 'どんなサイトを作りますか', level: 1 }),
     ).toBeVisible();
     await expect(fresh.page.locator('.vx-sitethumb').first()).toContainText('ログイン確認社');
     await expect(fresh.page.getByLabel('組織を切り替える')).toHaveText('ログイン確認社');

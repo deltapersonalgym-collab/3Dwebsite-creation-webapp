@@ -115,7 +115,9 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     await page.goto(await verifyEmailUrl(email));
     await expect(page.locator('.adm-alert--ok')).toBeVisible();
     await page.goto(appUrl);
-    await expect(page.getByRole('heading', { name: '첫 사이트 만들기', level: 1 })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: '어떤 사이트를 만들까요?', level: 1 }),
+    ).toBeVisible();
 
     // 英語のサイトを作る（サイトの言語は管理画面の言語と別に選ぶ）
     await page.getByRole('button', { name: '빈 페이지 템플릿 열기' }).click();
@@ -138,7 +140,7 @@ test('韓国語の管理画面で、英語だけのサイトを新規に作る�
     // AI の初稿：依頼は韓国語の画面から。サイトの文章は英語
     await studio.open('AI');
     const panel = page.getByRole('region', { name: 'AI에 요청' });
-    await panel.getByRole('radio', { name: /초안 만들기/ }).check();
+    await panel.getByLabel('대상', { exact: true }).selectOption('new');
     await panel
       .getByLabel('누구에게 무엇을 전하고 어떤 행동을 기대하는지')
       .fill(

@@ -3,6 +3,18 @@ import { defineMessages } from './define';
 export const sites = defineMessages({
   ja: {
     title: 'サイト',
+    brief: {
+      ask: 'どんなサイトを作りますか',
+      placeholder: '例：木の家具に囲まれた小さなカフェ。近所の人に、席を予約してほしい。',
+      send: 'サイトを作る',
+      name: '新しいサイト',
+      examples: {
+        lead: '例：',
+        cafe: 'カフェ',
+        product: '製品の紹介',
+        studio: '設計事務所',
+      },
+    },
     create: {
       submit: 'サイトを作成',
       first: '最初のサイトを作成',
@@ -82,6 +94,19 @@ export const sites = defineMessages({
   },
   en: {
     title: 'Sites',
+    brief: {
+      ask: 'What site do you want to make?',
+      placeholder:
+        'Example: A small café full of wooden furniture. People from the neighborhood should book a table.',
+      send: 'Make the site',
+      name: 'New site',
+      examples: {
+        lead: 'Examples:',
+        cafe: 'Café',
+        product: 'Product',
+        studio: 'Architecture office',
+      },
+    },
     create: {
       submit: 'Create site',
       first: 'Create your first site',
@@ -163,6 +188,18 @@ export const sites = defineMessages({
   },
   ko: {
     title: '사이트',
+    brief: {
+      ask: '어떤 사이트를 만들까요?',
+      placeholder: '예: 나무 가구로 꾸민 작은 카페. 동네 분들이 자리를 예약해 주었으면 합니다.',
+      send: '사이트 만들기',
+      name: '새 사이트',
+      examples: {
+        lead: '예:',
+        cafe: '카페',
+        product: '제품 소개',
+        studio: '건축사무소',
+      },
+    },
     create: {
       submit: '사이트 만들기',
       first: '첫 사이트 만들기',

@@ -1,0 +1,35 @@
+.vx-briefstart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 760px;
+  margin-bottom: 48px;
+}
+.vx-briefstart .adm-alert {
+  margin: 0;
+}
+.vx-briefstart__examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--vx-text-3);
+  font-size: 13px;
+}
+.vx-briefstart__examples button {
+  padding: 4px 0;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--vx-line-strong);
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .vx-briefstart__examples button:hover {
+    color: var(--vx-text);
+  }
+}

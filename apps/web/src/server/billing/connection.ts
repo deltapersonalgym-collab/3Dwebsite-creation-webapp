@@ -11,6 +11,10 @@ export function billingManaged(config: AppConfig = getConfig()): boolean {
 export const freeAiYen = (config: AppConfig = getConfig()): number | null =>
   hasAi(config) ? (config.AI_FREE_ALLOWANCE_YEN ?? 0) : null;
 
+/** Everybody who comes can have a site made by the AI, also without paying. The front page offers it only then */
+export const aiForEverybody = (config: AppConfig = getConfig()): boolean =>
+  (freeAiYen(config) ?? 0) > 0;
+
 /** The connection to Stripe. Tests point STRIPE_API_BASE at the fake Stripe */
 export function stripeClient(
   config: AppConfig = getConfig(),

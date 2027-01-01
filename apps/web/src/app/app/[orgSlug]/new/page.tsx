@@ -5,7 +5,9 @@ import { can } from '@/server/authz';
 import { AppError } from '@/server/errors';
 import { localizeError } from '@/server/i18n-errors';
 import { orReason, pageOrg } from '@/server/page-auth';
+import { hasAi } from '@/server/config';
 import { newSiteState } from '@/server/services/sites';
+import { BriefStart } from './BriefStart';
 import { keepsWork, TemplateGallery } from './TemplateGallery';
 import '../../sites.css';
 
@@ -19,11 +21,14 @@ export default async function NewSitePage({
   searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
-  searchParams: Promise<{ template?: string | string[] }>;
+  searchParams: Promise<{ template?: string | string[]; brief?: string | string[] }>;
 }) {
-  const [{ orgSlug }, { template }] = await Promise.all([params, searchParams]);
+  const [{ orgSlug }, { template, brief }] = await Promise.all([params, searchParams]);
   const wanted = typeof template === 'string' ? template : null;
-  const here = `/app/${orgSlug}/new${wanted ? `?template=${encodeURIComponent(wanted)}` : ''}`;
+  const ai = hasAi();
+  const go = ai && brief === '1';
+  const query = wanted ? `?template=${encodeURIComponent(wanted)}` : go ? '?brief=1' : '';
+  const here = `/app/${orgSlug}/new${query}`;
   const { my, ctx, user } = await pageOrg(orgSlug, here);
   if (!can(my.role, 'site.create')) notFound();
   const { t, locale } = await getT(user);
@@ -33,8 +38,14 @@ export default async function NewSitePage({
     <main className="adm-main vx-sites">
       <div className="adm-pagehead">
         <div>
-          <h1 className="adm-h1">{t('sites.create.submit')}</h1>
-          {!kept && !blocked && <p className="adm-muted">{t('sites.create.lead')}</p>}
+          <h1 className="adm-h1">
+            {t(ai && !blocked ? 'sites.brief.ask' : 'sites.create.submit')}
+          </h1>
+          {ai && !blocked ? (
+            <p className="adm-muted">{t('panels.ai.newSite.lead')}</p>
+          ) : (
+            !kept && !blocked && <p className="adm-muted">{t('sites.create.lead')}</p>
+          )}
         </div>
       </div>
       {blocked ? (
@@ -53,17 +64,21 @@ export default async function NewSitePage({
           </div>
         </div>
       ) : (
-        <TemplateGallery
-          ctx={ctx}
-          orgSlug={orgSlug}
-          orgName={my.org.name}
-          first={state.first}
-          t={t}
-          locale={locale}
-          open={wanted}
-          full={state.full}
-          kept={kept}
-        />
+        <>
+          {ai && <BriefStart orgId={ctx.orgId} orgSlug={orgSlug} go={go && !state.full} examples />}
+          {ai && !kept && <h2 className="adm-h2">{t('sites.create.kept.templates')}</h2>}
+          <TemplateGallery
+            ctx={ctx}
+            orgSlug={orgSlug}
+            orgName={my.org.name}
+            first={state.first}
+            t={t}
+            locale={locale}
+            open={wanted}
+            full={state.full}
+            kept={kept}
+          />
+        </>
       )}
     </main>
   );
