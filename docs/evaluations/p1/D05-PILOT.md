@@ -4,6 +4,8 @@
 - **決めるのは製品責任者**：有料の推論、外部のアカウント、推論サービスとモデルの選定、支出。マージ、本番への公開、本番の無料枠の金額も製品責任者が決める。
 - **材料**：モデルの候補は [MODELS.md](MODELS.md)、比較の決まりは [PROTOCOL.md](PROTOCOL.md)。判定の集合は `heldout-2026-12-10.1` で、凍結の記録は [heldout-2026-12-10.1.freeze.json](heldout-2026-12-10.1.freeze.json)。原価の見積りは [P1 の証跡](../../evidence/P1-ai.md) の 6 節。
 
+- **2027-01-01 の追記**：はじめての下書きの作り方を `design` に変えた（[T-183](../../DECISIONS.md)）。試行では、P0・P1 に加えて `design` も測る。公開で使うのは `design` なので、R03 の判定も `design` で行う。課題・採点・合格の線は変えない。推論の回数は P1 の下書きと同じくらいかそれより少ないので、費用の見込みと上限は変えない。
+
 ## 1. 決めていただくこと（1 件）
 
 **推奨の試行を承認するか。** 推奨は DeepInfra の OpenAI 互換の配信で、トークンごとに課金されます。送るのは合成の評価の課題だけです。
@@ -93,7 +95,9 @@ pnpm --filter @voxigon/web exec tsx scripts/ai-token-bound.ts --out requests.jso
 pnpm --filter @voxigon/web exec tsx scripts/ai-provider-check.ts --requests requests.jsonl --out provider-check.md   # ①
 pnpm ai:eval --suite dev --pipeline p1 --label hosted-real-model --repeat 3 --out dev-p1.md --json dev-p1.json --docs-dir out-dev-p1   # ②
 pnpm ai:eval --suite dev --pipeline p0 --label hosted-real-model --repeat 3 --out dev-p0.md --json dev-p0.json --docs-dir out-dev-p0   # ③
+pnpm ai:eval --suite dev --pipeline design --label hosted-real-model --repeat 3 --out dev-design.md --json dev-design.json --docs-dir out-dev-design   # ③（2027-01-01 に追加。公開で使う作り方）
 pnpm ai:eval --suite dev --pipeline p1 --review on --label hosted-real-model --only D01,D02,D03,D04,D05,D06,D07,D08,D09,D10,D11,D12,D13,DD14 --docs-dir out-dev-p1r   # ④
+pnpm ai:eval --suite heldout --pipeline design --label hosted-real-model --out r03-design.md --json r03-design.json --docs-dir out-r03-design   # ⑤（公開で使う作り方。R03 はこれで判定する）
 pnpm ai:eval --suite heldout --pipeline p1 --label hosted-real-model --out r03-p1.md --json r03-p1.json --docs-dir out-r03-p1   # ⑤
 pnpm ai:eval --suite heldout --pipeline p0 --label hosted-real-model --out r03-p0.md --json r03-p0.json --docs-dir out-r03-p0   # ⑤
 ```
