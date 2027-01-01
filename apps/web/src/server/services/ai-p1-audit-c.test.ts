@@ -79,11 +79,22 @@ const rid = () => `req_${randomUUID()}`;
 let owner: Awaited<ReturnType<typeof createOwner>>;
 let siteId = '';
 let host = '';
-const KEYS = ['AI_PIPELINE', 'AI_RENDER_REVIEW', 'AI_RENDER_REVIEW_MS', 'AI_TIMEOUT_MS'] as const;
+const KEYS = [
+  'AI_PIPELINE',
+  'AI_DRAFT',
+  'AI_RENDER_REVIEW',
+  'AI_RENDER_REVIEW_MS',
+  'AI_TIMEOUT_MS',
+] as const;
+/** The drafts here are those of the pipeline under test */
+const USUAL: Partial<Record<(typeof KEYS)[number], string>> = {
+  AI_PIPELINE: 'p1',
+  AI_DRAFT: 'pipeline',
+};
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 function config(env: Partial<Record<(typeof KEYS)[number], string>> = {}) {
   for (const k of KEYS) {
-    const v = env[k] ?? (k === 'AI_PIPELINE' ? 'p1' : saved[k]);
+    const v = env[k] ?? USUAL[k] ?? saved[k];
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }

@@ -28,6 +28,12 @@ import {
   type PipelineOptions,
   type Totals,
 } from '../ai/pipeline';
+import { runDesignDraft } from '../ai/design/draft';
+import {
+  DESIGN_CATALOG_VERSION,
+  DESIGN_MAX_PAGES,
+  DESIGN_PROMPT_VERSION,
+} from '../ai/design/outline';
 import { P1_MAX_PAGES, type AssetHint } from '../ai/p1/brief-plan';
 import { runDraftP1 } from '../ai/p1/draft';
 import { REVIEW_VERSION, reviewAndRepair, type Reviewer } from '../ai/p1/render-review';
@@ -50,6 +56,7 @@ import {
   users,
   type AiRun,
   type AiRunError,
+  type AiRunProgress,
   type AiRunStatus,
 } from '../db/schema';
 import { asSystemWithin, withOrg, withSystem, type Tx } from '../db/tenant';
@@ -135,6 +142,7 @@ function toView(run: AiRun) {
     resultRevisionId: run.resultRevisionId,
     questions: run.questions,
     summary: run.summary,
+    progress: TERMINAL.has(run.status) ? null : run.progress,
     changes: run.changes,
     notes: run.notes,
     error: run.error
@@ -535,7 +543,10 @@ export function jobTimeoutMs(kind: string, scoped: boolean): number {
   const c = getConfig();
   let steps = 1;
   let review = 0;
-  if (c.AI_PIPELINE === 'p1' && kind === 'draft') {
+  // The look first, then all pages at once
+  if (kind === 'draft' && c.AI_DRAFT === 'design')
+    steps = 1 + Math.ceil(DESIGN_MAX_PAGES / c.AI_P1_PAGE_CONCURRENCY);
+  else if (c.AI_PIPELINE === 'p1' && kind === 'draft') {
     steps = 1 + Math.ceil(P1_MAX_PAGES / c.AI_P1_PAGE_CONCURRENCY);
     if (c.AI_RENDER_REVIEW === 'on') review = c.AI_RENDER_REVIEW_MS + SAVE_MARGIN_MS;
   }
@@ -782,7 +793,7 @@ async function finish(
       .where(own);
     const [updated] = await t
       .update(aiRuns)
-      .set({ ...fields, updatedAt: new Date() })
+      .set({ ...fields, ...(fields.status ? { progress: null } : {}), updatedAt: new Date() })
       .where(and(own, eq(aiRuns.status, 'running')))
       .returning();
     return updated ?? null;
@@ -790,11 +801,33 @@ async function finish(
   return tx ? exec(tx) : withOrg(db, run.orgId, exec);
 }
 
+/** Shows how far a draft is. Nobody loses a site because this could not be written. */
+async function reportProgress(db: Database, run: AiRun, progress: AiRunProgress): Promise<void> {
+  try {
+    await withOrg(db, run.orgId, (tx) =>
+      tx
+        .update(aiRuns)
+        .set({ progress, updatedAt: new Date() })
+        .where(
+          and(
+            eq(aiRuns.id, run.id),
+            eq(aiRuns.attempts, run.attempts),
+            eq(aiRuns.status, 'running'),
+          ),
+        ),
+    );
+  } catch (err) {
+    log.warn('ai.progress_not_written', { runId: run.id, err });
+  }
+}
+
 /**
  * 生成ジョブに記録する手順の版（P1 は手順・設計の知見の版を含める。評価・監査で同じ条件を再現するため）。
  * 翻訳は P0・P1 で同じ手順
  */
 export function pipelineVersions(kind: string): { prompt: string; catalog: string } {
+  if (kind === 'draft' && getConfig().AI_DRAFT === 'design')
+    return { prompt: DESIGN_PROMPT_VERSION, catalog: DESIGN_CATALOG_VERSION };
   if (getConfig().AI_PIPELINE !== 'p1' || kind === 'translate')
     return { prompt: PROMPT_VERSION, catalog: CATALOG_VERSION };
   const review = kind === 'draft' && getConfig().AI_RENDER_REVIEW === 'on';
@@ -1148,49 +1181,61 @@ export function createAiRunHandler(options: AiRunHandlerOptions = {}): JobHandle
                 keys: run.allowedPaths,
                 responseLocale: rloc,
               })
-            : run.kind === 'draft'
-              ? c.AI_PIPELINE === 'p1'
-                ? await withRenderReview(
-                    c.AI_RENDER_REVIEW === 'on' && options.renderReviewer
-                      ? (reviewer ??= options.renderReviewer())
-                      : null,
-                    runId,
-                    common,
-                    defaultLang(doc),
-                    rloc,
-                    jobEndsAt,
-                    await runDraftP1({
+            : run.kind === 'draft' && c.AI_DRAFT === 'design'
+              ? await runDesignDraft({
+                  ...common,
+                  // A new site each time: the same answer to every café would be dull
+                  temperature: Math.max(c.AI_TEMPERATURE, 0.6),
+                  brief: run.instruction,
+                  currentSiteName: doc.meta.name,
+                  contentLocale: defaultLang(doc),
+                  responseLocale: rloc,
+                  pageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
+                  onProgress: (p) => reportProgress(db, run, p),
+                })
+              : run.kind === 'draft'
+                ? c.AI_PIPELINE === 'p1'
+                  ? await withRenderReview(
+                      c.AI_RENDER_REVIEW === 'on' && options.renderReviewer
+                        ? (reviewer ??= options.renderReviewer())
+                        : null,
+                      runId,
+                      common,
+                      defaultLang(doc),
+                      rloc,
+                      jobEndsAt,
+                      await runDraftP1({
+                        ...common,
+                        brief: run.instruction,
+                        currentSiteName: doc.meta.name,
+                        contentLocale: defaultLang(doc),
+                        responseLocale: rloc,
+                        pageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
+                        assets: [
+                          ...hints,
+                          ...(doc.theme.logo
+                            ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
+                            : []),
+                        ],
+                      }),
+                    )
+                  : await runDraft({
                       ...common,
                       brief: run.instruction,
                       currentSiteName: doc.meta.name,
                       contentLocale: defaultLang(doc),
-                      responseLocale: rloc,
-                      pageConcurrency: c.AI_P1_PAGE_CONCURRENCY,
-                      assets: [
-                        ...hints,
-                        ...(doc.theme.logo
-                          ? [{ kind: 'logo' as const, name: 'logo', rightsConfirmed: true }]
-                          : []),
-                      ],
-                    }),
-                  )
-                : await runDraft({
-                    ...common,
-                    brief: run.instruction,
-                    currentSiteName: doc.meta.name,
-                    contentLocale: defaultLang(doc),
+                      responseLocale: asLocale(run.responseLocale),
+                    })
+                : await (c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit)({
+                    ...common2,
+                    instruction: run.instruction,
+                    scope: run.scope,
+                    allowedPaths: run.allowedPaths,
                     responseLocale: asLocale(run.responseLocale),
-                  })
-              : await (c.AI_PIPELINE === 'p1' ? runEditP1 : runEdit)({
-                  ...common2,
-                  instruction: run.instruction,
-                  scope: run.scope,
-                  allowedPaths: run.allowedPaths,
-                  responseLocale: asLocale(run.responseLocale),
-                  // 省略した部分修正は、サイトの既定の言語の文章を変える（初稿と同じ。日本語と決めつけると、韓国語・英語の
-                  // サイトで新しい文言の検査が外れ、モデルにも違う言語を伝えていた。P1-C-002）
-                  contentLocale: editLang ?? defaultLang(doc),
-                });
+                    // 省略した部分修正は、サイトの既定の言語の文章を変える（初稿と同じ。日本語と決めつけると、韓国語・英語の
+                    // サイトで新しい文言の検査が外れ、モデルにも違う言語を伝えていた。P1-C-002）
+                    contentLocale: editLang ?? defaultLang(doc),
+                  });
       } catch (raw) {
         await stopIfAborted(raw instanceof AiError ? raw.usage : undefined);
         const err =

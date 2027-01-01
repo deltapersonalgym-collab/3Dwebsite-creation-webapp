@@ -17,7 +17,7 @@ import {
 
 type Triple = [number, number, number];
 /** Japanese, English, Korean. */
-type Words = [ja: string, en: string, ko: string];
+type Words = readonly [ja: string, en: string, ko: string];
 /** Picks the language of the site. */
 export type Say = (words: Words) => string;
 export const sayIn =

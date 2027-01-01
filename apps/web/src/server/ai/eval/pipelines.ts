@@ -5,6 +5,8 @@ import type { FactInput } from '../fact-guard';
 import { runDraft, runEdit, type Outcome } from '../pipeline';
 import { PROMPT_VERSION } from '../prompts';
 import type { InferenceProvider } from '../provider';
+import { DESIGN_CATALOG_VERSION, DESIGN_PROMPT_VERSION } from '../design/outline';
+import { runDesignDraft } from '../design/draft';
 import { BrowserRenderer } from '../p1/browser-reviewer';
 import { runDraftP1 } from '../p1/draft';
 import { P1_EDIT_PROMPT_VERSION, runEditP1 } from '../p1/edit';
@@ -167,7 +169,37 @@ export function p1WithReview(runtimeDir = 'dist/site-runtime'): EvalPipeline {
   };
 }
 
+/**
+ * 製品の既定の初稿（AI_DRAFT=design、T-183）：見た目と構成 → 文章 → 規則で組み立て。部分修正は edits の手順のまま。
+ * P0・P1 の初稿（AI_DRAFT=pipeline）と、同じ課題・同じモデルで比べる
+ */
+const withDesign = (id: string, edits: EvalPipeline): EvalPipeline => ({
+  id,
+  versions: {
+    ...edits.versions,
+    pipeline: `design-2027-01-01.1+${edits.versions.pipeline}`,
+    design: DESIGN_PROMPT_VERSION,
+    designCatalog: DESIGN_CATALOG_VERSION,
+  },
+  draft: (a) =>
+    runDesignDraft({
+      provider: a.provider,
+      facts: a.facts,
+      doc: a.doc,
+      brief: a.brief,
+      currentSiteName: a.doc.meta.name,
+      contentLocale: a.contentLocale,
+      responseLocale: a.responseLocale,
+      maxTokens: a.maxTokens,
+      temperature: a.temperature,
+      pageConcurrency: getConfig().AI_P1_PAGE_CONCURRENCY,
+    }),
+  edit: (a) => edits.edit(a),
+});
+
 export const PIPELINES: Record<string, EvalPipeline> = {
+  design: withDesign('design', P0_PIPELINE),
+  'design+p1': withDesign('design+p1', P1_PIPELINE),
   p0: P0_PIPELINE,
   p1: P1_PIPELINE,
   'p1+review': p1WithReview(),

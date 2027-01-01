@@ -230,6 +230,11 @@ const configSchema = databaseSchema.extend({
    */
   AI_PIPELINE: z.enum(['p0', 'p1']).default('p0'),
   /**
+   * How a whole site is made from a request. `design`: the AI chooses a look, a color and what the 3D shows, then
+   * writes all pages at once (ai/design). `pipeline`: the draft of AI_PIPELINE, kept for the evaluation (T-183).
+   */
+  AI_DRAFT: z.enum(['design', 'pipeline']).default('design'),
+  /**
    * 描画の確認と修正（P1。AI_PIPELINE=p1 の初稿だけ）。検証済みの初稿を公開ページと同じ描画で PC・スマホの
    * 大きさに描き、見出し・ボタンの折り返しなどの測れる欠陥を部品単位で直す。ワーカーに Chromium が要る
    * （本番のワーカーの像に入れるのは P2）。改善の証跡が揃うまで既定は off

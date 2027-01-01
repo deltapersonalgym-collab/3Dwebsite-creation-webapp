@@ -175,9 +175,11 @@ let owner: Awaited<ReturnType<typeof createOwner>>;
 let siteId: string;
 let host: string;
 const savedPipeline = process.env.AI_PIPELINE;
+const savedDraft = process.env.AI_DRAFT;
 
 beforeAll(async () => {
   process.env.AI_PIPELINE = 'p1';
+  process.env.AI_DRAFT = 'pipeline';
   resetConfigForTests();
   owner = await createOwner(db, { orgName: 'P1 の部分修正（試験）' });
   orgIds.push(owner.ctx.orgId);
@@ -185,6 +187,8 @@ beforeAll(async () => {
 afterAll(async () => {
   if (savedPipeline === undefined) delete process.env.AI_PIPELINE;
   else process.env.AI_PIPELINE = savedPipeline;
+  if (savedDraft === undefined) delete process.env.AI_DRAFT;
+  else process.env.AI_DRAFT = savedDraft;
   resetConfigForTests();
   await close();
 });

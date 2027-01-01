@@ -4,9 +4,10 @@
 //   pnpm ai:eval --only D01,E01        … 一部の課題だけ
 //   pnpm ai:eval --out ../../docs/evidence/m04/eval.md --json eval.json --strict
 // P1 の評価（docs/evaluations/p1/PROTOCOL.md）：
-//   pnpm ai:eval --suite heldout --pipeline p0|p1 [--review on] [--label local-real-model] [--docs-dir out/]
+//   pnpm ai:eval --suite heldout --pipeline p0|p1|design|design+p1 [--review on] [--label local-real-model] [--docs-dir out/]
 //     heldout は R03 の判定の集合（suites.ts の ACCEPTANCE_SUITE）。退役した集合は版の名前で指定する
 //     （--suite heldout-2026-12-09.1。診断だけ。評価表と manifest に「R03 の判定に使えない」と書く）
+//     design … 製品の既定の初稿（AI_DRAFT=design）と P0 の部分修正。design+p1 は P1 の部分修正
 //     --review on（= --pipeline p1+review）… P1 の初稿を描いて測れる欠陥を直す（AI_RENDER_REVIEW。Chromium が要る）
 //   pnpm ai:eval --suite dev --pipeline p1 --out p1-dev.md --json p1-dev.json
 //   pnpm ai:eval --write-freeze        … R03 の判定の集合の凍結の記録を書く（候補の評価の前に 1 回だけ。既にあれば書かない）

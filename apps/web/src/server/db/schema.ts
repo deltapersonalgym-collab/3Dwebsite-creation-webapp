@@ -618,6 +618,14 @@ export interface AiRunError {
   retryable: boolean;
   details?: unknown;
 }
+/** Steps of a draft: the look is chosen, the pages are written, the site is put together and checked. */
+export interface AiRunProgress {
+  step: 'look' | 'write' | 'build';
+  siteName?: string;
+  pages?: { title: string; done: boolean }[];
+  /** The site as far as it is (SiteDocument). It is shown, never saved as a version */
+  document?: unknown;
+}
 export interface AiRunChange {
   scope: string;
   label: string;
@@ -658,6 +666,8 @@ export const aiRuns = pgTable(
     jobId: uuid('job_id'),
     questions: jsonb('questions').$type<string[]>(),
     summary: text('summary'),
+    /** How far a draft is, for the person who waits for it. Empty once the run has ended */
+    progress: jsonb('progress').$type<AiRunProgress>(),
     changes: jsonb('changes').$type<AiRunChange[]>(),
     notes: jsonb('notes').$type<string[]>(),
     error: jsonb('error').$type<AiRunError>(),

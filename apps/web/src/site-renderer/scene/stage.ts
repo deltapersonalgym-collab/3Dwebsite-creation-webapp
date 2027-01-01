@@ -31,20 +31,13 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { HorizontalBlurShader } from 'three/examples/jsm/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/examples/jsm/shaders/VerticalBlurShader.js';
 import { revolve } from './catalog/geometry';
+import { mixHex } from '../tone';
 import type { Quality } from './materials';
 
 /** Relative luminance of a color, 0 to 1. */
 function luminance(hex: string): number {
   const c = new Color(hex);
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-}
-/** Mixes two colors the way a design tool does (in sRGB). */
-export function mixHex(a: string, b: string, t: number): string {
-  const part = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
-  return `#${[0, 1, 2]
-    .map((i) => Math.round(part(a, i) + (part(b, i) - part(a, i)) * t))
-    .map((v) => v.toString(16).padStart(2, '0'))
-    .join('')}`;
 }
 /** Light color for a backdrop when the document names none: a step brighter than the background. */
 export function derivedGlow(background: string): string {

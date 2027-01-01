@@ -22,6 +22,15 @@ export function readableOn(background: string, preferred: string): string {
   return contrast(WHITE, background) >= contrast(INK, background) ? WHITE : INK;
 }
 
+/** Mixes two colors the way a design tool does (in sRGB). */
+export function mixHex(a: string, b: string, t: number): string {
+  const part = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2]
+    .map((i) => Math.round(part(a, i) + (part(b, i) - part(a, i)) * t))
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
 /** What the browser draws itself (scroll bars, date pickers) follows the background of the site. */
 export const colorScheme = (background: string): 'dark' | 'light' =>
   luminance(background) < 0.18 ? 'dark' : 'light';

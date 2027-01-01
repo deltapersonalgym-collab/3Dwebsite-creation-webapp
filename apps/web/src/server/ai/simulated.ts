@@ -14,13 +14,13 @@ import {
  *
  * 試験のため、依頼文に次の印があると失敗を再現する（実推論には影響しない）：
  *   [[sim:invalid_json]] 毎回壊れたJSON ／ [[sim:invalid_once]] 1回目だけ壊れたJSON
- *   [[sim:timeout]] 時間切れ ／ [[sim:unavailable_once]] 1回目だけ接続失敗 ／ [[sim:http_500]] 毎回接続失敗
+ *   [[sim:slow]] 4倍の時間をかけて返す ／ [[sim:timeout]] 時間切れ ／ [[sim:unavailable_once]] 1回目だけ接続失敗 ／ [[sim:http_500]] 毎回接続失敗
  *   [[sim:unverified_price]] 確認されていない価格を書く ／ [[sim:unrelated]] 対象外も変更する
  */
 export class SimulatedProvider implements InferenceProvider {
   readonly driver = 'simulated';
   readonly model = 'simulated-rules';
-  readonly revision = 'rules-2026-12-08.1';
+  readonly revision = 'rules-2027-01-01.1';
   readonly simulated = true;
   private static seen = new Set<string>();
 
@@ -36,7 +36,8 @@ export class SimulatedProvider implements InferenceProvider {
     );
     const marker = (name: string) => request.includes(`[[sim:${name}]]`);
 
-    await sleep(this.opts.latencyMs, req.signal);
+    // Slow enough to see the steps, whatever the computer that looks is doing
+    await sleep(this.opts.latencyMs * (marker('slow') ? 4 : 1), req.signal);
     if (marker('timeout')) {
       await sleep(this.opts.timeoutMs, req.signal);
       // 送った後の時間切れ（模擬）：利用量は分からない
@@ -84,6 +85,23 @@ export class SimulatedProvider implements InferenceProvider {
       text = JSON.stringify(simulateTranslate(user));
     } else if (system.startsWith('【初稿】')) {
       text = JSON.stringify(simulateDraft(user, request, marker('unverified_price') && !isRepair));
+    } else if (system.startsWith('【設計】')) {
+      text = JSON.stringify(simulateOutline(user, request));
+    } else if (system.startsWith('【文章】')) {
+      const name = readSection(user, 'このページ').split('\n')[0]!.replace('（トップ）', '');
+      const sections = system.match(/sections は「(.+?)」/)?.[1]?.split(', ') ?? [];
+      const sim = simulateDraft(user, request, false) as SimPlan;
+      const own = sim.pages?.find((p) => p.title === name);
+      const page = { key: own?.key ?? 'home', kind: own?.kind ?? 'home', sections };
+      text = JSON.stringify(
+        simulatePage(
+          `${user}\n\n### ページ\n${JSON.stringify(page)}`,
+          request,
+          system,
+          '',
+          marker('unverified_price') && !isRepair,
+        ),
+      );
     } else if (system.startsWith('【P1:対象】')) {
       text = JSON.stringify(simulateLocate(user, request));
     } else if (system.startsWith('【P1:計画】')) {
@@ -694,6 +712,71 @@ function simulateBriefPlan(user: string, request: string, injectPrice: boolean) 
       ).slice(0, 40),
     },
     ...(sim.theme ? { theme: sim.theme } : {}),
+  };
+}
+
+const SIM_LOOKS: [RegExp, string, string, string[]][] = [
+  [/カフェ|コーヒー|喫茶|cafe|café|coffee|카페|커피/i, 'shop', '#7b4a2b', ['cup', 'package']],
+  [/ケーキ|菓子|パン|bakery|cake|케이크|빵/i, 'shop', '#d98a9a', ['cake', 'gift']],
+  [/花|植物|庭|flower|garden|꽃/i, 'shop', '#4f7d4a', ['flower', 'plant']],
+  [/アプリ|システム|ソフト|クラウド|app|software|앱/i, 'app', '#3156d3', ['phone', 'laptop']],
+  [
+    /展示|ショールーム|ギャラリー|家具|宿|gallery|showroom|전시/i,
+    'showroom',
+    '#8a6b4f',
+    ['chair', 'lamp'],
+  ],
+  [/ジム|イベント|採用|event|gym|헬스/i, 'event', '#e0532f', ['dumbbell']],
+  [/照明|ライト|lamp|light|조명/i, 'launch', '#d9a441', ['lamp']],
+  [/工場|製造|部品|factory|제조/i, 'story', '#56717d', ['gear']],
+];
+
+/** The look and the pages of a draft (simulated), from the same rules as the other simulated drafts. */
+function simulateOutline(user: string, request: string) {
+  const sim = simulateDraft(user, request, false) as SimPlan;
+  if (sim.status !== 'ok' || !sim.pages?.length) return sim;
+  const brief = clean(request);
+  const [, look, color, items] = SIM_LOOKS.find(([words]) => words.test(brief)) ?? [
+    null,
+    'corporate',
+    '#2f6b62',
+    ['tower'],
+  ];
+  const form = sim.pages.flatMap((p) => p.sections).find((s) => s.type === 'contact_form');
+  const hero = sim.pages.flatMap((p) => p.sections).find((s) => s.type === 'hero');
+  const contact = sim.pages.find((p) => p.sections.includes(form!));
+  const button = (hero?.props.primaryCta as { label?: string } | undefined)?.label;
+  return {
+    status: 'ok',
+    siteName: sim.siteName,
+    headline: hero?.props.heading ?? sim.siteName,
+    look,
+    dark: /黒|夜|ダーク|dark|검정/i.test(brief),
+    color,
+    subjects: items.map((item) => ({ item })),
+    alt: sim.siteName,
+    pages: sim.pages
+      .filter((p) => p !== contact)
+      .map(({ key, title, kind, sections }) => ({
+        key,
+        title,
+        kind,
+        about: title,
+        sections: sections.map((s) => s.type),
+      })),
+    ...(form && contact
+      ? {
+          contact: {
+            purpose: form.props.purpose,
+            title: contact.title,
+            button: button ?? contact.title,
+            heading: form.props.heading,
+            body: form.props.body ?? '',
+          },
+        }
+      : {}),
+    reply: '',
+    missing: [],
   };
 }
 

@@ -54,7 +54,7 @@ const HARD = {
 } as const;
 
 /** 同時に limit 件まで実行する（最初の失敗で残りを止める） */
-async function mapLimit<T, R>(
+export async function mapLimit<T, R>(
   xs: T[],
   limit: number,
   fn: (x: T, signal: AbortSignal) => Promise<R>,
@@ -94,7 +94,7 @@ const texts = (v: unknown): string[] => {
   return [];
 };
 
-function scriptProblem(lang: SiteLang, headings: string): string | null {
+export function scriptProblem(lang: SiteLang, headings: string): string | null {
   if (!headings.trim()) return null;
   if (lang === 'en' && /[぀-ヿ가-힣]/.test(headings))
     return '見出しを英語で書いてください（日本語・韓国語の文字が混ざっています）';

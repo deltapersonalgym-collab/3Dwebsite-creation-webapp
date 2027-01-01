@@ -218,6 +218,13 @@
       "when": 1798457467553,
       "tag": "0030_voxigon_stop_and_free",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798812744421,
+      "tag": "0031_voxigon_ai_progress",
+      "breakpoints": true
     }
   ]
 }

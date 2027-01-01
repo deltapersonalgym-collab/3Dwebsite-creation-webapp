@@ -51,7 +51,7 @@ export const TEMPLATE_NAMES: Record<TemplateKey, Text> = {
  * The typefaces of each template suit its subject. The sizes keep the first heading clear of what stands
  * beside it, in all languages and from phones to wide windows.
  */
-const TYPE: Record<TemplateKey, Theme['typography']> = {
+export const TYPE: Record<TemplateKey, Theme['typography']> = {
   launch: {
     headingFont: 'wide',
     bodyFont: 'noto',
@@ -134,7 +134,7 @@ const look = (colors: Partial<Look['colors']>): Look => ({
 
 const CONTACT: Text = ['お問い合わせ', 'Contact', '문의'];
 const ASK: Text = ['問い合わせる', 'Contact us', '문의하기'];
-const HOME: Text = ['ホーム', 'Home', '홈'];
+export const HOME: Text = ['ホーム', 'Home', '홈'];
 
 /** Everything a template needs to write its pages in one language. */
 function kit(name: string, lang: SiteLang) {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SiteDocument } from '@mirai/site-schema';
+import { validateDocument, type SiteDocument } from '@mirai/site-schema';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
@@ -22,7 +22,7 @@ import {
 } from './ai';
 import type { OrgContext } from './context';
 import { createFact, reviewFact } from './facts';
-import { applyEdit, createSite, getDraft, undoRevision } from './sites';
+import { applyEdit, createSite, getDraft, listRevisions, undoRevision } from './sites';
 
 const { db, close } = testDb();
 
@@ -132,7 +132,15 @@ beforeEach(async () => {
   siteId = s.site.id;
 });
 
-describe('初稿の生成（R01）', () => {
+describe('初稿の生成（R01）：P0 の手順（AI_DRAFT=pipeline）', () => {
+  beforeAll(() => {
+    process.env.AI_DRAFT = 'pipeline';
+    resetConfigForTests();
+  });
+  afterAll(() => {
+    delete process.env.AI_DRAFT;
+    resetConfigForTests();
+  });
   it('依頼文と事業情報から複数ページの下書きを作り、版・モデル・利用量を記録する', async () => {
     await addFacts(owner.ctx, siteId);
     const before = await getDraft(owner.ctx, siteId);
@@ -168,6 +176,90 @@ describe('初稿の生成（R01）', () => {
     expect(text).toContain('39,800円');
     expect(text).not.toContain('120社'); // 未確認の実績は載せない
   });
+});
+
+describe('初稿の生成：見た目と構成を決めてから書く手順（既定）', () => {
+  const BRIEF =
+    '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。';
+  /** Looks at the run while the model answers, as the studio does */
+  const watched = (at: string, look: () => Promise<void>) => () => {
+    const inner = new SimulatedProvider({ latencyMs: 0, timeoutMs: 2000 });
+    return Object.assign(Object.create(inner) as InferenceProvider, {
+      complete: async (request: CompletionRequest) => {
+        if (JSON.stringify(request.messages).includes(at)) await look();
+        return inner.complete(request);
+      },
+    });
+  };
+  const aiRevisions = async () =>
+    (await listRevisions(owner.ctx, siteId)).revisions.filter((r) => r.source === 'ai').length;
+
+  it('確認済みの事業情報で3Dのあるサイトを作り、途中の様子を返し、1つの版だけを残す', async () => {
+    await addFacts(owner.ctx, siteId);
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    const seen: Awaited<ReturnType<typeof getAiRun>>[] = [];
+    makeProvider = watched('【文章】', async () => {
+      seen.push(await getAiRun(owner.ctx, siteId, run.id));
+    });
+    await runJob();
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0]).toMatchObject({ status: 'running', progress: { step: 'write' } });
+    expect(seen[0]!.progress!.pages!.length).toBeGreaterThanOrEqual(2);
+    // What is shown while it grows is a site like any other
+    expect(validateDocument(seen[0]!.progress!.document)).toMatchObject({ ok: true });
+
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    expect(done).toMatchObject({
+      status: 'succeeded',
+      progress: null,
+      inputRevisionId: before.revision.id,
+      promptVersion: expect.stringMatching(/^design-/),
+      attempts: 1,
+    });
+    expect(done.usage.calls).toBeGreaterThanOrEqual(2);
+    expect(done.usage.costYen).toBeGreaterThan(0);
+    const after = await getDraft(owner.ctx, siteId);
+    expect(after.revision).toMatchObject({ id: done.resultRevisionId, source: 'ai' });
+    expect(await aiRevisions()).toBe(1);
+    expect(after.document.pages.length).toBeGreaterThanOrEqual(3);
+    expect(after.document.pages[0]!.scene!.objects!.length).toBeGreaterThan(0);
+    const text = JSON.stringify(after.document);
+    expect(text).toContain('39,800円');
+    expect(text).not.toContain('120社');
+  });
+
+  it('途中で中止したら、途中の様子も版も残さない', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    makeProvider = watched('【文章】', async () => {
+      await cancelAiRun(owner.ctx, siteId, run.id);
+    });
+    await runJob();
+    expect(await getAiRun(owner.ctx, siteId, run.id)).toMatchObject({
+      status: 'cancelled',
+      progress: null,
+      resultRevisionId: null,
+    });
+    expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(before.revision.id);
+  });
+
+  it.each(['invalid_json', 'http_500'])(
+    'モデルが使える返事をしなければ（%s）、下書きを変えずに失敗を返す',
+    async (marker) => {
+      const before = await getDraft(owner.ctx, siteId);
+      const { run } = await ask(owner.ctx, siteId, {
+        kind: 'draft',
+        instruction: `${BRIEF} [[sim:${marker}]]`,
+      });
+      for (let i = 0; i < 5; i++) await runJob();
+      const done = await getAiRun(owner.ctx, siteId, run.id);
+      expect(done).toMatchObject({ status: 'failed', progress: null, resultRevisionId: null });
+      expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(before.revision.id);
+      expect(await aiRevisions()).toBe(0);
+    },
+  );
 });
 
 describe('部分修正（R02）', () => {
