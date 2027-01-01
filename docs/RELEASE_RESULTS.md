@@ -5,25 +5,25 @@
 <!-- RC3 -->
 ## RC3（2027-01-01）
 
-> RC2（2026-12-23、`a937f6d`〜`a5620d7`）に、独立監査 14 回目の修正の後の見直し（44 件）と、Firefox・Safari の仕組みでの修正を足したもの。違いは [見直しの記録](evidence/launch/self-review/README.md)。
+> RC2（2026-12-23、`a937f6d`〜`a5620d7`）に、独立監査 14 回目の修正の後の見直し（44 件）と、Firefox・Safari の仕組みでの修正、文章で頼むと AI がサイトを作る機能（[記録](evidence/launch/ai-builder.md)）を足したもの。違いは [見直しの記録](evidence/launch/self-review/README.md)。
 
 **判定：公開待ち。** 実装と、外部入力なしでできる自己検証は済んだ。独立監査 14 回目は差し戻しで、29 件の指摘を直した（[audit-14](evidence/launch/audit-14/README.md)）。その後の見直しの 44 件も直した。再監査、実際のサービスと実機での確認、R01・R03 が残る。
 
 | 項目 | 値 |
 |---|---|
-| コミット | `1ece2566a9fdbb6f55c2a1ca6a1b72e7fa6daefc`（ブランチ `claude/gallant-knuth-l4wfbn`） |
-| DB の移行 | `0000`〜`0030`。前進のみ |
+| コミット | `c2e2e4650fb91b2c9302d59fafbd2798d085d05a`（ブランチ `claude/gallant-knuth-l4wfbn`） |
+| DB の移行 | `0000`〜`0031`。前進のみ |
 | 設計スキーマ | v3（v1・v2 のサイトは読み込むときに移行） |
-| 推論 | 使わない（`AI_DRIVER=none`、T-128）。付けるときの既定は `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off` |
+| 推論 | 公開の設定では、まだ使わない（`AI_DRIVER=none`、T-128）。付けるときの既定は `AI_DRAFT=design`（T-183）・ `AI_PIPELINE=p0`・`AI_RENDER_REVIEW=off` |
 | 演出と拡張 | three.js 0.187.0。SDK `@voxigon/extension-sdk` 1.0.0、公式の拡張 `voxigon.ga4`・`voxigon.hubspot-forms`・`voxigon.slack-notify` |
 | 配備の案 | Fly.io `sin`・Neon・Tigris・Resend・Stripe（T-127、[LAUNCH.md](LAUNCH.md)） |
-| 試験 | 単体・結合 8,169 件、画面の試験 311 件が合格、失敗 0（端末限定の skip 55）。CI では Firefox と WebKit でも画面の試験を流す。接続プール越しの結合試験とイメージの組み立ては CI。Neon は本物の一時プロジェクトでも確かめた。詳しくは [証跡](evidence/launch/README.md) |
+| 試験 | 単体・結合 8,488 件、画面の試験 317 件が合格、失敗 0（端末限定の skip 55）。CI では Firefox と WebKit でも画面の試験を流す。接続プール越しの結合試験とイメージの組み立ては CI。Neon は本物の一時プロジェクトでも確かめた。詳しくは [証跡](evidence/launch/README.md) |
 
 状態は「自己検証済み」（実装者の試験に合格。独立監査の合格ではない）、「一部」（外部入力が必要な部分を残す）、「未達」。AI を使わずに公開するので、AI の部分は R03 が合格してから付ける。
 
 | ID | 状態 | 自己検証（画面の試験は `apps/web/e2e/`） | 残り |
 |---|---|---|---|
-| R01 初回制作 | 一部 | アカウントなしで作り始め、登録して引き継ぎ、公開するまで（`try.spec.ts`・`new-site.spec.ts`・[通し稽古](evidence/launch/rehearsal.md)）。模擬の推論での初稿（`ai.spec.ts`） | 初見の利用者3名（D-06）、実モデル（D-05） |
+| R01 初回制作 | 一部 | アカウントなしで作り始め、登録して引き継ぎ、公開するまで（`try.spec.ts`・`new-site.spec.ts`・[通し稽古](evidence/launch/rehearsal.md)）。模擬の推論での初稿と会話での変更（`brief.spec.ts`・`ai.spec.ts`） | 初見の利用者3名（D-06）、実モデル（D-05） |
 | R02 部分編集・CMS | 自己検証済み（AI の部分は模擬） | `visual-editor.spec.ts`・`scene.spec.ts`・`cms.spec.ts`・`p1-render-review.spec.ts`、`server/ai/p1/` の契約の試験 | P1 の再監査、実モデル（D-05） |
 | R03 AI品質と原価 | **未達・保留** | 模擬の推論での扱いだけ（[P1-ai.md](evidence/P1-ai.md)） | 本番の候補のモデルでの評価（D-05） |
 | R04 デザイン・表示 | 一部 | 3系統と8つの見本を 390×664 から 1920×1080 まで（`scene.spec.ts`・`public-pages.spec.ts`）。動きの軽減・WebGL なし・キーボード・axe の重大 0。Firefox と WebKit でも同じ試験（[記録](evidence/launch/browsers.md)） | 実機（iPhone・Mac の Safari を含む）、ブランド担当のレビュー（D-04） |
