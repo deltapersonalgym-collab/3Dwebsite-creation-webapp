@@ -129,7 +129,9 @@ describe('the files for the deployment', () => {
     const env = { ...environment(file), ...values, ...BUCKET, ...filledIn(mode), ...commented };
     const missing = problems(env).join('\n');
     const ai = Object.keys(commented).filter((name) => name !== 'AI_DRIVER');
-    for (const name of ai) expect(missing).toContain(name);
+    // Without an allowance AI runs for the paid plans alone, so nothing is missing
+    for (const name of ai.filter((name) => name !== 'AI_FREE_ALLOWANCE_YEN'))
+      expect(missing).toContain(name);
     const filled = Object.fromEntries(ai.map((name) => [name, '1']));
     expect(
       problems({

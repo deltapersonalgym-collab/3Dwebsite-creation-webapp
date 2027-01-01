@@ -252,11 +252,13 @@ export function UpgradePrompt({
  *
  * `show` returns false if a higher plan would not help: the screen then shows the error as usual. After the payment
  * page the person returns to the same address, and the note tells that they can go on. A screen with a place of its own
- * for such notes takes them with `onChanged`.
+ * for such notes takes them with `onChanged`. Where two prompts share a page, `isMine` tells by the address whose step
+ * the person returns to.
  */
 export function useUpgradePrompt(
   orgId: string,
   onChanged?: (note: string) => void,
+  isMine?: (url: URL) => boolean,
 ): {
   show: (reason: unknown) => boolean;
   element: ReactNode;
@@ -266,8 +268,10 @@ export function useUpgradePrompt(
   const [need, setNeed] = useState<UpgradeNeed | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const report = useRef(onChanged);
+  const mine = useRef(isMine);
   useEffect(() => {
     report.current = onChanged;
+    mine.current = isMine;
   });
   const tell = useCallback((text: string) => {
     if (report.current) report.current(text);
@@ -279,7 +283,7 @@ export function useUpgradePrompt(
   useEffect(() => {
     const url = new URL(window.location.href);
     const plan = url.searchParams.get('upgraded');
-    if (asked.current || !plan) return;
+    if (asked.current || !plan || mine.current?.(url) === false) return;
     asked.current = true;
     url.searchParams.delete('upgraded');
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);

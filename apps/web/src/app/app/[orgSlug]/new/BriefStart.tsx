@@ -34,7 +34,8 @@ export function BriefStart({
 }) {
   const t = useT();
   const locale = useLocale();
-  const upgrade = useUpgradePrompt(orgId);
+  // With a template open, the payment was for that one. Its own prompt says so, in front of this page
+  const upgrade = useUpgradePrompt(orgId, undefined, (url) => !url.searchParams.has('template'));
   const [text, setText] = useState('');
   const [making, setMaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
