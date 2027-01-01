@@ -92,6 +92,8 @@ interface Layout {
 }
 const NOTHING: Layout = { rows: [], selected: null, pads: null };
 
+const loadTool = () => import('../scene/SceneTool');
+
 const isScene = (sel: Selection) => sel?.kind === 'scene' || sel?.kind === 'object';
 const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 /** Where typing belongs to a field and not to the canvas. */
@@ -373,12 +375,17 @@ export function Canvas() {
   const objectId = selection?.kind === 'object' ? selection.objectId : null;
   const object = useRef(objectId);
   object.current = objectId;
+  // The handles are small beside the engine. They are fetched with it: whoever selects something pulls at it at once
+  const handles = editable && !!engine;
+  useEffect(() => {
+    // If they do not arrive, the selection asks again and says so
+    if (handles) void loadTool().catch(() => {});
+  }, [handles]);
   useEffect(() => {
     if (!hands || !engine) return;
     let gone = false;
     let mine: SceneTool | null = null;
-    // three.js and the handles are only needed once someone takes hold of the 3D
-    import('../scene/SceneTool').then(
+    loadTool().then(
       ({ SceneTool: Tool }) => {
         if (gone) return;
         mine = tool.current = new Tool(engine.it, host);

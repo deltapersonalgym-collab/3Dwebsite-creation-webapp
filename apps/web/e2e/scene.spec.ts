@@ -787,6 +787,58 @@ test('a copy made right after a step with the arrow keys keeps the step', async 
   expect(copy.position[2]).toBeCloseTo(moved.position[2] + 0.4, 2);
 });
 
+test('an object can be moved as soon as it is selected, on a slow connection too', async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'desktop',
+    'The box stands elsewhere on a phone. Fingers have a test of their own',
+  );
+  await page.context().addCookies(fx.cookies);
+  const site = await SiteApi.create(page.request, fx.org.id, 'すぐに動かす3D');
+  const { document } = await site.draft();
+  const box = {
+    id: 'obj_box0000001',
+    source: { kind: 'catalog', key: 'box' },
+    position: [0, 0.5, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  };
+  await site.edit([
+    {
+      op: 'set_scene',
+      pageId: document.pages[0]!.id,
+      scene: { ...createScene('product_turntable', '箱'), objects: [box] },
+    },
+  ]);
+  const { revision } = await site.draft();
+  await page.goto(`/app/${fx.org.slug}/sites/${site.siteId}`);
+  const studio = new Studio(page);
+  await studio.ready();
+  const preview = await previewScene(page);
+  await expect(preview).toHaveAttribute('data-scene-state', 'ready', { timeout: 15_000 });
+  await page.waitForLoadState('networkidle');
+  // What is not there by now would come too late
+  const late: string[] = [];
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    late.push(route.request().url());
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.continue().catch(() => {});
+  });
+  const area = (await preview.locator('.site-scene__canvas').boundingBox())!;
+  // On the box, and beside the arrows that will stand in its middle
+  const [x, y] = [area.x + area.width / 2 - 60, area.y + area.height / 2 + 40];
+  await page.mouse.click(x, y);
+  await expect(page.getByRole('toolbar', { name: '箱の操作' })).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.mouse.up();
+  await studio.revision(revision.number + 1);
+  const moved = (await site.draft()).document.pages as unknown as SitePageDef[];
+  expect(moved[0]!.scene!.objects![0]!.position).not.toEqual(box.position);
+  expect(late).toEqual([]);
+});
+
 test('fingers on the selected 3D move the 3D, not the page: one an object, two the camera', async ({
   browser,
   browserName,
