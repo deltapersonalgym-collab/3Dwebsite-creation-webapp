@@ -1,0 +1,48 @@
+name: Deploy production
+
+# Only by hand: Actions > Deploy production > Run workflow. The first launch is described in docs/LAUNCH.md.
+# The GitHub environment "production" needs what deploy.yml lists, and should ask a person for approval
+# (Settings > Environments > production > Required reviewers).
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'The commit, all 40 characters. An earlier one goes back to that version'
+        required: true
+      deploy:
+        description: 'Deploy. Off: only put the image into the registry (before the first launch)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Only a commit of main that passed CI
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-check.sh "$SHA"
+
+  production:
+    needs: check
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      config: infra/fly/fly.production.toml
+      ref: ${{ inputs.sha }}
+      deploy: ${{ inputs.deploy }}
+    secrets: inherit

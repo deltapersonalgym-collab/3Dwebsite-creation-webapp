@@ -1,0 +1,327 @@
+# 新しい試験を、修正前（8059c2e。コードは cb615cc と同じ）と修正後で流した結果。列：試験のファイル／試験／修正前／修正後／修正前の失敗の最初の行
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：違う種類の部品を足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：違う種類の部品を足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：違う種類の部品を足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：違う種類の部品を足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：違う種類の部品を足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：違う種類の部品を足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：違う種類の部品を足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：違う種類の部品を足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ko：違う種類の部品を足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ko：違う種類の部品を足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ko：違う種類の部品を足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ko：違う種類の部品を足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 ja：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 en：選んだ部品（見出しなし）の見出しを書き換えて終わる出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-001：部品を選んだ「部品の追加」 足し先に名指しした部品と、選んだ部品が違えば、推論せずに確かめる	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・page:pg_home000001：頼まれた文言と違う見出し・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・page:pg_home000001：頼まれた文言と違う見出し・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・page:pg_home000001：頼まれた文言と違う見出し・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・page:pg_home000001：頼まれた文言と違う見出し・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・section:sec_hero000001：頼まれた文言と違う見出し・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・section:sec_hero000001：頼まれた文言と違う見出し・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・section:sec_hero000001：頼まれた文言と違う見出し・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） ko-KR・section:sec_hero000001：頼まれた文言と違う見出し・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・page:pg_home000001：頼まれた文言と違う見出し・apply：直しの後も外れた出力なら、版も提案も作らない	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・page:pg_home000001：頼まれた文言と違う見出し・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・page:pg_home000001：頼まれた文言と違う見出し・propose：直しの後も外れた出力なら、版も提案も作らない	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・page:pg_home000001：頼まれた文言と違う見出し・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・section:sec_hero000001：頼まれた文言と違う見出し・apply：直しの後も外れた出力なら、版も提案も作らない	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・section:sec_hero000001：頼まれた文言と違う見出し・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・section:sec_hero000001：頼まれた文言と違う見出し・propose：直しの後も外れた出力なら、版も提案も作らない	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） en-US・section:sec_hero000001：頼まれた文言と違う見出し・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-002：文章の言語を省略した依頼（サイト全体の AI の依頼欄） モデルに伝える文章の言語も、省略と明示で同じ（P0・P1）	failed	passed	AssertionError: p0: expected '[{"role":"system","content":"【部分修正】あな…' to be '[{"role":"system","content":"【部分修正】あな…' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ja：1 つの依頼に 2 つ足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ja：1 つの依頼に 2 つ足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ja：1 つの依頼に 2 つ足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ja：1 つの依頼に 2 つ足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 en：1 つの依頼に 2 つ足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 en：1 つの依頼に 2 つ足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 en：1 つの依頼に 2 つ足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 en：1 つの依頼に 2 つ足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ko：1 つの依頼に 2 つ足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ko：1 つの依頼に 2 つ足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ko：1 つの依頼に 2 つ足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 ko：1 つの依頼に 2 つ足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 2 つの依頼に 1 つ足す出力・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 2 つの依頼に 1 つ足す出力・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 2 つの依頼に 1 つ足す出力・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 2 つの依頼に 1 つ足す出力・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 名指ししたリンク先と違うボタン（F26）・apply：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 名指ししたリンク先と違うボタン（F26）・apply：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 名指ししたリンク先と違うボタン（F26）・propose：直しの後も外れた出力なら、版も提案も作らない	failed	passed	AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'failed', …(2) }
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 名指ししたリンク先と違うボタン（F26）・propose：直した出力・初めから正しい出力は、頼まれた変更だけを 1 回残す	failed	passed	AssertionError: expected [ { …(6) } ] to have a length of 2 but got 1
+ai-p1-audit-c.test.ts	P1-C-004：足すボタンの数・リンク先 足せる数より多いボタンの依頼は、推論せずに確かめる	failed	passed	AssertionError: ボタンを2つ追加して: expected { status: 'queued', calls: 1 } to deeply equal { status: 'needs_input', calls: +0 }
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p0・apply：返事と同時に lock_lost が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'lock_lost' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p0・apply：返事と同時に timeout が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'ai_timeout' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p0・apply：返事と同時に cancelled が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'cancelled' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p0・propose：返事と同時に lock_lost が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'lock_lost' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p0・propose：返事と同時に timeout が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'ai_timeout' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p0・propose：返事と同時に cancelled が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'cancelled' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p1・apply：返事と同時に lock_lost が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'lock_lost' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p1・apply：返事と同時に timeout が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'ai_timeout' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p1・apply：返事と同時に cancelled が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'cancelled' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p1・propose：返事と同時に lock_lost が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'lock_lost' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p1・propose：返事と同時に timeout が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'ai_timeout' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 p1・propose：返事と同時に cancelled が届いたら、保存も提案もしない	failed	passed	AssertionError: expected undefined to be 'cancelled' // Object.is equality
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 対照：中断がなければ、同じ返事を 1 回保存する	passed	passed	
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 ほかのワーカーが引き継いだ実行（試行が進んだ）は、合図が届いていなくても保存・提案・確定しない	failed	passed	Error: promise resolved "{ status: 'succeeded' }" instead of rejecting
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 描画の確認の修正の推論が返るのと同時に lock_lost が届いたら、初稿を保存せず、描き直しも始めない	failed	passed	Error: promise resolved "{ status: 'succeeded' }" instead of rejecting
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 描画の確認の修正の推論が返るのと同時に timeout が届いたら、初稿を保存せず、描き直しも始めない	failed	passed	Error: promise resolved "{ status: 'succeeded' }" instead of rejecting
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 描画の確認の修正の推論が返るのと同時に cancelled が届いたら、初稿を保存せず、描き直しも始めない	failed	passed	Error: promise resolved "{ status: 'succeeded' }" instead of rejecting
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 ジョブの残り時間が確認の期限より短ければ、残り時間で確認を打ち切り、検証済みの初稿を保存する	failed	passed	AssertionError: expected 7006 to be less than 7000
+ai-p1-audit-c.test.ts	P1-C-003：中断の後に保存しない・確認の期限とジョブの制限時間 ジョブの制限時間：P0 は今までどおり。P1 は続けて行う推論と確認の期限を足し、確認の期限より必ず長い	failed	passed	TypeError: (0 , __vite_ssr_import_14__.jobTimeoutMs) is not a function
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ja・faq・文言 none：よくある質問の部品を追加して	failed	passed	AssertionError: よくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ja・faq・文言 name：「アルファ」というよくある質問の部品を追加して	failed	passed	AssertionError: 「アルファ」というよくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ja・faq・文言 field：見出しが「アルファ」のよくある質問の部品を追加して	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ja・features・文言 none：特長の部品を追加して	failed	passed	AssertionError: 特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ja・features・文言 name：「アルファ」という特長の部品を追加して	failed	passed	AssertionError: 「アルファ」という特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ja・features・文言 field：見出しが「アルファ」の特長の部品を追加して	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・en・faq・文言 none：Add a FAQ section	failed	passed	AssertionError: Add a FAQ section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・en・faq・文言 name：Add a FAQ section named "Alpha"	failed	passed	AssertionError: Add a FAQ section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・en・faq・文言 field：Add a FAQ section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・en・features・文言 none：Add another features section	failed	passed	AssertionError: Add another features section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・en・features・文言 name：Add another features section named "Alpha"	failed	passed	AssertionError: Add another features section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・en・features・文言 field：Add another features section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ko・faq・文言 none：자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ko・faq・文言 name："알파"라는 자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ko・faq・文言 field：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ko・features・文言 none：특징 섹션을 추가해 주세요	failed	passed	AssertionError: 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ko・features・文言 name："알파"라는 특징 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない メインビジュアル・ko・features・文言 field：제목이 "알파"인 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ja・faq・文言 none：よくある質問の部品を追加して	failed	passed	AssertionError: よくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ja・faq・文言 name：「アルファ」というよくある質問の部品を追加して	failed	passed	AssertionError: 「アルファ」というよくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ja・faq・文言 field：見出しが「アルファ」のよくある質問の部品を追加して	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ja・features・文言 none：特長の部品を追加して	failed	passed	AssertionError: 特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ja・features・文言 name：「アルファ」という特長の部品を追加して	failed	passed	AssertionError: 「アルファ」という特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ja・features・文言 field：見出しが「アルファ」の特長の部品を追加して	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・en・faq・文言 none：Add a FAQ section	failed	passed	AssertionError: Add a FAQ section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・en・faq・文言 name：Add a FAQ section named "Alpha"	failed	passed	AssertionError: Add a FAQ section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・en・faq・文言 field：Add a FAQ section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・en・features・文言 none：Add another features section	failed	passed	AssertionError: Add another features section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・en・features・文言 name：Add another features section named "Alpha"	failed	passed	AssertionError: Add another features section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・en・features・文言 field：Add another features section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ko・faq・文言 none：자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ko・faq・文言 name："알파"라는 자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ko・faq・文言 field：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ko・features・文言 none：특징 섹션을 추가해 주세요	failed	passed	AssertionError: 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ko・features・文言 name："알파"라는 특징 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 特長・ko・features・文言 field：제목이 "알파"인 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ja・faq・文言 none：よくある質問の部品を追加して	failed	passed	AssertionError: よくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ja・faq・文言 name：「アルファ」というよくある質問の部品を追加して	failed	passed	AssertionError: 「アルファ」というよくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ja・faq・文言 field：見出しが「アルファ」のよくある質問の部品を追加して	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ja・features・文言 none：特長の部品を追加して	failed	passed	AssertionError: 特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ja・features・文言 name：「アルファ」という特長の部品を追加して	failed	passed	AssertionError: 「アルファ」という特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ja・features・文言 field：見出しが「アルファ」の特長の部品を追加して	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・en・faq・文言 none：Add a FAQ section	failed	passed	AssertionError: Add a FAQ section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・en・faq・文言 name：Add a FAQ section named "Alpha"	failed	passed	AssertionError: Add a FAQ section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・en・faq・文言 field：Add a FAQ section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・en・features・文言 none：Add another features section	failed	passed	AssertionError: Add another features section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・en・features・文言 name：Add another features section named "Alpha"	failed	passed	AssertionError: Add another features section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・en・features・文言 field：Add another features section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ko・faq・文言 none：자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ko・faq・文言 name："알파"라는 자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ko・faq・文言 field：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ko・features・文言 none：특징 섹션을 추가해 주세요	failed	passed	AssertionError: 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ko・features・文言 name："알파"라는 특징 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない特長・ko・features・文言 field：제목이 "알파"인 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ja・faq・文言 none：よくある質問の部品を追加して	failed	passed	AssertionError: よくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ja・faq・文言 name：「アルファ」というよくある質問の部品を追加して	failed	passed	AssertionError: 「アルファ」というよくある質問の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ja・faq・文言 field：見出しが「アルファ」のよくある質問の部品を追加して	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ja・features・文言 none：特長の部品を追加して	failed	passed	AssertionError: 特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ja・features・文言 name：「アルファ」という特長の部品を追加して	failed	passed	AssertionError: 「アルファ」という特長の部品を追加して ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ja・features・文言 field：見出しが「アルファ」の特長の部品を追加して	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・en・faq・文言 none：Add a FAQ section	failed	passed	AssertionError: Add a FAQ section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・en・faq・文言 name：Add a FAQ section named "Alpha"	failed	passed	AssertionError: Add a FAQ section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・en・faq・文言 field：Add a FAQ section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・en・features・文言 none：Add another features section	failed	passed	AssertionError: Add another features section ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・en・features・文言 name：Add another features section named "Alpha"	failed	passed	AssertionError: Add another features section named "Alpha" ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・en・features・文言 field：Add another features section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ko・faq・文言 none：자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ko・faq・文言 name："알파"라는 자주 묻는 질문 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 자주 묻는 질문 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ko・faq・文言 field：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ko・features・文言 none：특징 섹션을 추가해 주세요	failed	passed	AssertionError: 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ko・features・文言 name："알파"라는 특징 섹션을 추가해 주세요	failed	passed	AssertionError: "알파"라는 특징 섹션을 추가해 주세요 ← 違う種類: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 見出しのない本文・ko・features・文言 field：제목이 "알파"인 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ja・faq・文言 none：よくある質問の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ja・faq・文言 name：「アルファ」というよくある質問の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ja・faq・文言 field：見出しが「アルファ」のよくある質問の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ja・features・文言 none：特長の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ja・features・文言 name：「アルファ」という特長の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ja・features・文言 field：見出しが「アルファ」の特長の部品を追加して	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・en・faq・文言 none：Add a FAQ section	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・en・faq・文言 name：Add a FAQ section named "Alpha"	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・en・faq・文言 field：Add a FAQ section with heading "Alpha"	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・en・features・文言 none：Add another features section	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・en・features・文言 name：Add another features section named "Alpha"	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・en・features・文言 field：Add another features section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ko・faq・文言 none：자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ko・faq・文言 name："알파"라는 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ko・faq・文言 field：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ko・features・文言 none：특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ko・features・文言 name："알파"라는 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（対照）・ko・features・文言 field：제목이 "알파"인 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ja・faq・文言 none：よくある質問の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ja・faq・文言 name：「アルファ」というよくある質問の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ja・faq・文言 field：見出しが「アルファ」のよくある質問の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ja・features・文言 none：特長の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ja・features・文言 name：「アルファ」という特長の部品を追加して	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ja・features・文言 field：見出しが「アルファ」の特長の部品を追加して	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・en・faq・文言 none：Add a FAQ section	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・en・faq・文言 name：Add a FAQ section named "Alpha"	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・en・faq・文言 field：Add a FAQ section with heading "Alpha"	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・en・features・文言 none：Add another features section	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・en・features・文言 name：Add another features section named "Alpha"	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・en・features・文言 field：Add another features section with heading "Alpha"	failed	passed	AssertionError: expected { got: 'ai_out_of_scope', …(2) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ko・faq・文言 none：자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ko・faq・文言 name："알파"라는 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ko・faq・文言 field：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ko・features・文言 none：특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ko・features・文言 name："알파"라는 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない ページ（見出しのない特長がある。対照）・ko・features・文言 field：제목이 "알파"인 특징 섹션을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 種類を名指ししない追加は、部品を選んでも種類を問わず 1 つ（今までどおり）	passed	passed	
+contract.r12.test.ts	P1-C-001：部品を選んだ追加で、足す部品の種類・数・文言の決まりを落とさない 2 つの種類を 1 つの述語で足す依頼：両方の種類を 1 つずつ。読めない言い方は推論せずに確かめる	failed	passed	AssertionError: よくある質問の部品と特長の部品を追加して: expected 'needs_input' to be 'applied' // Object.is equality
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・ja：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・ja：ほかの部品を選んでいれば、推論せずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・ja：足し先の部品がページになければ、新しい部品を足さずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・en：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・en：ほかの部品を選んでいれば、推論せずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・en：足し先の部品がページになければ、新しい部品を足さずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・ko：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・ko：ほかの部品を選んでいれば、推論せずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 項目・ko：足し先の部品がページになければ、新しい部品を足さずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・ja：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・ja：ほかの部品を選んでいれば、推論せずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・ja：足し先の部品がページになければ、新しい部品を足さずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・en：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・en：ほかの部品を選んでいれば、推論せずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・en：足し先の部品がページになければ、新しい部品を足さずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・ko：足し先の部品を選んでいれば足す	failed	passed	AssertionError: expected { got: 'needs_input', calls: +0, …(1) } to match object { got: 'applied', calls: 1 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・ko：ほかの部品を選んでいれば、推論せずに確かめる	failed	passed	AssertionError: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 見出し・ko：足し先の部品がページになければ、新しい部品を足さずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・ja：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・ja：ほかの部品を選んでいれば、推論せずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・ja：足し先の部品がページになければ、新しい部品を足さずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・en：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・en：ほかの部品を選んでいれば、推論せずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・en：足し先の部品がページになければ、新しい部品を足さずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・ko：足し先の部品を選んでいれば足す	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・ko：ほかの部品を選んでいれば、推論せずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 ボタン・ko：足し先の部品がページになければ、新しい部品を足さずに確かめる	passed	passed	
+contract.r12.test.ts	P1-C-001：項目の足し先として名指しした部品と、選んだ部品 選んだ部品の変更と、部品の追加を併せた依頼：変更は選んだ部品、追加は名指しした種類	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ja・今 0 つ・section:sec_hero000001：ボタンを追加して	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ja・今 0 つ・page:pg_home000001：ボタンを追加して	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ja・今 1 つ・section:sec_hero000001：ボタンを追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ja・今 1 つ・page:pg_home000001：ボタンを追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・en・今 0 つ・section:sec_hero000001：Add a button	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・en・今 0 つ・page:pg_home000001：Add a button	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・en・今 1 つ・section:sec_hero000001：Add a button	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・en・今 1 つ・page:pg_home000001：Add a button	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ko・今 0 つ・section:sec_hero000001：버튼을 추가해 주세요	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ko・今 0 つ・page:pg_home000001：버튼을 추가해 주세요	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ko・今 1 つ・section:sec_hero000001：버튼을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数を書かない 1 つ・ko・今 1 つ・page:pg_home000001：버튼을 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ja・今 0 つ・section:sec_hero000001：ボタンを1つ追加して	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ja・今 0 つ・page:pg_home000001：ボタンを1つ追加して	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ja・今 1 つ・section:sec_hero000001：ボタンを1つ追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ja・今 1 つ・page:pg_home000001：ボタンを1つ追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・en・今 0 つ・section:sec_hero000001：Add one button	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・en・今 0 つ・page:pg_home000001：Add one button	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・en・今 1 つ・section:sec_hero000001：Add one button	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・en・今 1 つ・page:pg_home000001：Add one button	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ko・今 0 つ・section:sec_hero000001：버튼을 하나 추가해 주세요	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ko・今 0 つ・page:pg_home000001：버튼을 하나 추가해 주세요	failed	passed	AssertionError: two: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ko・今 1 つ・section:sec_hero000001：버튼을 하나 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 1 つ・ko・今 1 つ・page:pg_home000001：버튼을 하나 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ja・今 0 つ・section:sec_hero000001：ボタンを2つ追加して	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ja・今 0 つ・page:pg_home000001：ボタンを2つ追加して	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ja・今 1 つ・section:sec_hero000001：ボタンを2つ追加して	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ja・今 1 つ・page:pg_home000001：ボタンを2つ追加して	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・en・今 0 つ・section:sec_hero000001：Add two buttons	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・en・今 0 つ・page:pg_home000001：Add two buttons	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・en・今 1 つ・section:sec_hero000001：Add two buttons	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・en・今 1 つ・page:pg_home000001：Add two buttons	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ko・今 0 つ・section:sec_hero000001：버튼을 2개 추가해 주세요	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ko・今 0 つ・page:pg_home000001：버튼을 2개 추가해 주세요	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ko・今 1 つ・section:sec_hero000001：버튼을 2개 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つ・ko・今 1 つ・page:pg_home000001：버튼을 2개 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ja・今 0 つ・section:sec_hero000001：ボタンを3つ追加して	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ja・今 0 つ・page:pg_home000001：ボタンを3つ追加して	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ja・今 1 つ・section:sec_hero000001：ボタンを3つ追加して	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ja・今 1 つ・page:pg_home000001：ボタンを3つ追加して	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・en・今 0 つ・section:sec_hero000001：Add three buttons	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・en・今 0 つ・page:pg_home000001：Add three buttons	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・en・今 1 つ・section:sec_hero000001：Add three buttons	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・en・今 1 つ・page:pg_home000001：Add three buttons	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ko・今 0 つ・section:sec_hero000001：버튼을 3개 추가해 주세요	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ko・今 0 つ・page:pg_home000001：버튼을 3개 추가해 주세요	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ko・今 1 つ・section:sec_hero000001：버튼을 3개 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 3 つ・ko・今 1 つ・page:pg_home000001：버튼을 3개 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ja・今 0 つ・section:sec_hero000001：ボタンをいくつか追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ja・今 0 つ・page:pg_home000001：ボタンをいくつか追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ja・今 1 つ・section:sec_hero000001：ボタンをいくつか追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ja・今 1 つ・page:pg_home000001：ボタンをいくつか追加して	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・en・今 0 つ・section:sec_hero000001：Add some buttons	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・en・今 0 つ・page:pg_home000001：Add some buttons	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・en・今 1 つ・section:sec_hero000001：Add some buttons	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・en・今 1 つ・page:pg_home000001：Add some buttons	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ko・今 0 つ・section:sec_hero000001：버튼을 여러 개 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ko・今 0 つ・page:pg_home000001：버튼을 여러 개 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ko・今 1 つ・section:sec_hero000001：버튼을 여러 개 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 数のない複数（いくつか）・ko・今 1 つ・page:pg_home000001：버튼을 여러 개 추가해 주세요	passed	passed	
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ja・今 0 つ・section:sec_hero000001：ボタンを追加して。もう1つボタンを追加して。	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ja・今 0 つ・page:pg_home000001：ボタンを追加して。もう1つボタンを追加して。	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ja・今 1 つ・section:sec_hero000001：ボタンを追加して。もう1つボタンを追加して。	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ja・今 1 つ・page:pg_home000001：ボタンを追加して。もう1つボタンを追加して。	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・en・今 0 つ・section:sec_hero000001：Add a button and add another button	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・en・今 0 つ・page:pg_home000001：Add a button and add another button	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・en・今 1 つ・section:sec_hero000001：Add a button and add another button	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・en・今 1 つ・page:pg_home000001：Add a button and add another button	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ko・今 0 つ・section:sec_hero000001：버튼을 추가하고, 버튼을 하나 더 추가해 주세요	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ko・今 0 つ・page:pg_home000001：버튼을 추가하고, 버튼을 하나 더 추가해 주세요	failed	passed	AssertionError: primary: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ko・今 1 つ・section:sec_hero000001：버튼을 추가하고, 버튼을 하나 더 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つの節で 1 つずつ（合わせて 2 つ）・ko・今 1 つ・page:pg_home000001：버튼을 추가하고, 버튼을 하나 더 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ja・今 0 つ・section:sec_hero000001：「資料を請求」というボタンを2つ追加して	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ja・今 0 つ・page:pg_home000001：「資料を請求」というボタンを2つ追加して	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ja・今 1 つ・section:sec_hero000001：「資料を請求」というボタンを2つ追加して	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ja・今 1 つ・page:pg_home000001：「資料を請求」というボタンを2つ追加して	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・en・今 0 つ・section:sec_hero000001：Add two buttons labeled "資料を請求"	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・en・今 0 つ・page:pg_home000001：Add two buttons labeled "資料を請求"	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・en・今 1 つ・section:sec_hero000001：Add two buttons labeled "資料を請求"	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・en・今 1 つ・page:pg_home000001：Add two buttons labeled "資料を請求"	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ko・今 0 つ・section:sec_hero000001："資料を請求"라는 버튼을 2개 추가해 주세요	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ko・今 0 つ・page:pg_home000001："資料を請求"라는 버튼을 2개 추가해 주세요	failed	passed	AssertionError: primary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ko・今 1 つ・section:sec_hero000001："資料を請求"라는 버튼을 2개 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 2 つのボタンに 1 つの文言（どのボタンのものか決まらない）・ko・今 1 つ・page:pg_home000001："資料を請求"라는 버튼을 2개 추가해 주세요	failed	passed	AssertionError: secondary: expected { got: 'applied', calls: 1, …(1) } to match object { got: 'needs_input', calls: +0 }
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ F26：足すボタンのリンク先を名指しした依頼は、そのページへのボタンだけを通す（主・副のどちらに足しても）	failed	passed	AssertionError: 製品ページへのボタンを追加して primary: expected 'needs_input' to be 'applied' // Object.is equality
+contract.r12.test.ts	P1-C-004：足すボタンは、頼まれた数だけ 文言の付いた 1 つのボタン：文言が合い、数も 1 つの出力だけを通す	failed	passed	AssertionError: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+contract.r12.test.ts	P1-C-002：文章の言語を省略した部分修正は、サイトの既定の言語 韓国語・英語が既定のサイトで、頼まれた文言と違う文言を通さない（言語を省略しても、指定しても同じ）	failed	passed	AssertionError: ko-KR page:pg_home000001: expected 'applied' to be 'ai_out_of_scope' // Object.is equality
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 欠陥の部品だけを項目の指定つきで直し、描き直して欠陥が減った候補を残す。推論は同じ合計に数える	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 描画に失敗したら、初稿をそのまま返し（推論しない）、理由を記録する	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 修正しても欠陥が減らなければ初稿を残す。使った推論は数える	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 修正の出力が範囲外（ほかの部品の変更）なら採らず、初稿を残す	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 描き直しに失敗したら、修正前の候補を残す	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 時間の上限で修正の推論を打ち切り、初稿を残す（打ち切った推論も数える）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 利用者の中止はそのまま伝える	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 利用者の中止・ジョブの中断は、段のどの区切りで届いても候補を返さない（P1-C-003） 最初の描画が欠陥なしで返るとき	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 利用者の中止・ジョブの中断は、段のどの区切りで届いても候補を返さない（P1-C-003） 最初の描画が欠陥ありで返るとき	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 利用者の中止・ジョブの中断は、段のどの区切りで届いても候補を返さない（P1-C-003） 修正の推論が返るとき	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 利用者の中止・ジョブの中断は、段のどの区切りで届いても候補を返さない（P1-C-003） 修正の推論が確かめる返事で返るとき	failed	passed	Error: promise resolved "{ outcome: { …(8) }, trace: { …(6) } }" instead of rejecting
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 利用者の中止・ジョブの中断は、段のどの区切りで届いても候補を返さない（P1-C-003） 描き直しが返るとき	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 1 つの期限（P1-A-005） 最初の描画で期限が来たら、描画を中止させて検証済みの初稿を返す（推論しない）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 1 つの期限（P1-A-005） 描画の部品が合図に従わなくても、期限で先へ進み検証済みの初稿を返す	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 1 つの期限（P1-A-005） 描き直しで期限が来たら、描き直しを中止させ、修正前の最良の候補を残す（その後の推論はしない）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 1 つの期限（P1-A-005） 修正の推論の途中で期限が来たら、残りの修正の推論を始めず、描き直さずに初稿を残す	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 1 つの期限（P1-A-005） 利用者の中止は、最初の描画の途中でもそのまま伝える（初稿と確認の使用量を合わせて）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 1 つの期限（P1-A-005） 利用者の中止は、描き直しの途中でもそのまま伝える（修正の推論も数える）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 どの依頼も、その項目だけを直した出力を採り、欠陥がなくなる（今の文言のかっこ・「事実を保ったまま」で失敗しない）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 heading の依頼で、指定の外の項目（{"subheading":"別の文"}）も変えた出力は採らない（契約の外として失敗にする）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 cta の依頼で、指定の外の項目（{"primaryCta":{"label":"資料を請求","action":{"type":"page","pageId":"pg_prod000001"}}}）も変えた出力は採らない（契約の外として失敗にする）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 3 種類の修正の依頼（見出し・主ボタンの文・小見出し）と、範囲の外の出力 sub の依頼で、指定の外の項目（{"heading":"別の見出し"}）も変えた出力は採らない（契約の外として失敗にする）	passed	passed	
+render-review.test.ts	P1 の描画の確認と修正（AI_RENDER_REVIEW） 欠陥がなければ推論も描き直しもしない	passed	passed	

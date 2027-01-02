@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>見本 1：横浜のパン屋 あさやけ</title>
+    <meta
+      name="claude:search"
+      content="A sample website for a small bakery in Yokohama. The headline is made of dough that bakes to golden bread while the night sky over a harbour made of bread turns to sunrise. Visitors spin a croissant, slice a loaf by thickness and fill a paper bag to reserve bread."
+    />
+    <meta
+      name="description"
+      content="横浜の小さなパン屋です。毎朝焼く食パンとクロワッサンを、取り置きできます。"
+    />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#keep">取り置きの予約へ</a>
+    <header class="bar" id="bar">
+      <a class="mark" href="#top" aria-label="横浜のパン屋 先頭へ"
+        ><svg viewBox="0 0 48 30" aria-hidden="true">
+          <path
+            d="M3 24C4 9 15 2 25 2s20 8 20 22c0 3-3 4-5 2-3-7-8-10-15-10S13 20 9 26c-2 2-6 1-6-2Z"
+          />
+          <path d="M14 6l5 11M25 2v14M36 7l-5 11M6 15l8 6M43 16l-8 5" class="cut" /></svg
+        >横浜のパン屋</a
+      >
+      <nav aria-label="ページ内">
+        <a href="#croissant">クロワッサン</a><a href="#loaf">食パン</a>
+      </nav>
+      <a class="go" href="#keep">取り置きを頼む</a>
+    </header>
+
+    <main>
+      <section class="hero" id="top">
+        <div class="pin">
+          <canvas id="sky" aria-hidden="true"></canvas>
+          <div
+            class="harbour"
+            id="harbour"
+            role="img"
+            aria-label="パンでできた横浜の港。バゲットの塔、ベーグルの観覧車、食パンの倉庫"
+          >
+            <img src="img/h-night.webp" alt="" id="h0" /><img
+              src="img/h-dawn.webp"
+              alt=""
+              id="h1"
+            /><img src="img/h-day.webp" alt="" id="h2" />
+          </div>
+          <h1 class="letters" id="letters" aria-label="あさやけ">
+            <canvas data-i="0" width="540" height="580"></canvas
+            ><canvas data-i="1" width="540" height="580"></canvas
+            ><canvas data-i="2" width="540" height="580"></canvas
+            ><canvas data-i="3" width="540" height="580"></canvas>
+          </h1>
+          <canvas id="crumbs" aria-hidden="true"></canvas>
+          <p class="lead">
+            横浜の小さなパン屋です。<br />食パンとクロワッサンを、毎朝焼いています。
+          </p>
+        </div>
+      </section>
+
+      <section class="moon" id="croissant">
+        <div class="edge" aria-hidden="true"></div>
+        <div class="pin">
+          <h2 class="huge" aria-label="クロワッサン">
+            <span>クロ</span><span>ワッ</span><span>サン</span>
+          </h2>
+          <canvas
+            id="cro"
+            width="860"
+            height="700"
+            role="img"
+            aria-label="焼きあがったクロワッサン。左右に引くと回る"
+            tabindex="0"
+          ></canvas>
+          <div class="say">
+            <p class="big">三日月のかたち。</p>
+            <p>
+              クロワッサンは、フランス語で三日月のこと。夜のうちに仕込んだ月が、朝には焼けています。
+            </p>
+          </div>
+          <p class="hint" id="spin">つまんで回せます</p>
+        </div>
+      </section>
+
+      <section class="bread" id="loaf">
+        <div class="edge" aria-hidden="true"></div>
+        <div class="in">
+          <h2>何枚切りが、<br />好きですか。</h2>
+          <div class="stage">
+            <canvas
+              id="slices"
+              width="1080"
+              height="800"
+              role="img"
+              aria-label="切り分けた食パン"
+            ></canvas>
+          </div>
+          <div class="pick">
+            <div class="cuts" role="radiogroup" aria-label="食パンの厚さ" id="cuts">
+              <button role="radio" aria-checked="false" data-n="4">4<small>枚</small></button
+              ><button role="radio" aria-checked="false" data-n="5">5<small>枚</small></button
+              ><button role="radio" aria-checked="true" data-n="6">6<small>枚</small></button
+              ><button role="radio" aria-checked="false" data-n="8">8<small>枚</small></button>
+            </div>
+            <p class="thick" id="thick" aria-live="polite">
+              <b>約2cm</b><span>トーストにも、サンドイッチにも。毎日の食パン。</span>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="keep" id="keep">
+        <div class="edge" aria-hidden="true"></div>
+        <div class="in">
+          <div class="bagbox">
+            <canvas id="bag" role="img" aria-label="選んだパンが入る紙袋"></canvas>
+          </div>
+          <form id="form" novalidate>
+            <h2>取り置き、<br />します。</h2>
+            <div class="row">
+              <div><b>食パン</b><span id="cutname">6枚切り</span></div>
+              <div class="step">
+                <button type="button" data-k="loaf" data-d="-1" aria-label="食パンを減らす">
+                  −</button
+                ><output id="n-loaf">1</output
+                ><button type="button" data-k="loaf" data-d="1" aria-label="食パンを増やす">
+                  ＋
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div><b>クロワッサン</b><span>1個から</span></div>
+              <div class="step">
+                <button type="button" data-k="cro" data-d="-1" aria-label="クロワッサンを減らす">
+                  −</button
+                ><output id="n-cro">2</output
+                ><button type="button" data-k="cro" data-d="1" aria-label="クロワッサンを増やす">
+                  ＋
+                </button>
+              </div>
+            </div>
+            <label class="f">受け取る日<input id="day" type="date" required /></label>
+            <div class="two">
+              <label class="f">お名前<input id="name" autocomplete="name" required /></label
+              ><label class="f"
+                >電話番号<input id="tel" type="tel" autocomplete="tel" required
+              /></label>
+            </div>
+            <button class="send">この内容で取り置きを頼む</button>
+            <p class="note" id="note" role="status"></p>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <canvas id="sky2" aria-hidden="true"></canvas>
+      <p class="bye">では、また朝に。</p>
+      <img src="img/h-day.webp" alt="" loading="lazy" />
+      <div class="info">
+        <p>横浜の小さなパン屋</p>
+        <p>場所と営業時間は、決まりしだいここに載せます。</p>
+        <p><a href="#top">夜明けにもどる</a></p>
+      </div>
+    </footer>
+    <script src="main.js"></script>
+    <script type="module">
+      const h = self.claude?.hot,
+        $ = (i) => document.getElementById(i),
+        v = (e) => (/checkbox|radio/.test(e.type) ? e.checked : e.value),
+        was = {},
+        t = {},
+        L = new Promise((r) => addEventListener('DOMContentLoaded', r)).then(() =>
+          document.querySelectorAll('input,textarea,select').forEach((e) => {
+            if (
+              /^[cr]|-o/.test(e.type) ||
+              !/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(
+                [
+                  '',
+                  e.type,
+                  e.id,
+                  e.name,
+                  e.autocomplete,
+                  e.ariaLabel,
+                  e.placeholder,
+                  e.labels?.[0]?.textContent,
+                  '',
+                ]
+                  .join()
+                  .replace(/[A-Z]+/g, (c) => ' ' + c),
+              )
+            )
+              was[e.id] = v(e);
+          }),
+        );
+      let n = 0;
+      for (const x of ['keydown', 'pointerdown'])
+        addEventListener(x, (e) => e.isTrusted && (n = 0), true);
+      addEventListener(
+        'input',
+        (e) => {
+          t[e.target.id] = 1;
+          h?.snapshot(() => ({
+            _: Object.keys(t)
+              .filter((i) => i in was && $(i))
+              .map((i) => [i, was[i], v($(i))]),
+            n: n + 1,
+          }));
+        },
+        true,
+      );
+      h?.ready(async (d) => {
+        await L;
+        if ((n = d.n | 0) < 9)
+          d._?.forEach(([i, a, b]) => {
+            const e = $(i),
+              c = e && v(e);
+            if (e && was[i] === a && c !== b)
+              if (b === !!b) e.click();
+              else if (((e.value = b), e.value !== b)) e.value = c;
+              else
+                for (const x of ['input', 'change'])
+                  e.dispatchEvent(new Event(x, { bubbles: true }));
+          });
+      });
+    </script>
+  </body>
+</html>

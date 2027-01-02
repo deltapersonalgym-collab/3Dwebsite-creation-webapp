@@ -17,7 +17,7 @@ export default async function MembersPage({ params }: { params: Promise<{ orgSlu
   const { t } = await getT(user);
   const { members, invitations } = await listMembers(ctx);
   return (
-    <main className="adm-main adm-stack">
+    <main className="adm-main">
       <h1 className="adm-h1">{t('org.members.title')}</h1>
       <MembersClient
         orgId={my.org.id}

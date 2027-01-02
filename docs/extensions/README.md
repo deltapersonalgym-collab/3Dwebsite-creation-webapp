@@ -17,7 +17,7 @@
  │ 管理画面：登録・審査・導入（権限への同意） │          │                                          │
  │ イベント配送 ──── 署名つき POST ─────────────────────▶ │ POST /hooks（署名を確かめ、id で重複除去）│
  │ 拡張 API /api/ext/v1 ◀──── アクセスの鍵 ─────────────── │ SDK の ExtensionClient                    │
- │ 公開ページ ── 枠（iframe）＋署名した文脈 ?mx= ────────▶ │ GET /blocks/…（文脈を確かめて表示）       │
+ │ 公開ページ ── 枠（iframe）＋署名した文脈 ?vx= ────────▶ │ GET /blocks/…（文脈を確かめて表示）       │
  └────────────────────────────────────────────┘          └──────────────────────────────────────────┘
 ```
 
@@ -29,7 +29,7 @@
 ## 用意するもの
 
 - Node.js 22 以上（SDK は Node の標準機能だけで動きます。ほかの言語でも、この文書の署名の仕様どおりに実装すれば作れます）
-- SDK `@mirai/extension-sdk`（このリポジトリの `packages/extension-sdk`。npm での配布は準備中のため、当面はリポジトリから参照します）
+- SDK `@voxigon/extension-sdk`（このリポジトリの `packages/extension-sdk`。npm での配布は準備中のため、当面はリポジトリから参照します）
 - 組織の所有者・管理者のアカウント（拡張の登録・提出は所有者・管理者ができます）
 - 拡張のサーバーを置く場所（本番の審査では `https://` の URL が必要。開発中は `http://localhost`・`http://127.0.0.1` を検証用に使えます）
 
@@ -41,8 +41,8 @@
 
 ```bash
 pnpm install
-pnpm --filter @mirai/sample-extension manifest -- --public-url http://127.0.0.1:4020 --version 1.0.0 > /tmp/calendar-1.0.0.json
-pnpm --filter @mirai/extension-sdk build
+pnpm --filter @voxigon/sample-extension manifest -- --public-url http://127.0.0.1:4020 --version 1.0.0 > /tmp/calendar-1.0.0.json
+pnpm --filter @voxigon/extension-sdk build
 node packages/extension-sdk/dist/cli.js validate /tmp/calendar-1.0.0.json
 # OK: example.business-calendar 1.0.0（拡張 API 1.0.0 と互換）
 ```
@@ -54,22 +54,22 @@ node packages/extension-sdk/dist/cli.js validate /tmp/calendar-1.0.0.json
 1. 管理画面の上部メニュー「拡張の開発」を開きます（`/app/<組織>/extensions`）。
 2. 「拡張を登録して審査に出す」に manifest の JSON を貼り付け、「登録して審査に出す」を押します。
 3. 問題があれば、場所（例 `webhook.url`）と理由が一覧で出ます。直して出し直してください。
-4. 登録できると**秘密鍵（`mxs_…`）が一度だけ表示**されます。拡張のサーバーの秘密の保存場所（環境変数・秘密管理サービス）に保管してください。画面を閉じると二度と表示されません。なくした場合は「秘密鍵を作り直す」で新しい鍵にします（前の鍵はすぐ使えなくなります）。
+4. 登録できると**秘密鍵（`vxs_…`）が一度だけ表示**されます。拡張のサーバーの秘密の保存場所（環境変数・秘密管理サービス）に保管してください。画面を閉じると二度と表示されません。なくした場合は「秘密鍵を作り直す」で新しい鍵にします（前の鍵はすぐ使えなくなります）。
 
 秘密鍵はイベントの署名の検証、ブロックの文脈の検証、API のアクセスの鍵の発行に使います。**リポジトリ・ログ・ブラウザーに出さないでください。**
 
 ### 3. 拡張のサーバーを起動する
 
 ```bash
-MIRAI_BASE_URL=http://127.0.0.1:3000 \
+VOXIGON_BASE_URL=http://127.0.0.1:3000 \
 EXTENSION_SECRET=<保管した秘密鍵> \
 PORT=4020 \
-pnpm --filter @mirai/sample-extension start
+pnpm --filter @voxigon/sample-extension start
 ```
 
 | 環境変数           | 意味                                                                 |
 | ------------------ | -------------------------------------------------------------------- |
-| `MIRAI_BASE_URL`   | プラットフォームの URL（API の呼び出し先）                           |
+| `VOXIGON_BASE_URL`   | プラットフォームの URL（API の呼び出し先）                           |
 | `EXTENSION_ID`     | manifest の id（既定 `example.business-calendar`）                   |
 | `EXTENSION_SECRET` | 秘密鍵                                                               |
 | `PORT`             | 待ち受ける番号（既定 4020）                                          |
@@ -93,7 +93,7 @@ pnpm --filter @mirai/sample-extension start
 サンプルの 1.1.0 は、確認済みの事業情報から「営業時間」を読んでカレンダーの下に出します。そのために `facts.read` を新しく求めます。
 
 ```bash
-pnpm --filter @mirai/sample-extension manifest -- --public-url http://127.0.0.1:4020 --version 1.1.0
+pnpm --filter @voxigon/sample-extension manifest -- --public-url http://127.0.0.1:4020 --version 1.1.0
 ```
 
 1. 「拡張の開発」の拡張の欄で「新しい版を提出」に貼り付けて「審査に出す」を押します。版の番号は今より新しくし、id は変えられません。
@@ -114,7 +114,7 @@ pnpm --filter @mirai/sample-extension manifest -- --public-url http://127.0.0.1:
 - [ ] 秘密鍵を秘密の保存場所に置き、リポジトリ・ログに出していない
 - [ ] イベントの署名を確かめ、`id` で重複を除いている（同じイベントは再送で何度も届きます）
 - [ ] イベントの処理に失敗したときは 2xx 以外を返し、送り直してもらっている
-- [ ] ブロックは `?mx=` の署名を確かめてから表示し、表示できたら `notifyBlockReady()` を呼んでいる
+- [ ] ブロックは `?vx=` の署名を確かめてから表示し、表示できたら `notifyBlockReady()` を呼んでいる
 - [ ] ブロックの応答は `Content-Security-Policy: frame-ancestors *` などで枠に入れられる（`X-Frame-Options` を付けない）
 - [ ] `installation.deleted` を受けたら、その導入のデータを消している
 - [ ] manifest のプライバシーポリシー・サポートの URL を用意した

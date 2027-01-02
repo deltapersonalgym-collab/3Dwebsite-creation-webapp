@@ -1,0 +1,43 @@
+# 通常の入口と PostgreSQL の 9 回目の試験（ai-p1-contract.test.ts -t "9 回目"）を、contract・edit-request・edit・pipelines を 2f38ac3 に戻して流した結果
+# vitest before-int.json を読みやすい一覧にしたもの（状態・試験名・失敗の最初の行）
+# 合計（skip を除く）: {'passed': 12, 'failed': 25}
+
+## src/server/services/ai-p1-contract.test.ts  {'passed': 12, 'failed': 25}
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A3：トップへの項目と製品ページへの項目を足す依頼で、2 つともトップへの…'：直しても外れたままなら、版も提案も作らない
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B1：回転を速く・照明を明るくする依頼で、回転だけを速くする'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B1：日本語（提案）で、照明だけを明るくする'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B2：メインビジュアルを本文の下へ動かし見出しを変える依頼で、見出しだけを…'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B3：画像を消して見出しを変える依頼で、見出しだけを変える'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B3：画像を消す依頼で、消さずに別の画像に差し替える（見出しも変える）'：直しても外れたままなら、版も提案も作らない
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B3：画像を足して見出しを変える依頼で、見出しだけを変える'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B4：本文の部品を消して見出しを変える依頼で、見出しだけを変える'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B4：本文と CTA の部品を消す依頼（提案）で、本文だけを消す'：直しても外れたままなら、版も提案も作らない  | AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A：「Alpha」という FAQ を足す依頼で、違う名前の FAQ を足す'：直しても外れたままなら、版も提案も作らない
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A：「Alpha」という FAQ と FAQ をもう 1 つ足す依頼で、名…'：直しても外れたままなら、版も提案も作らない
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A3：トップへの項目と製品ページへの項目を足す依頼で、2 つともトップへの…'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'failed', calls: 3 } to deeply equal { status: 'succeeded', calls: 3 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B1：回転を速く・照明を明るくする依頼で、回転だけを速くする'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 2 } to deeply equal { status: 'succeeded', calls: 3 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B1：日本語（提案）で、照明だけを明るくする'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B2：メインビジュアルを本文の下へ動かし見出しを変える依頼で、見出しだけを…'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B3：画像を消して見出しを変える依頼で、見出しだけを変える'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B3：画像を消す依頼で、消さずに別の画像に差し替える（見出しも変える）'：直しの出力が契約に合えば、それだけを保存・提案する
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B3：画像を足して見出しを変える依頼で、見出しだけを変える'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B4：本文の部品を消して見出しを変える依頼で、見出しだけを変える'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'B4：本文と CTA の部品を消す依頼（提案）で、本文だけを消す'：直しの出力が契約に合えば、それだけを保存・提案する  | AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A：「Alpha」という FAQ を足す依頼で、違う名前の FAQ を足す'：直しの出力が契約に合えば、それだけを保存・提案する
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A：「Alpha」という FAQ と FAQ をもう 1 つ足す依頼で、名…'：直しの出力が契約に合えば、それだけを保存・提案する
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '対照：「Alpha」という FAQ を 1 つ（英語）'
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '対照：「アルファ」というよくある質問を 1 つ（日本語・提案）'
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '対照：「알파」라는 FAQ（韓国語）'
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '対照：文言のない型のある追加と、型のない追加（よくある質問と本文）'
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '対照：もう本文の下にあるメインビジュアルの移動と見出し（動かさずに見出しだ…'  | AssertionError: expected { status: 'needs_input', calls: +0 } to deeply equal { status: 'succeeded', calls: 1 }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '指摘：種類の違う 2 つの名前付きの追加（英語）'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '指摘：日本語（提案）'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { Object (status, saved, ...) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '指摘：韓国語'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A：名前付きの FAQ と、型のない追加'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A：1 つの述語の、種類の違う 2 つの追加'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'A3：名前と行き先の付いた 2 つのメニューの項目'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'failed', saved: [], …(1) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 'C：見出しだけの指定で、見出しと小見出しを頼む'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'failed', saved: [], …(1) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '1 つの項目への言い換えの文言（「Alpha」か「Beta」）'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+FAIL  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > '頼まれた削除と、削除の禁止'：推論せずに確かめる（版も提案も作らない）  | AssertionError: expected { status: 'failed', saved: [], …(1) } to deeply equal { status: 'needs_input', …(2) }
+PASS  P1-A-004（9 回目）：追加の結び付けと、別々の操作の実行の義務（実際のジョブと PostgreSQL） > 使った決まった応答の部品は、開発用の固定のサイトにない新しい ID（既存の部品を書き換えない）
+

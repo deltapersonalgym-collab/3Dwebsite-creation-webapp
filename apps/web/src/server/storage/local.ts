@@ -1,6 +1,15 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { assertValidKey, type ObjectHead, type ObjectStorage, type StoredObject } from './types';
+import {
+  assertValidFolder,
+  assertValidKey,
+  type ListedObject,
+  type ObjectHead,
+  type ObjectStorage,
+  type StoredObject,
+} from './types';
+
+const META = '.__meta.json';
 
 /** 開発・テスト用のファイルシステム保存。ステージング・本番では設定検査で拒否される。 */
 export class LocalStorage implements ObjectStorage {
@@ -15,7 +24,7 @@ export class LocalStorage implements ObjectStorage {
     assertValidKey(key);
     const file = path.join(this.root, key);
     if (!file.startsWith(this.root + path.sep)) throw new Error('保存先の外を指すキーです');
-    return { file, meta: `${file}.__meta.json` };
+    return { file, meta: `${file}${META}` };
   }
 
   async put(key: string, body: Buffer | Uint8Array, contentType: string): Promise<void> {
@@ -53,6 +62,26 @@ export class LocalStorage implements ObjectStorage {
     const { file, meta } = this.paths(key);
     await rm(file, { force: true });
     await rm(meta, { force: true });
+  }
+
+  async list(folder: string): Promise<ListedObject[]> {
+    assertValidFolder(folder);
+    const { file: dir } = this.paths(folder);
+    const names = await readdir(dir, { recursive: true, withFileTypes: true }).catch(
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return [];
+        throw err;
+      },
+    );
+    return Promise.all(
+      names
+        .filter((f) => f.isFile() && !f.name.endsWith(META))
+        .map(async (f) => {
+          const file = path.join(f.parentPath, f.name);
+          const key = path.relative(this.root, file).split(path.sep).join('/');
+          return { key, at: (await stat(file)).mtime };
+        }),
+    );
   }
 
   async check(): Promise<void> {

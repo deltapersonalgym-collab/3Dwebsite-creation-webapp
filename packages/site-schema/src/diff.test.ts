@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOps, diffDocuments } from './index';
+import { applyOps, changeLabel, diffDocuments } from './index';
 import { lightingMakerFixture } from './fixtures';
 
 describe('diffDocuments', () => {
@@ -60,5 +60,15 @@ describe('diffDocuments', () => {
       before: undefined,
       after: -1,
     });
+  });
+
+  it('names the site and its other settings in every language', () => {
+    const before = lightingMakerFixture();
+    const changes = { name: '光の工房', timezone: 'Asia/Seoul' };
+    const { document: after } = applyOps(before, [{ op: 'update_meta', changes }]);
+    const labels = (locale: 'en' | 'ko') =>
+      diffDocuments(before, after).map((c) => changeLabel(c, locale));
+    expect(labels('en').sort()).toEqual(['Changed the site name', 'Changed the site time zone']);
+    expect(labels('ko').sort()).toEqual(['사이트 설정의 시간대 변경', '사이트 이름 변경']);
   });
 });

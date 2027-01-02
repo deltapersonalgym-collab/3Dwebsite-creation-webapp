@@ -1,0 +1,374 @@
+
+ RUN  v4.1.12 <34d19d5 の apps/web>
+
+ ❯ src/server/ai/p1/contract.r10.test.ts (150 tests | 67 failed) 380ms
+     × one・one・field・en・selected：Add a FAQ section with heading "Alpha" 13ms
+     × one・one・field・en・located：Add a FAQ section with heading "Alpha" 7ms
+     × twoSame・one・field・en・selected：Add a FAQ section with heading "Alpha" and add a FAQ section 13ms
+     × twoSame・one・field・en・located：Add a FAQ section with heading "Alpha" and add a FAQ section 3ms
+     × twoSame・identical・name・en・selected：Add a FAQ section named "Alpha" and add a FAQ section named "Alpha" 2ms
+     × twoSame・identical・name・en・located：Add a FAQ section named "Alpha" and add a FAQ section named "Alpha" 2ms
+     × twoSame・identical・field・en・selected：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Alpha" 2ms
+     × twoSame・identical・field・en・located：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Alpha" 2ms
+     × twoSame・identical・mixed・en・selected：Add a FAQ section named "Alpha" and add a FAQ section with heading "Alpha" 2ms
+     × twoSame・identical・mixed・en・located：Add a FAQ section named "Alpha" and add a FAQ section with heading "Alpha" 2ms
+     × twoSame・different・field・en・selected：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Beta" 4ms
+     × twoSame・different・field・en・located：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Beta" 3ms
+     × twoSame・different・mixed・en・selected：Add a FAQ section named "Alpha" and add a FAQ section with heading "Beta" 3ms
+     × twoSame・different・mixed・en・located：Add a FAQ section named "Alpha" and add a FAQ section with heading "Beta" 3ms
+     × twoDiff・one・field・en・selected：Add a FAQ section with heading "Alpha" and add a features section 2ms
+     × twoDiff・one・field・en・located：Add a FAQ section with heading "Alpha" and add a features section 2ms
+     × twoDiff・identical・field・en・selected：Add a FAQ section with heading "Alpha" and add a features section with heading "Alpha" 3ms
+     × twoDiff・identical・field・en・located：Add a FAQ section with heading "Alpha" and add a features section with heading "Alpha" 2ms
+     × twoDiff・different・field・en・selected：Add a FAQ section with heading "Alpha" and add a features section with heading "Beta" 2ms
+     × twoDiff・different・field・en・located：Add a FAQ section with heading "Alpha" and add a features section with heading "Beta" 2ms
+     × twoPred・one・name・en・selected：Add two FAQ sections named "Alpha" 1ms
+     × twoPred・one・name・en・located：Add two FAQ sections named "Alpha" 1ms
+     × twoPred・one・field・en・selected：Add two FAQ sections with heading "Alpha" 1ms
+     × twoPred・one・field・en・located：Add two FAQ sections with heading "Alpha" 1ms
+     × one・one・field・ja・selected：見出しが「アルファ」のよくある質問の部品を追加して 3ms
+     × one・one・field・ja・located：見出しが「アルファ」のよくある質問の部品を追加して 3ms
+     × twoSame・one・field・ja・selected：見出しが「アルファ」のよくある質問の部品を追加して。よくある質問の部品を追加して。 3ms
+     × twoSame・one・field・ja・located：見出しが「アルファ」のよくある質問の部品を追加して。よくある質問の部品を追加して。 3ms
+     × twoSame・identical・name・ja・selected：「アルファ」というよくある質問の部品を追加して。「アルファ」というよくある質問の部品を追加して。 2ms
+     × twoSame・identical・name・ja・located：「アルファ」というよくある質問の部品を追加して。「アルファ」というよくある質問の部品を追加して。 2ms
+     × twoSame・identical・field・ja・selected：見出しが「アルファ」のよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。 6ms
+     × twoSame・identical・field・ja・located：見出しが「アルファ」のよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。 2ms
+     × twoSame・identical・mixed・ja・selected：「アルファ」というよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。 5ms
+     × twoSame・identical・mixed・ja・located：「アルファ」というよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。 2ms
+     × twoPred・one・name・ja・selected：「アルファ」というよくある質問の部品を 2 つ追加して 2ms
+     × twoPred・one・name・ja・located：「アルファ」というよくある質問の部品を 2 つ追加して 1ms
+     × twoPred・one・field・ja・selected：見出しが「アルファ」のよくある質問の部品を 2 つ追加して 2ms
+     × twoPred・one・field・ja・located：見出しが「アルファ」のよくある質問の部品を 2 つ追加して 2ms
+     × one・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요 2ms
+     × one・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요 2ms
+     × twoSame・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 자주 묻는 질문 섹션을 추가해 주세요. 3ms
+     × twoSame・identical・name・ko・selected："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・identical・name・ko・located："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・identical・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・identical・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・identical・mixed・ko・selected："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・identical・mixed・ko・located："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・different・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요. 3ms
+     × twoSame・different・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요. 2ms
+     × twoSame・different・mixed・ko・selected："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요. 3ms
+     × twoSame・different・mixed・ko・located："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요. 3ms
+     × twoDiff・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 특징 섹션을 추가해 주세요. 2ms
+     × twoDiff・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 특징 섹션을 추가해 주세요. 2ms
+     × twoDiff・identical・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 특징 섹션을 추가해 주세요. 2ms
+     × twoDiff・identical・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 특징 섹션을 추가해 주세요. 6ms
+     × twoDiff・different・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 특징 섹션을 추가해 주세요. 2ms
+     × twoDiff・different・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 특징 섹션을 추가해 주세요. 2ms
+     × twoPred・one・name・ko・selected："알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요 2ms
+     × twoPred・one・name・ko・located："알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요 1ms
+     × twoPred・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 2개 추가해 주세요 2ms
+     × twoPred・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 2개 추가해 주세요 2ms
+     × 同じ文言の 2 つの義務は、合成で 1 つに重ねない（義務を持つ要素 2・確かめる） 1ms
+     × 項目の文言の 2 つの義務（入れ替えを表せない）も確かめる 1ms
+     × 文言の義務 1 つと、文言のない同じ種類：和で表せる（契約） 2ms
+     × 義務を持つ要素の数のない、2 つ以上ありうる追加の文言は、確かめる側に倒す 1ms
+     × 要素を足す契約で、依頼の新しい文言が契約のどこにも残らなければ、落とした文言として返す 1ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 67 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > one・one・field・en・selected：Add a FAQ section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > one・one・field・en・located：Add a FAQ section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・one・field・en・selected：Add a FAQ section with heading "Alpha" and add a FAQ section
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・one・field・en・located：Add a FAQ section with heading "Alpha" and add a FAQ section
+AssertionError: expected [ 'missing：違反のはずが 違反なし', …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "missing：違反のはずが 違反なし",
++   "different-wording：違反のはずが 違反なし",
++   "other-field：違反のはずが 違反なし",
++ ]
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:492:24
+    490|             );
+    491|         }
+    492|         expect(misses).toEqual([]);
+       |                        ^
+    493|       });
+    494| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・name・en・selected：Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・name・en・located：Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・mixed・en・selected：Add a FAQ section named "Alpha" and add a FAQ section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・mixed・en・located：Add a FAQ section named "Alpha" and add a FAQ section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・name・en・selected：Add two FAQ sections named "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・name・en・located：Add two FAQ sections named "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・name・ja・selected：「アルファ」というよくある質問の部品を追加して。「アルファ」というよくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・name・ja・located：「アルファ」というよくある質問の部品を追加して。「アルファ」というよくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・field・ja・selected：見出しが「アルファ」のよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・field・ja・located：見出しが「アルファ」のよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・mixed・ja・selected：「アルファ」というよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・mixed・ja・located：「アルファ」というよくある質問の部品を追加して。見出しが「アルファ」のよくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・name・ja・selected：「アルファ」というよくある質問の部品を 2 つ追加して
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・name・ja・located：「アルファ」というよくある質問の部品を 2 つ追加して
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・field・ja・selected：見出しが「アルファ」のよくある質問の部品を 2 つ追加して
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・field・ja・located：見出しが「アルファ」のよくある質問の部品を 2 つ追加して
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・name・ko・selected："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・name・ko・located："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・name・ko・selected："알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・name・ko・located："알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：one-of-two）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・field・en・selected：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・field・en・located：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・field・en・selected：Add two FAQ sections with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・field・en・located：Add two FAQ sections with heading "Alpha"
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：missing、one-of-two）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・field・en・selected：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Beta"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・field・en・located：Add a FAQ section with heading "Alpha" and add a FAQ section with heading "Beta"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・different・field・en・selected：Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・different・field・en・located：Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：missing、one-of-two、swapped、duplicated-first）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・mixed・en・selected：Add a FAQ section named "Alpha" and add a FAQ section with heading "Beta"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・mixed・en・located：Add a FAQ section named "Alpha" and add a FAQ section with heading "Beta"
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：one-of-two、swapped、duplicated-first）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・one・field・en・selected：Add a FAQ section with heading "Alpha" and add a features section
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・one・field・en・located：Add a FAQ section with heading "Alpha" and add a features section
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：missing、word-on-other-kind）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・identical・field・en・selected：Add a FAQ section with heading "Alpha" and add a features section with heading "Alpha"
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・identical・field・en・located：Add a FAQ section with heading "Alpha" and add a features section with heading "Alpha"
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：missing、one-of-two、swapped）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > one・one・field・ja・selected：見出しが「アルファ」のよくある質問の部品を追加して
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > one・one・field・ja・located：見出しが「アルファ」のよくある質問の部品を追加して
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・one・field・ja・selected：見出しが「アルファ」のよくある質問の部品を追加して。よくある質問の部品を追加して。
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・one・field・ja・located：見出しが「アルファ」のよくある質問の部品を追加して。よくある質問の部品を追加して。
+AssertionError: expected [ 'other-field：違反のはずが 違反なし' ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "other-field：違反のはずが 違反なし",
++ ]
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:492:24
+    490|             );
+    491|         }
+    492|         expect(misses).toEqual([]);
+       |                        ^
+    493|       });
+    494| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > one・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > one・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・mixed・ko・selected："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・identical・mixed・ko・located："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・mixed・ko・selected："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・mixed・ko・located："알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 특징 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 특징 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・identical・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 특징 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・identical・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "알파"인 특징 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 2개 추가해 주세요
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoPred・one・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 2개 추가해 주세요
+AssertionError: 確かめるはずが契約を作った（誤った出力のうち通るもの：なし）
+ ❯ src/server/ai/p1/contract.r10.test.ts:469:18
+    467|             if (ok && !c.allowed) accepted.push(c.name);
+    468|           }
+    469|           expect.fail(
+       |                  ^
+    470|             `確かめるはずが契約を作った（誤った出力のうち通るもの：${accepted.join('、') || 'なし'}）…
+    471|           );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoSame・different・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 자주 묻는 질문 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・different・field・ko・selected：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 특징 섹션을 추가해 주세요.
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：足す要素の文言の義務の、有限の受け入れの表 > twoDiff・different・field・ko・located：제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제목이 "베타"인 특징 섹션을 추가해 주세요.
+AssertionError: expected { got: 'clarify', …(1) } to deeply equal { got: 'clarify', …(1) }
+
+- Expected
++ Received
+
+  {
+    "got": "clarify",
+-   "reason": "create_binding_unresolved",
++   "reason": "literal_conflict",
+  }
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:447:56
+    445|         if ('question' in r!) {
+    446|           results.push({ ...base, expected: row.expect, got: `ask:${r.…
+    447|           expect({ got: 'clarify', reason: r.reason }).toEqual({
+       |                                                        ^
+    448|             got: row.expect,
+    449|             reason: 'create_binding_unresolved',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：追加の決まりの文言の義務（合成した契約の状態） > 同じ文言の 2 つの義務は、合成で 1 つに重ねない（義務を持つ要素 2・確かめる）
+AssertionError: expected [ 'Alpha' ] to deeply equal [ 'Alpha', 'Alpha' ]
+
+- Expected
++ Received
+
+  [
+    "Alpha",
+-   "Alpha",
+  ]
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:532:21
+    530|       { ...faq1, texts: ['Alpha'], named: 1 },
+    531|     );
+    532|     expect(c.texts).toEqual(['Alpha', 'Alpha']);
+       |                     ^
+    533|     expect(c.named).toBe(2);
+    534|     expect(createBindingLost(c)).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：追加の決まりの文言の義務（合成した契約の状態） > 項目の文言の 2 つの義務（入れ替えを表せない）も確かめる
+AssertionError: Target cannot be null or undefined.
+ ❯ src/server/ai/p1/contract.r10.test.ts:547:22
+    545|       },
+    546|     );
+    547|     expect(c.fields).toHaveLength(2);
+       |                      ^
+    548|     expect(createBindingLost(c)).toBe(true);
+    549|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：追加の決まりの文言の義務（合成した契約の状態） > 文言の義務 1 つと、文言のない同じ種類：和で表せる（契約）
+AssertionError: expected undefined to be 1 // Object.is equality
+
+- Expected:
+1
+
++ Received:
+undefined
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:553:21
+    551|   it('文言の義務 1 つと、文言のない同じ種類：和で表せる（契約）', () => {
+    552|     const c = merged({ ...faq1, texts: ['Alpha'], named: 1 }, { ...faq…
+    553|     expect(c.named).toBe(1);
+       |                     ^
+    554|     expect(createBindingLost(c)).toBe(false);
+    555|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：追加の決まりの文言の義務（合成した契約の状態） > 義務を持つ要素の数のない、2 つ以上ありうる追加の文言は、確かめる側に倒す
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:558:90
+    556|
+    557|   it('義務を持つ要素の数のない、2 つ以上ありうる追加の文言は、確かめる側に倒す', () => {
+    558|     expect(createBindingLost({ byType: { faq: { min: 2, max: 2 } }, te…
+       |                                                                                          ^
+    559|     expect(createBindingLost({ count: { min: 1, max: null }, texts: ['…
+    560|     expect(createBindingLost({ ...faq1, texts: ['Alpha', 'Beta'] })).t…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/67]⎯
+
+ FAIL  src/server/ai/p1/contract.r10.test.ts > P1-A-004（10 回目）：追加の決まりの文言の義務（合成した契約の状態） > 要素を足す契約で、依頼の新しい文言が契約のどこにも残らなければ、落とした文言として返す
+AssertionError: expected [] to deeply equal [ 'Zeta' ]
+
+- Expected
++ Received
+
+- [
+-   "Zeta",
+- ]
++ []
+
+ ❯ src/server/ai/p1/contract.r10.test.ts:566:62
+    564|     const doc = editFixtureDoc();
+    565|     const intent = editIntent('Add a FAQ section with heading "Zeta"');
+    566|     expect(droppedWording(intent, create({ ...faq1 }), doc)).toEqual([…
+       |                                                              ^
+    567|     expect(
+    568|       droppedWording(
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/67]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  67 failed | 83 passed (150)
+   Start at  12:53:51
+   Duration  1.13s (transform 430ms, setup 0ms, import 569ms, tests 380ms, environment 0ms)
+

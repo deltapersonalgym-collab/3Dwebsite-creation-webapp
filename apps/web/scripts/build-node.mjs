@@ -13,8 +13,10 @@ await build({
   format: 'esm',
   target: 'node22',
   // pg のネイティブ拡張は使わない。sharp（画像の幅違いの版）はネイティブのため束ねず、
-  // 実行時は apps/web/node_modules/sharp から読む（本番イメージは standalone の node_modules。prepare-standalone.mjs）
-  external: ['pg-native', 'sharp'],
+  // 実行時は apps/web/node_modules/sharp から読む（本番イメージは standalone の node_modules。prepare-standalone.mjs）。
+  // @playwright/test は描画の確認（AI_RENDER_REVIEW=on、既定 off）のときだけ読む開発用の依存で束ねない。
+  // 本番のワーカーの像にはブラウザがないので、読めなければ確認を飛ばし検証済みの初稿を保つ（ブラウザを入れるのは P2）
+  external: ['pg-native', 'sharp', '@playwright/test'],
   // 依存内の CommonJS が require を使えるようにする
   banner: {
     js: [

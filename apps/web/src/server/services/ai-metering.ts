@@ -48,7 +48,7 @@ export function dbCallLedger(
 ): CallLedger {
   let seq = 0;
   return {
-    async hold(worstMicroYen) {
+    async hold(worstMicroYen, price) {
       return withOrg(db, run.orgId, async (tx) => {
         // 同じ実行の押さえを直列にする（ワーカーの中断の後に別のワーカーが同時に動いても、合計で上限を超えない）
         const [locked] = await tx
@@ -88,7 +88,15 @@ export function dbCallLedger(
         seq += 1;
         const [row] = await tx
           .insert(aiRunCalls)
-          .values({ orgId: run.orgId, runId: run.id, attempt, seq, holdMicroYen: worstMicroYen })
+          .values({
+            orgId: run.orgId,
+            runId: run.id,
+            attempt,
+            seq,
+            holdMicroYen: worstMicroYen,
+            priceInputYenPerMTok: price.inputYenPerMTok,
+            priceOutputYenPerMTok: price.outputYenPerMTok,
+          })
           .returning({ id: aiRunCalls.id });
         return row!.id;
       });
@@ -101,7 +109,7 @@ export function dbCallLedger(
 
 /**
  * 推論1回を精算する。押さえ（pending）からの1回だけ。確かな利用量（confirmed）だけは、確かめられなかった記録
- * （unconfirmed）の後からの照合にも使える（推論サービスの記録との照合。照合の方法は推論サービスごとに P1 で決める）。
+ * （unconfirmed）の後からの照合にも使える（推論サービスの記録との照合：ai-reconcile.ts）。
  * 精算した実行の行の原価も記録の合計に合わせる。返り値：記録を変えたか
  */
 export async function settleCall(
@@ -110,39 +118,56 @@ export async function settleCall(
   callId: string,
   outcome: Settlement,
 ): Promise<boolean> {
-  return withOrg(db, orgId, async (tx) => {
-    const now = new Date();
-    const from: ('pending' | 'unconfirmed')[] =
-      outcome.kind === 'confirmed' ? ['pending', 'unconfirmed'] : ['pending'];
-    const rows = await tx
-      .update(aiRunCalls)
-      .set(
-        outcome.kind === 'confirmed'
+  return withOrg(db, orgId, async (tx) => (await settleCallTx(tx, callId, outcome)) !== null);
+}
+
+/**
+ * settleCall の本体（呼び出し側のトランザクションで行う。照合では監査ログと同じトランザクションにする）。
+ * 返り値：変えた記録の実行の ID（変えなければ null）
+ */
+export async function settleCallTx(
+  tx: Tx,
+  callId: string,
+  outcome: Settlement,
+  opts: { reconciledAt?: Date } = {},
+): Promise<string | null> {
+  const now = new Date();
+  const from: ('pending' | 'unconfirmed')[] =
+    outcome.kind === 'confirmed' ? ['pending', 'unconfirmed'] : ['pending'];
+  const requestId =
+    outcome.kind !== 'not_dispatched' && outcome.providerRequestId
+      ? { providerRequestId: outcome.providerRequestId }
+      : {};
+  const rows = await tx
+    .update(aiRunCalls)
+    .set(
+      outcome.kind === 'confirmed'
+        ? {
+            status: 'settled',
+            costMicroYen: outcome.costMicroYen,
+            inputTokens: outcome.inputTokens,
+            outputTokens: outcome.outputTokens,
+            settledAt: now,
+            ...requestId,
+            ...(opts.reconciledAt ? { reconciledAt: opts.reconciledAt } : {}),
+          }
+        : outcome.kind === 'not_dispatched'
           ? {
               status: 'settled',
-              costMicroYen: outcome.costMicroYen,
-              inputTokens: outcome.inputTokens,
-              outputTokens: outcome.outputTokens,
+              costMicroYen: 0,
+              inputTokens: 0,
+              outputTokens: 0,
               settledAt: now,
             }
-          : outcome.kind === 'not_dispatched'
-            ? {
-                status: 'settled',
-                costMicroYen: 0,
-                inputTokens: 0,
-                outputTokens: 0,
-                settledAt: now,
-              }
-            : { status: 'unconfirmed', settledAt: now },
-      )
-      .where(and(eq(aiRunCalls.id, callId), inArray(aiRunCalls.status, from)))
-      .returning({ runId: aiRunCalls.runId });
-    // 実行の行の原価も記録の合計に合わせる（照合で下がることもある）
-    for (const r of rows)
-      await tx
-        .update(aiRuns)
-        .set({ costMicroYen: ledgerChargedSql(sql`${r.runId}::uuid`) })
-        .where(eq(aiRuns.id, r.runId));
-    return rows.length > 0;
-  });
+          : { status: 'unconfirmed', settledAt: now, ...requestId },
+    )
+    .where(and(eq(aiRunCalls.id, callId), inArray(aiRunCalls.status, from)))
+    .returning({ runId: aiRunCalls.runId });
+  // 実行の行の原価も記録の合計に合わせる（照合で下がることもある）
+  for (const r of rows)
+    await tx
+      .update(aiRuns)
+      .set({ costMicroYen: ledgerChargedSql(sql`${r.runId}::uuid`) })
+      .where(eq(aiRuns.id, r.runId));
+  return rows[0]?.runId ?? null;
 }

@@ -30,7 +30,7 @@ async function orEmpty<T>(p: Promise<T[]>): Promise<T[]> {
   } catch (err) {
     const code = (err as { code?: string }).code ?? '';
     if (NOT_FOUND.has(code)) return [];
-    throw new DnsError(`DNS の問い合わせに失敗しました（${code || String(err)}）`, code);
+    throw new DnsError(`DNSの問い合わせに失敗しました（${code || String(err)}）`, code);
   }
 }
 

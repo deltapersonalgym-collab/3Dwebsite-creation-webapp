@@ -1,0 +1,3 @@
+{"instruction":"Change the heading to New Light","616f16d":{"heading":true,"headingOnly":false},"after":{"heading":true,"headingOnly":true,"modify":["heading"],"keep":[],"replacements":["New Light"]}}
+{"instruction":"見出しを「新しい光」に変えて。ボタンは変更しないで。","616f16d":{"heading":true,"headingOnly":false},"after":{"heading":true,"headingOnly":true,"modify":["heading"],"keep":["ctaLabel","ctaAction"],"replacements":["新しい光"]}}
+{"instruction":"Change the heading to \"New Light\" and leave the CTA unchanged.","616f16d":{"heading":true,"headingOnly":false},"after":{"heading":true,"headingOnly":true,"modify":["heading"],"keep":["ctaLabel","ctaAction"],"replacements":["New Light"]}}

@@ -1,0 +1,156 @@
+
+=== R1 en scope=prod: Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"
+ clauses=2
+ ASK create_binding_unresolved | The request has several additions, and it isn't clear which kind, wording, place or destination belongs to which one. Sp
+
+=== R1 en no scope: Add a FAQ section named "Alpha" and add a FAQ section named "Alpha"
+ clauses=2
+ ASK create_binding_unresolved | The request has several additions, and it isn't clear which kind, wording, place or destination belongs to which one. Sp
+
+=== R1 ja scope=prod: 製品ページに「アルファ」というよくある質問の部品を追加して。製品ページに「アルファ」というよくある質問の部品を追加して。
+ clauses=2
+ ASK create_binding_unresolved | 依頼の中で、いくつかの追加の決まり（足すものの種類・文言・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください（文言は「「…」という見出しのよくある質問を 1 つ追加」のように、足すもの 1 つごとに書
+
+=== R1 ja no scope: 製品ページに「アルファ」というよくある質問の部品を追加して。製品ページに「アルファ」というよくある質問の部品を追加して。
+ clauses=2
+ ASK create_binding_unresolved | 依頼の中で、いくつかの追加の決まり（足すものの種類・文言・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください（文言は「「…」という見出しのよくある質問を 1 つ追加」のように、足すもの 1 つごとに書
+
+=== R1 ko scope=prod: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.
+ clauses=2
+ ASK create_binding_unresolved | 요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 
+
+=== R1 ko no scope: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 추가해 주세요.
+ clauses=2
+ ASK create_binding_unresolved | 요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 
+
+=== R2 en scope=prod: Add two FAQ sections named "Alpha"
+ clauses=0
+ ASK create_binding_unresolved | The request has several additions, and it isn't clear which kind, wording, place or destination belongs to which one. Sp
+
+=== R2 en no scope: Add two FAQ sections named "Alpha"
+ clauses=0
+ ASK create_binding_unresolved | The request has several additions, and it isn't clear which kind, wording, place or destination belongs to which one. Sp
+
+=== R2 ja scope=prod: 製品ページに「アルファ」というよくある質問の部品を 2 つ追加して。
+ clauses=0
+ ASK create_binding_unresolved | 依頼の中で、いくつかの追加の決まり（足すものの種類・文言・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください（文言は「「…」という見出しのよくある質問を 1 つ追加」のように、足すもの 1 つごとに書
+
+=== R2 ja no scope: 製品ページに「アルファ」というよくある質問の部品を 2 つ追加して。
+ clauses=0
+ ASK create_binding_unresolved | 依頼の中で、いくつかの追加の決まり（足すものの種類・文言・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください（文言は「「…」という見出しのよくある質問を 1 つ追加」のように、足すもの 1 つごとに書
+
+=== R2 ko scope=prod: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요.
+ clauses=0
+ ASK create_binding_unresolved | 요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 
+
+=== R2 ko no scope: 제품 페이지에 "알파"라는 자주 묻는 질문 섹션을 2개 추가해 주세요.
+ clauses=0
+ ASK create_binding_unresolved | 요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 
+
+=== R3 en scope=prod: Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"
+ clauses=2
+ ASK create_binding_unresolved | The request has several additions, and it isn't clear which kind, wording, place or destination belongs to which one. Sp
+
+=== R3 en no scope: Add a FAQ section with heading "Alpha" and add a features section with heading "Beta"
+ clauses=2
+ ASK create_binding_unresolved | The request has several additions, and it isn't clear which kind, wording, place or destination belongs to which one. Sp
+
+=== R3 ja scope=prod: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して。製品ページに見出しが「ベータ」の特長の部品を追加して。
+ clauses=4
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== R3 ja no scope: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して。製品ページに見出しが「ベータ」の特長の部品を追加して。
+ clauses=4
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== R3 ko scope=prod: 제품 페이지에 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 제목이 "베타"인 특징 섹션을 추가해 주세요.
+ clauses=4
+ ASK create_binding_unresolved | 요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 
+
+=== R3 ko no scope: 제품 페이지에 제목이 "알파"인 자주 묻는 질문 섹션을 추가해 주세요. 제품 페이지에 제목이 "베타"인 특징 섹션을 추가해 주세요.
+ clauses=4
+ ASK create_binding_unresolved | 요청에 여러 추가가 있어, 어떤 종류·문구·위치·연결 대상이 어느 추가에 해당하는지 정할 수 없습니다. 추가를 나누어 하나씩 요청해 주세요(문구는 "…" 제목의 자주 묻는 질문 섹션을 하나 추가해 주세요처럼 추가할 
+
+=== R3s en scope=prod: Add a FAQ section with heading "Alpha"
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1}},"count":{"min":1,"max":1},"fields":[{"field":"heading","value":"Alpha"}],"named":1}}]
+ literals []
+  ACCEPT correct
+  REJECT wording in the question, not the heading membership@pages[pg_prod000001].sections[]
+  REJECT missing membership@pages[pg_prod000001].sections[]
+
+=== R3s en no scope: Add a FAQ section with heading "Alpha"
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":1,"max":1}},"count":{"min":1,"max":1},"fields":[{"field":"heading","value":"Alpha"}],"named":1}}]
+ literals []
+  ACCEPT correct
+  REJECT wording in the question, not the heading membership@pages[pg_prod000001].sections[]
+  REJECT missing membership@pages[pg_prod000001].sections[]
+
+=== R3s ja scope=prod: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して
+ clauses=2
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== R3s ja no scope: 製品ページに見出しが「アルファ」のよくある質問の部品を追加して
+ clauses=2
+ ASK already_present | 見出しはもうあります（この部品の見出しは 1 つだけです）。今の見出しを差し替えますか？ 差し替えるなら「見出しを…に変えて」と書いて、もう一度依頼してください。
+
+=== C1 en scope=prod: Add two FAQ sections
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C1 en no scope: Add two FAQ sections
+ clauses=0
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C2 en scope=prod: Add a FAQ section and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C2 en no scope: Add a FAQ section and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2}}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+
+=== C3 en scope=prod: Add a FAQ section named "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"],"named":1}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  REJECT wording missing membership@pages[pg_prod000001].sections[]
+
+=== C3 en no scope: Add a FAQ section named "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"texts":["Alpha"],"named":1}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  REJECT wording missing membership@pages[pg_prod000001].sections[]
+
+=== C4 en scope=prod: Add a FAQ section with heading "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"fields":[{"field":"heading","value":"Alpha"}],"named":1}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  REJECT wording missing membership@pages[pg_prod000001].sections[]
+
+=== C4 en no scope: Add a FAQ section with heading "Alpha" and add a FAQ section
+ clauses=2
+ membership [{"path":"pages[pg_prod000001].sections[]","mode":"add","create":{"byType":{"faq":{"min":2,"max":2}},"count":{"min":2,"max":2},"fields":[{"field":"heading","value":"Alpha"}],"named":1}}]
+ literals []
+  ACCEPT correct
+  REJECT three sections membership@pages[pg_prod000001].sections[]
+  REJECT wording missing membership@pages[pg_prod000001].sections[]

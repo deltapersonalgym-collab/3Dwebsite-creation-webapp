@@ -8,7 +8,7 @@ import { ServerResponse } from 'node:http';
  */
 export const INTERNAL_RESPONSE_HEADERS = ['x-middleware-rewrite'] as const;
 
-const MARK = Symbol.for('mirai.stripInternalResponseHeaders');
+const MARK = Symbol.for('voxigon.stripInternalResponseHeaders');
 
 /** Node の応答（ServerResponse）がヘッダーを書き出す前に、内部ヘッダーを取り除く。何度呼んでも1回だけ入れる */
 export function stripInternalResponseHeaders(): void {

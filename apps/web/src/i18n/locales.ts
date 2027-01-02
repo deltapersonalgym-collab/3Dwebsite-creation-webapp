@@ -1,6 +1,7 @@
 /**
  * 管理画面の表示言語（利用者ごと）。顧客サイトの言語（site-schema の SITE_LOCALES）とは別に扱う。
- * 保存先：手動で選んだ値は Cookie（vx_ui_locale）と users.ui_locale。未選択の利用者はブラウザの言語に従う。
+ * 保存先：Cookie（vx_ui_locale）と users.ui_locale。登録した画面の言語が最初の設定になり、選び直すと変わる。
+ * 本人に送るメールもこの言語で書く。
  */
 export const UI_LOCALES = ['ja', 'en', 'ko'] as const;
 export type UiLocale = (typeof UI_LOCALES)[number];
@@ -14,6 +15,10 @@ export const UI_LOCALE_LABELS: Record<UiLocale, string> = {
 };
 /** Intl（日時・数値）に渡す地域付きの言語タグ */
 export const INTL_LOCALE: Record<UiLocale, string> = { ja: 'ja-JP', en: 'en-US', ko: 'ko-KR' };
+
+/** For `document.cookie`: the server draws the next page in this language. */
+export const uiLocaleCookie = (locale: UiLocale) =>
+  `${UI_LOCALE_COOKIE}=${locale}; path=/; max-age=${400 * 24 * 3600}; samesite=lax`;
 
 export function isUiLocale(v: unknown): v is UiLocale {
   return typeof v === 'string' && (UI_LOCALES as readonly string[]).includes(v);

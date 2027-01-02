@@ -1,6 +1,33 @@
 # 監査の受け渡し
 
-## 現在の手順：ChatGPT による独立監査（2026-12-08 から）
+## 現在の手順：Antigravity（Gemini 4 Neon）による独立監査（2026-12-22 から）
+
+役割は [CLAUDE.md](../CLAUDE.md) の「役割」：Claude Code が実装・試験・コミット・証跡・指摘の修正、Antigravity の Gemini 4 Neon が独立監査・製品品質のレビュー・修正の確認、製品責任者が優先順位・外部サービス・予算・正式リリースの承認。監査は利用者の Mac にある Antigravity の公式のコマンド版（`agy`）で動かす。画面操作は使わない。
+
+**独立性の限界**：監査の資料を選んで渡し、監査を起動するのは、監査を受ける側の Claude Code。依頼文にそのことを書き、範囲を監査者が自分で広げてよいとする。依頼文・報告の全文を証跡に残し、指摘は実装者の判断で取り下げない。監査者はコードを読むだけで、試験は流さない（流した試験は実装者と CI の結果として区別する）。
+
+1. **対象を固定する**：Claude Code が台帳（[DELIVERY_STATUS.md](DELIVERY_STATUS.md)）にブランチ・比較元・対象 SHA（最後のコードと、文書だけの先頭を分ける）・CI・証跡・再現手順を書いて push する。
+2. **承認と空き容量**：監査を始めることと、写しを Google に送ることの承認を利用者から得る。Mac の空き容量と、voxigon の clone に未保存の変更がないことを確かめる。利用者の clone は、取り出し・マージをしない。
+3. **資料を作る**：Mac の監査用のフォルダー（`~/dev/voxigon-audit` と、記録用の `~/dev/voxigon-audit-run`）に、対象のコミットの写し・差分・依頼文を置き、チェックサムを取る。次のものは入れない：
+   - 凍結した判定の集合に触れるもの：`apps/web/src/server/ai/eval/*heldout-2*`、`rubric-scope.ts` の 69 行目から後、証跡の中で判定の集合の課題の ID（`H2D…`・`H2E…`）がある行
+   - 指示として読まれるファイル（`CLAUDE.md`・`AGENTS.md`・`.claude/`）、画像・動画・JSON Lines
+   - 秘密の値・顧客のデータ（公開リポジトリにはないが、入れる前に確かめる）
+4. **起動する**：モデルは `gemini-4-neon-xhigh`（Neon で選べる最大のエフォート。`max` はない）。計画モード（`--mode plan`）と制限付きの環境（`--sandbox`）で、読むだけにする。確認を省く設定（`--dangerously-skip-permissions`）や許可の規則の追加は使わない。
+
+   ```bash
+   cd ~/dev/voxigon-audit && caffeinate -i agy --model gemini-4-neon-xhigh --mode plan --sandbox --output-format stream-json --print "<依頼>" < /dev/null > ~/dev/voxigon-audit-run/stream.jsonl
+   ```
+
+   依頼には [CLAUDE.md](../CLAUDE.md) の「監査者に渡す文」、対象の SHA、守ること（読むだけ・フォルダーの外を読まない・判定の集合を探さない）を入れる。使う道具は一覧・検索・閲覧だけと書く（コマンドの実行は計画モードで止まる）。
+5. **持ち帰る**：`jq -r 'select(.event=="result")|.result.response'` で報告を取り出し、チェックサムを照合して `docs/evidence/` に全文を残す。資料が監査の間に変わっていないことも確かめる。
+6. **片付ける（毎回）**：監査用の 2 つのフォルダーと、この監査の会話・作業記録だけを消す（`agy conversations clean --yes <この監査の ID>` と `~/.gemini/antigravity-cli/brain/<同じ ID>`）。利用者の会話・clone・Antigravity の本体や更新には触れない。片付けの後の空き容量を利用者に伝える。
+7. **直して再監査へ**：Claude Code が指摘を再現・修正・再検証し、新しいコミットと証跡を積んで、1 から繰り返す。台帳には監査者が出した判定だけを記録する（Claude Code の自己検証は「自己検証済み」と書き、合格とは書かない）。
+
+---
+
+## 履歴：ChatGPT による独立監査（2026-12-08〜2026-12-12）
+
+以下は 2026-12-22 までの手順の記録で、書き換えない（見出しだけを履歴に移した）。P0 と P1 の独立監査 1〜11 回目はこの手順で行った。判定（P0 合格、P1-A-001〜005 合格・終了）は ChatGPT のものとして台帳と証跡に残す。文中の「ChatGPTに渡す文」は、今の CLAUDE.md の「監査者に渡す文」。
 
 役割は [CLAUDE.md](../CLAUDE.md) の「役割」：Claude Code が実装・試験・コミット・証跡・指摘の修正、ChatGPT が独立監査・製品品質のレビュー・修正の確認、製品責任者が優先順位・外部サービス・予算・正式リリースの承認。
 

@@ -1,0 +1,820 @@
+{
+  "code": "ac87eb5",
+  "source": "apps/web/src/server/ai/p1/contract.ts OPERATION_INVENTORY / opClarifies",
+  "families": 19,
+  "ops": [
+    "update",
+    "add",
+    "remove",
+    "move",
+    "hide",
+    "show"
+  ],
+  "combos": 114,
+  "supported": 55,
+  "clarify": 59,
+  "clarifyReasons": {
+    "op_unsupported": 53,
+    "field_not_found": 6
+  },
+  "table": [
+    {
+      "family": "heading",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the resolved component leaf; literal: exact wording when quoted"
+    },
+    {
+      "family": "heading",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add (only when the leaf is absent); clarify:already_present otherwise"
+    },
+    {
+      "family": "heading",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove (unset or blank only); clarify:field_required when the section type requires a heading (hero, cta, contact_form)"
+    },
+    {
+      "family": "heading",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (a text field has no position; move the section instead)"
+    },
+    {
+      "family": "heading",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (hide the section instead)"
+    },
+    {
+      "family": "heading",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "subheading",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the resolved component leaf; literal: exact wording when quoted"
+    },
+    {
+      "family": "subheading",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add (only when the leaf is absent); clarify:already_present otherwise"
+    },
+    {
+      "family": "subheading",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove (unset or blank only); clarify:field_required when never (optional)"
+    },
+    {
+      "family": "subheading",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (a text field has no position; move the section instead)"
+    },
+    {
+      "family": "subheading",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (hide the section instead)"
+    },
+    {
+      "family": "subheading",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "body",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the resolved component leaf; literal: exact wording when quoted"
+    },
+    {
+      "family": "body",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add (only when the leaf is absent); clarify:already_present otherwise"
+    },
+    {
+      "family": "body",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove (unset, or blank where the schema allows an empty body); unrestricted request on a text section also permits removing that one section (membership remove, legacy E10); restricted (\"only the body\") = the blank only"
+    },
+    {
+      "family": "body",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (a text field has no position; move the section instead)"
+    },
+    {
+      "family": "body",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (hide the section instead)"
+    },
+    {
+      "family": "body",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "ctaLabel",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the resolved button label leaf; literal: exact wording when quoted"
+    },
+    {
+      "family": "ctaLabel",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add of a missing button object (count 1); clarify:already_present when the button exists (a button always has a label)"
+    },
+    {
+      "family": "ctaLabel",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove (unset or blank only); clarify:field_required when always (a button needs a label)"
+    },
+    {
+      "family": "ctaLabel",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (a text field has no position; move the section instead)"
+    },
+    {
+      "family": "ctaLabel",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (hide the section instead)"
+    },
+    {
+      "family": "ctaLabel",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "ctaAction",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the resolved button action; value: exact action for a URL, e-mail, phone or named page"
+    },
+    {
+      "family": "ctaAction",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add of a missing button object (count 1); an existing button with a named destination: update of its action to that destination (value rule); clarify:already_present otherwise"
+    },
+    {
+      "family": "ctaAction",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove (unset or blank only); clarify:field_required when always (a button needs a destination)"
+    },
+    {
+      "family": "ctaAction",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (a text field has no position; move the section instead)"
+    },
+    {
+      "family": "ctaAction",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (hide the section instead)"
+    },
+    {
+      "family": "ctaAction",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "cta",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the resolved button label leaf"
+    },
+    {
+      "family": "cta",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add of a missing button object (count 1)"
+    },
+    {
+      "family": "cta",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove of the button object; clarify:field_required when the section requires it"
+    },
+    {
+      "family": "cta",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "cta",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "cta",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "items",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: existing props.items / props.rows subtrees only (no membership change)"
+    },
+    {
+      "family": "items",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership add on props.items / props.rows[] with count; retained members unchanged"
+    },
+    {
+      "family": "items",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership remove of the named props.items / props.rows (quoted label); clarify:member_unresolved / collection_min"
+    },
+    {
+      "family": "items",
+      "op": "move",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership reorder of the named props.items / props.rows (others keep their relative order)"
+    },
+    {
+      "family": "items",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "items",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "form",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the named form part (fields member subtrees, purpose, submitLabel, successMessage)"
+    },
+    {
+      "family": "form",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "fields: membership add on props.fields[] with count; no part: add one contact_form section"
+    },
+    {
+      "family": "form",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "fields: membership remove of the named fields (min 1); no part: remove the contact_form section; scalar part: presence remove if allowed"
+    },
+    {
+      "family": "form",
+      "op": "move",
+      "class": "supported",
+      "reason": null,
+      "rule": "fields: reorder of the named fields; no part: move the contact_form section"
+    },
+    {
+      "family": "form",
+      "op": "hide",
+      "class": "supported",
+      "reason": null,
+      "rule": "no part: hide the contact_form section (hidden=true); part: clarify:op_unsupported"
+    },
+    {
+      "family": "form",
+      "op": "show",
+      "class": "supported",
+      "reason": null,
+      "rule": "no part: show the contact_form section (hidden=false); part: clarify:op_unsupported"
+    },
+    {
+      "family": "image",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the existing image slot; value: present (a replacement must not delete it); clarify:field_not_found when the slot is empty (use add)"
+    },
+    {
+      "family": "image",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add to an empty image slot; clarify:already_present when the slot is filled"
+    },
+    {
+      "family": "image",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove of the existing image slot; clarify:already_absent when empty"
+    },
+    {
+      "family": "image",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "image",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "image",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "scene",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the named scene parts (or the scene); value: present; trend/number/factor: value rule on the one numeric leaf"
+    },
+    {
+      "family": "scene",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence add of pages[P].scene when the page has none; clarify:already_present"
+    },
+    {
+      "family": "scene",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "presence remove of pages[P].scene; clarify:already_absent; parts: clarify:op_unsupported"
+    },
+    {
+      "family": "scene",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (a camera or light \"move\" with a named part or trend is read as update)"
+    },
+    {
+      "family": "scene",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "scene",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "theme",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the named theme parts (or theme); logo is the image family"
+    },
+    {
+      "family": "theme",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "read as update of the named theme parts (theme values always exist)"
+    },
+    {
+      "family": "theme",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "theme",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "theme",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "theme",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "layout",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: device leaves (order, hidden) of the named sections"
+    },
+    {
+      "family": "layout",
+      "op": "add",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "layout",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "layout",
+      "op": "move",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: order leaves; membership reorder of the named sections; position rule for a reference or top/bottom"
+    },
+    {
+      "family": "layout",
+      "op": "hide",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: hidden leaves; value: hidden=true; clarify:already_in_state"
+    },
+    {
+      "family": "layout",
+      "op": "show",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: hidden leaves; value: hidden=false; clarify:already_in_state"
+    },
+    {
+      "family": "price",
+      "op": "update",
+      "class": "clarify",
+      "reason": "field_not_found",
+      "rule": "clarify:field_not_found (no price field in the schema)"
+    },
+    {
+      "family": "price",
+      "op": "add",
+      "class": "clarify",
+      "reason": "field_not_found",
+      "rule": "clarify:field_not_found"
+    },
+    {
+      "family": "price",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "field_not_found",
+      "rule": "clarify:field_not_found"
+    },
+    {
+      "family": "price",
+      "op": "move",
+      "class": "clarify",
+      "reason": "field_not_found",
+      "rule": "clarify:field_not_found"
+    },
+    {
+      "family": "price",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "field_not_found",
+      "rule": "clarify:field_not_found"
+    },
+    {
+      "family": "price",
+      "op": "show",
+      "class": "clarify",
+      "reason": "field_not_found",
+      "rule": "clarify:field_not_found"
+    },
+    {
+      "family": "pageTitle",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: pages[P].title and the menu label of that page"
+    },
+    {
+      "family": "pageTitle",
+      "op": "add",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "pageTitle",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "pageTitle",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "pageTitle",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "pageTitle",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "navigation",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: existing navigation.items subtrees only (no membership change)"
+    },
+    {
+      "family": "navigation",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership add on navigation.items[] with count; retained members unchanged"
+    },
+    {
+      "family": "navigation",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership remove of the named navigation.items (quoted label); clarify:member_unresolved / collection_min"
+    },
+    {
+      "family": "navigation",
+      "op": "move",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership reorder of the named navigation.items (others keep their relative order)"
+    },
+    {
+      "family": "navigation",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "navigation",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "slug",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: pages[P].slug of one page"
+    },
+    {
+      "family": "slug",
+      "op": "add",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "slug",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "slug",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "slug",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "slug",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "seo",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: pages[P].seo and pages[P].description of one page"
+    },
+    {
+      "family": "seo",
+      "op": "add",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "seo",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "seo",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "seo",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "seo",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "section",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: the props subtree of the named section (exclusive section request; layout excluded)"
+    },
+    {
+      "family": "section",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership add on pages[P].sections[] restricted by type and count; an untyped add needs a section word, else clarify:structure_target"
+    },
+    {
+      "family": "section",
+      "op": "remove",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership remove of the one named section"
+    },
+    {
+      "family": "section",
+      "op": "move",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: order leaves; membership reorder of the named section; position rule"
+    },
+    {
+      "family": "section",
+      "op": "hide",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: hidden leaves; value: hidden=true; clarify:already_in_state"
+    },
+    {
+      "family": "section",
+      "op": "show",
+      "class": "supported",
+      "reason": null,
+      "rule": "permit: hidden leaves; value: hidden=false; clarify:already_in_state"
+    },
+    {
+      "family": "page",
+      "op": "update",
+      "class": "supported",
+      "reason": null,
+      "rule": "locator only (the page named by kind or title scopes the edit)"
+    },
+    {
+      "family": "page",
+      "op": "add",
+      "class": "supported",
+      "reason": null,
+      "rule": "membership add on pages[] restricted by kind and count + one appended menu item per added page"
+    },
+    {
+      "family": "page",
+      "op": "remove",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported (page removal is not delegated to AI edits)"
+    },
+    {
+      "family": "page",
+      "op": "move",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "page",
+      "op": "hide",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    },
+    {
+      "family": "page",
+      "op": "show",
+      "class": "clarify",
+      "reason": "op_unsupported",
+      "rule": "clarify:op_unsupported"
+    }
+  ]
+}

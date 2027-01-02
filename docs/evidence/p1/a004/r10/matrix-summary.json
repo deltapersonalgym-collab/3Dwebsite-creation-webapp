@@ -1,0 +1,230 @@
+{
+ "34d19d5": {
+  "rows": 404,
+  "categories": {
+   "allowed_blocked": 16,
+   "allowed_ok": 130,
+   "ask_ok": 50,
+   "forbidden_caught": 132,
+   "forbidden_passed": 76
+  },
+  "wrong_by_candidate": {
+   "allowed_blocked:correct": 16,
+   "forbidden_passed:different-wording": 4,
+   "forbidden_passed:duplicated-first": 6,
+   "forbidden_passed:missing": 16,
+   "forbidden_passed:one-of-two": 32,
+   "forbidden_passed:other-field": 8,
+   "forbidden_passed:swapped": 8,
+   "forbidden_passed:word-on-other-kind": 2
+  },
+  "cells": {
+   "one|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "one|one|field": {
+    "allowed_ok": 8,
+    "forbidden_passed": 8,
+    "forbidden_caught": 10,
+    "allowed_blocked": 2
+   },
+   "one|one|name": {
+    "allowed_ok": 18,
+    "forbidden_caught": 18
+   },
+   "twoDiff|different|field": {
+    "allowed_ok": 2,
+    "forbidden_passed": 8,
+    "ask_ok": 4
+   },
+   "twoDiff|different|mixed": {
+    "ask_ok": 6
+   },
+   "twoDiff|different|name": {
+    "ask_ok": 6
+   },
+   "twoDiff|identical|field": {
+    "allowed_ok": 2,
+    "forbidden_passed": 6,
+    "ask_ok": 2,
+    "allowed_blocked": 2,
+    "forbidden_caught": 6
+   },
+   "twoDiff|identical|mixed": {
+    "ask_ok": 6
+   },
+   "twoDiff|identical|name": {
+    "ask_ok": 6
+   },
+   "twoDiff|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "twoDiff|one|field": {
+    "allowed_ok": 2,
+    "forbidden_passed": 4,
+    "ask_ok": 2,
+    "allowed_blocked": 2,
+    "forbidden_caught": 4
+   },
+   "twoDiff|one|name": {
+    "ask_ok": 6
+   },
+   "twoPred|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "twoPred|one|field": {
+    "allowed_ok": 4,
+    "forbidden_passed": 6,
+    "forbidden_caught": 6,
+    "allowed_blocked": 2
+   },
+   "twoPred|one|name": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6,
+    "forbidden_passed": 6
+   },
+   "twoSame|different|field": {
+    "allowed_ok": 2,
+    "forbidden_passed": 8,
+    "ask_ok": 4
+   },
+   "twoSame|different|mixed": {
+    "allowed_ok": 2,
+    "forbidden_caught": 10,
+    "forbidden_passed": 6,
+    "ask_ok": 2,
+    "allowed_blocked": 2
+   },
+   "twoSame|different|name": {
+    "ask_ok": 6
+   },
+   "twoSame|identical|field": {
+    "allowed_ok": 4,
+    "forbidden_passed": 6,
+    "forbidden_caught": 6,
+    "allowed_blocked": 2
+   },
+   "twoSame|identical|mixed": {
+    "allowed_ok": 4,
+    "forbidden_caught": 8,
+    "forbidden_passed": 4,
+    "allowed_blocked": 2
+   },
+   "twoSame|identical|name": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6,
+    "forbidden_passed": 6
+   },
+   "twoSame|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "twoSame|one|field": {
+    "allowed_ok": 16,
+    "forbidden_passed": 8,
+    "forbidden_caught": 10,
+    "allowed_blocked": 2
+   },
+   "twoSame|one|name": {
+    "allowed_ok": 30,
+    "forbidden_caught": 18
+   }
+  }
+ },
+ "fixed": {
+  "rows": 288,
+  "categories": {
+   "allowed_ok": 96,
+   "ask_ok": 100,
+   "forbidden_caught": 92
+  },
+  "wrong_by_candidate": {},
+  "cells": {
+   "one|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "one|one|field": {
+    "allowed_ok": 8,
+    "forbidden_caught": 16,
+    "ask_ok": 2
+   },
+   "one|one|name": {
+    "allowed_ok": 18,
+    "forbidden_caught": 18
+   },
+   "twoDiff|different|field": {
+    "ask_ok": 6
+   },
+   "twoDiff|different|mixed": {
+    "ask_ok": 6
+   },
+   "twoDiff|different|name": {
+    "ask_ok": 6
+   },
+   "twoDiff|identical|field": {
+    "ask_ok": 6
+   },
+   "twoDiff|identical|mixed": {
+    "ask_ok": 6
+   },
+   "twoDiff|identical|name": {
+    "ask_ok": 6
+   },
+   "twoDiff|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "twoDiff|one|field": {
+    "ask_ok": 6
+   },
+   "twoDiff|one|name": {
+    "ask_ok": 6
+   },
+   "twoPred|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "twoPred|one|field": {
+    "ask_ok": 6
+   },
+   "twoPred|one|name": {
+    "ask_ok": 6
+   },
+   "twoSame|different|field": {
+    "ask_ok": 6
+   },
+   "twoSame|different|mixed": {
+    "ask_ok": 6
+   },
+   "twoSame|different|name": {
+    "ask_ok": 6
+   },
+   "twoSame|identical|field": {
+    "ask_ok": 6
+   },
+   "twoSame|identical|mixed": {
+    "ask_ok": 6
+   },
+   "twoSame|identical|name": {
+    "ask_ok": 6
+   },
+   "twoSame|none|None": {
+    "allowed_ok": 6,
+    "forbidden_caught": 6
+   },
+   "twoSame|one|field": {
+    "allowed_ok": 16,
+    "forbidden_caught": 16,
+    "ask_ok": 2
+   },
+   "twoSame|one|name": {
+    "allowed_ok": 30,
+    "forbidden_caught": 18
+   }
+  }
+ }
+}

@@ -5,6 +5,7 @@
 export const SIM_TRANSLATIONS: Record<string, { en: string; ko: string }> = {
   ヒカリ照明: { en: 'Hikari Lighting', ko: '히카리 조명' },
   トップ: { en: 'Home', ko: '홈' },
+  ホーム: { en: 'Home', ko: '홈' },
   製品紹介: { en: 'Products', ko: '제품 소개' },
   資料請求: { en: 'Request a brochure', ko: '자료 요청' },
   '店舗・オフィス向けのLED照明メーカー「ヒカリ照明」です': {

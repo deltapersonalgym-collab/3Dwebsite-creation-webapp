@@ -429,14 +429,15 @@ function compileScene(
       };
     });
   }
-  if (p.preset === 'spatial_exhibit' && p.hotspots?.length) {
+  if (p.preset === 'spatial_exhibit') {
     const positions: [number, number, number][] = [
       [0.6, 1.1, 0.4],
       [-0.8, 0.6, 0.2],
       [0.2, 0.3, 0.9],
       [-0.4, 1.3, -0.5],
     ];
-    scene.hotspots = p.hotspots.map((h, i) => {
+    // Always written: the points of a new scene lead nowhere
+    scene.hotspots = (p.hotspots ?? []).map((h, i) => {
       const target = h.to ? resolveCta({ label: h.label, to: h.to }, pageIds) : null;
       if (h.to && !target)
         dropped.push(`注目点「${h.label}」の行き先（${h.to}）を解決できないため省きました`);

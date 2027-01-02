@@ -1,0 +1,42 @@
+{
+ "scope": "apps/web/src/server/ai/p1/contract.r7.test.ts (141 tests, 19 families x 6 ops = 114 inventory combinations) run unchanged at 34d19d5 (round-9 final code) and compared row by row with the 2f38ac3 rows (../r8/matrix-2f38ac3.jsonl.gz). Categories as in ../r7/matrix-summary.json.",
+ "categories": {
+  "34d19d5": {
+   "allowed_ok": 249,
+   "ask_ok": 219,
+   "forbidden_caught": 40280
+  },
+  "2f38ac3": {
+   "allowed_ok": 249,
+   "ask_ok": 219,
+   "forbidden_caught": 40280
+  }
+ },
+ "combos": {
+  "34d19d5": {
+   "covered": 114,
+   "failing": 0,
+   "failingList": []
+  },
+  "2f38ac3": {
+   "covered": 114,
+   "failing": 0,
+   "failingList": []
+  }
+ },
+ "vs_2f38ac3": {
+  "rows_compared": 40748,
+  "rows_missing": 0,
+  "rows_only_in_old": 0,
+  "category_changed": 0,
+  "identical_got": 35105,
+  "got_text_differs": 5643,
+  "violation_reason_differences": {
+   "added:missing": 4722,
+   "added:position": 921,
+   "removed:any": 0,
+   "ask_reason_changed": 0
+  },
+  "note": "Every row whose text differs is a forbidden candidate that was already caught at 2f38ac3 and is now caught with an additional reason (missing = an explicitly requested removal/presence not done; position = a requested position not reached). No row changed category; no ask reason changed."
+ }
+}

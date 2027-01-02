@@ -1,0 +1,238 @@
+     × heading（en）「Keep the heading unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 39ms
+     × heading（en）「Change everything except the heading.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 12ms
+     × heading（en）「Don't touch the heading; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 11ms
+     × heading（ja）「見出しは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 14ms
+     × heading（ja）「見出し以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × heading（ja）「見出しはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × heading（ko）「제목은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 14ms
+     × heading（ko）「제목 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × heading（ko）「제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × subheading（en）「Keep the subheading unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × subheading（en）「Change everything except the subheading.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × subheading（en）「Don't touch the subheading; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × subheading（ja）「小見出しは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × subheading（ja）「小見出し以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × subheading（ja）「小見出しはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × subheading（ko）「부제목은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × subheading（ko）「부제목 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 13ms
+     × subheading（ko）「부제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × body（en）「Keep the body text unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 11ms
+     × body（en）「Change everything except the body text.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 12ms
+     × body（en）「Don't touch the body text; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 13ms
+     × body（ja）「本文は変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 12ms
+     × body（ja）「本文以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × body（ja）「本文はそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × body（ko）「본문은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 13ms
+     × body（ko）「본문 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × body（ko）「본문은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × ctaLabel（en）「Keep the button label unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 13ms
+     × ctaLabel（en）「Change everything except the button label.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × ctaLabel（en）「Don't touch the button label; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × ctaLabel（ja）「ボタンの文言は変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × ctaLabel（ja）「ボタンの文言以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 12ms
+     × ctaLabel（ja）「ボタンの文言はそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × ctaLabel（ko）「버튼 문구는 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × ctaLabel（ko）「버튼 문구 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × ctaLabel（ko）「버튼 문구는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 12ms
+     × ctaAction（en）「Keep the button link unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × ctaAction（en）「Change everything except the button link.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × ctaAction（en）「Don't touch the button link; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × ctaAction（ja）「ボタンのリンク先は変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × ctaAction（ja）「ボタンのリンク先以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × ctaAction（ja）「ボタンのリンク先はそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × ctaAction（ko）「버튼 링크는 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × ctaAction（ko）「버튼 링크 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 11ms
+     × ctaAction（ko）「버튼 링크는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × items（en）「Keep the items unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × items（en）「Change everything except the items.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × items（en）「Don't touch the items; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × items（ja）「項目は変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × items（ja）「項目以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × items（ja）「項目はそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 11ms
+     × items（ko）「항목은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 9ms
+     × items（ko）「항목 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × items（ko）「항목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 10ms
+     × image（en）「Keep the images unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × image（en）「Change everything except the images.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × image（en）「Don't touch the images; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × image（ja）「画像は変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × image（ja）「画像以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × image（ja）「画像はそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × image（ko）「이미지는 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × image（ko）「이미지 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × image（ko）「이미지는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × layout（en）「Keep the layout unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × layout（en）「Change everything except the layout.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × layout（en）「Don't touch the layout; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × layout（ja）「レイアウトは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × layout（ja）「レイアウト以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × layout（ja）「レイアウトはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × layout（ko）「레이아웃은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × layout（ko）「레이아웃 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × layout（ko）「레이아웃은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × scene（en）「Keep the 3D scene unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × scene（en）「Change everything except the 3D scene.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × scene（en）「Don't touch the 3D scene; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × scene（ja）「3Dは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × scene（ja）「3D以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × scene（ja）「3Dはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × scene（ko）「3D 연출은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × scene（ko）「3D 연출 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × scene（ko）「3D 연출은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × form（en）「Keep the form unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × form（en）「Change everything except the form.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × form（en）「Don't touch the form; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × form（ja）「フォームは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × form（ja）「フォーム以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × form（ja）「フォームはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × form（ko）「양식은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × form（ko）「양식 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × form（ko）「양식은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × pageTitle（en）「Keep the page titles unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × pageTitle（en）「Change everything except the page titles.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（en）「Don't touch the page titles; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（ja）「ページのタイトルは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（ja）「ページのタイトル以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（ja）「ページのタイトルはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（ko）「페이지 제목은 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（ko）「페이지 제목 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × pageTitle（ko）「페이지 제목은 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × navigation（en）「Keep the menu unchanged and redesign everything else.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × navigation（en）「Change everything except the menu.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × navigation（en）「Don't touch the menu; update the rest of the site.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × navigation（ja）「メニューは変えないで、ほかは自由に変えてください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 7ms
+     × navigation（ja）「メニュー以外を全部変えて。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 8ms
+     × navigation（ja）「メニューはそのままにして、残りを作り直してください。」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × navigation（ko）「메뉴는 그대로 두고 나머지는 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × navigation（ko）「메뉴 말고 전부 바꿔 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 5ms
+     × navigation（ko）「메뉴는 수정 금지입니다. 다른 부분은 새로 만들어 주세요.」：守る値が変わった ⇔ 契約の違反（壊す変異を見逃さず、壊さない変異は通す） 6ms
+     × heading（en）「Redesign everything. The heading is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × heading（en）「Refresh the whole site; the heading matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × heading（ja）「全体を作り直して。見出しは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × heading（ja）「全部いい感じにして。見出しは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × heading（ko）「전체를 새로 만들어 주세요. 제목은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × heading（ko）「전부 바꿔 주세요. 제목은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × subheading（en）「Redesign everything. The subheading is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × subheading（en）「Refresh the whole site; the subheading matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × subheading（ja）「全体を作り直して。小見出しは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × subheading（ja）「全部いい感じにして。小見出しは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × subheading（ko）「전체를 새로 만들어 주세요. 부제목은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × subheading（ko）「전부 바꿔 주세요. 부제목은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × body（en）「Redesign everything. The body text is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × body（en）「Refresh the whole site; the body text matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × body（ja）「全体を作り直して。本文は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × body（ja）「全部いい感じにして。本文は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × body（ko）「전체를 새로 만들어 주세요. 본문은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × body（ko）「전부 바꿔 주세요. 본문은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × ctaLabel（en）「Redesign everything. The button label is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × ctaLabel（en）「Refresh the whole site; the button label matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × ctaLabel（ja）「全体を作り直して。ボタンの文言は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × ctaLabel（ja）「全部いい感じにして。ボタンの文言は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × ctaLabel（ko）「전체를 새로 만들어 주세요. 버튼 문구는 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × ctaLabel（ko）「전부 바꿔 주세요. 버튼 문구는 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × ctaAction（en）「Redesign everything. The button link is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × ctaAction（en）「Refresh the whole site; the button link matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × ctaAction（ja）「全体を作り直して。ボタンのリンク先は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × ctaAction（ja）「全部いい感じにして。ボタンのリンク先は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × ctaAction（ko）「전체를 새로 만들어 주세요. 버튼 링크는 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × ctaAction（ko）「전부 바꿔 주세요. 버튼 링크는 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × items（en）「Redesign everything. The items is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × items（en）「Refresh the whole site; the items matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × items（ja）「全体を作り直して。項目は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × items（ja）「全部いい感じにして。項目は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × items（ko）「전체를 새로 만들어 주세요. 항목은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × items（ko）「전부 바꿔 주세요. 항목은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × image（en）「Redesign everything. The images is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × image（en）「Refresh the whole site; the images matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × image（ja）「全体を作り直して。画像は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × image（ja）「全部いい感じにして。画像は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × image（ko）「전체를 새로 만들어 주세요. 이미지는 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × image（ko）「전부 바꿔 주세요. 이미지는 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × theme（en）「Redesign everything. The colors is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 1ms
+     × theme（en）「Refresh the whole site; the colors matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 1ms
+     × theme（ja）「全体を作り直して。色は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 1ms
+     × theme（ja）「全部いい感じにして。色は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × theme（ko）「전체를 새로 만들어 주세요. 색상은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 1ms
+     × theme（ko）「전부 바꿔 주세요. 색상은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 1ms
+     × layout（en）「Redesign everything. The layout is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × layout（en）「Refresh the whole site; the layout matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × layout（ja）「全体を作り直して。レイアウトは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × layout（ja）「全部いい感じにして。レイアウトは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × layout（ko）「전체를 새로 만들어 주세요. 레이아웃은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × layout（ko）「전부 바꿔 주세요. 레이아웃은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × scene（en）「Redesign everything. The 3D scene is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × scene（en）「Refresh the whole site; the 3D scene matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × scene（ja）「全体を作り直して。3Dは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × scene（ja）「全部いい感じにして。3Dは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × scene（ko）「전체를 새로 만들어 주세요. 3D 연출은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × scene（ko）「전부 바꿔 주세요. 3D 연출은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × form（en）「Redesign everything. The form is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × form（en）「Refresh the whole site; the form matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × form（ja）「全体を作り直して。フォームは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × form（ja）「全部いい感じにして。フォームは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × form（ko）「전체를 새로 만들어 주세요. 양식은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × form（ko）「전부 바꿔 주세요. 양식은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 5ms
+     × pageTitle（en）「Redesign everything. The page titles is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × pageTitle（en）「Refresh the whole site; the page titles matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × pageTitle（ja）「全体を作り直して。ページのタイトルは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × pageTitle（ja）「全部いい感じにして。ページのタイトルは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 1ms
+     × pageTitle（ko）「전체를 새로 만들어 주세요. 페이지 제목은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × pageTitle（ko）「전부 바꿔 주세요. 페이지 제목은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × navigation（en）「Redesign everything. The menu is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × navigation（en）「Refresh the whole site; the menu matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × navigation（ja）「全体を作り直して。メニューは聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × navigation（ja）「全部いい感じにして。メニューは大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × navigation（ko）「전체를 새로 만들어 주세요. 메뉴는 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × navigation（ko）「전부 바꿔 주세요. 메뉴는 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × features（en）「Redesign everything. The features section is sacred.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 4ms
+     × features（en）「Refresh the whole site; the features section matters a lot to us.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × features（ja）「全体を作り直して。特長は聖域です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × features（ja）「全部いい感じにして。特長は大事です。」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × features（ko）「전체를 새로 만들어 주세요. 특징은 성역입니다.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 3ms
+     × features（ko）「전부 바꿔 주세요. 특징은 중요해요.」：確かめる、または、その項目の値を変える変異をすべて違反にする契約 2ms
+     × 「Only make it brighter」（en）→ unresolved_exclusive 3ms
+     × 「Just make it pop.」（en）→ unresolved_exclusive 0ms
+     × 「明るくするだけでいいです」（ja）→ unresolved_exclusive 0ms
+     × 「少しだけ良くして」（ja）→ unresolved_exclusive 0ms
+     × 「밝게만 해 주세요」（ko）→ unresolved_exclusive 0ms
+     × 「조금만 고쳐 주세요」（ko）→ unresolved_exclusive 0ms
+     × 「Change only the 3D glow」（en）→ subfield_unresolved 0ms
+     × 「3Dの光り方だけ変えて」（ja）→ subfield_unresolved 0ms
+     × 「3D 빛만 바꿔 주세요」（ko）→ subfield_unresolved 0ms
+     × 「Only change the item titles」（en）→ subfield_unresolved 0ms
+     × 「Keep the price unchanged and change the heading to "New Light"」（en）→ protect_unsupported 1ms
+     × 「価格は変えないで、見出しを「新しい光」にして」（ja）→ protect_unsupported 1ms
+     × 「Change the submit button label to "Send", keep the form unchanged」（en）→ protect_conflict 1ms
+     × 「見出しは変えないで、「私たちについて」の部品を削除して」（ja）→ protect_conflict 1ms
+     × 「Change only the 3D rotation speed」 1ms
+     × 「3Dの回転の速さだけ変えて」 1ms
+     × 「3D 회전 속도만 바꿔 주세요」 1ms
+     × 「Make the 3D spin slower, nothing else」 1ms
+     × 「3Dの回転だけ遅くして」 1ms
+     × 「Only move the 3D camera closer」 1ms
+     × 「カメラの距離だけ変えて」 0ms
+     × 「카메라 거리만 바꿔 주세요」 0ms
+     × 「Only make the 3D lighting brighter」 1ms
+     × 「3Dの照明の明るさだけ上げて」 1ms
+     × 「3D 조명 밝기만 올려 주세요」 0ms
+     × 「Change only the heading font」 0ms
+     × 「見出しのフォントだけ変えて」 0ms
+     × 「제목 글꼴만 바꿔 주세요」 0ms
+     × 「Change only the background color」 0ms
+     × 「背景色だけ変えて」 0ms
+     × 「배경색만 바꿔 주세요」 0ms
+     × 「Change only the success message to "Thanks!"」 1ms
+     × 「送信後の文だけ「Thanks!」に変えて」 0ms
+     × 「완료 메시지만 "Thanks!"로 바꿔 주세요」 0ms
+     × 「Change only the order of the feature items」（page:pg_home000001）：部品が 1 つに決まらなければ確かめる 0ms
+     × 「メニューの並びだけ変えて」（site）：部品が 1 つに決まらなければ確かめる 0ms
+     × 「배치만 바꿔 주세요」（page:pg_home000001）：部品が 1 つに決まらなければ確かめる 0ms
+     × 「Change only the heading to Design and Color」：文言どおりだけ通す 1ms
+     × 「Change the heading to Design and Color. Nothing else should change.」：文言どおりだけ通す 1ms
+     × 「Change the heading to Design and Color」：区切りが 2 通りに読めれば確かめる（推論しない） 1ms
+     × 「Change only the heading to Design and the color」：区切りが 2 通りに読めれば確かめる（推論しない） 1ms
+     × 「Change the button label to Shop and Design」：区切りが 2 通りに読めれば確かめる（推論しない） 0ms
+     × 指定に見出しが入っていても、見出しを守る依頼なら見出しの変更は通さない（ほかの指定の項目は通す） 4ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 235 ⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed (1)
+      Tests  235 failed | 29 passed (264)

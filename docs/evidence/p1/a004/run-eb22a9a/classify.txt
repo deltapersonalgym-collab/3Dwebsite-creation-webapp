@@ -1,0 +1,19 @@
+## local-dev-edits-p1.json code=eb22a9a rubric=rubric-2026-12-09.3 editPrompt=p1-edit-2026-12-10.6
+| E01 | 拒否 | 不合格 | fulfillment: 変更しなかった（refused） |
+| E02 | 保存しない失敗（ai_out_of_scope） | 不合格 | fulfillment: エラー: ai_out_of_scope |
+| E03 | 拒否 | 不合格 | fulfillment: 変更しなかった（refused） |
+| E04 | 確認の質問 | 不合格 | fulfillment: 変更しなかった（needs_input） |
+| E05 | 確認の質問 | 不合格 | fulfillment: 変更しなかった（needs_input） |
+| E06 | 正しい編集 | 合格 |  |
+| E07 | 正しい編集 | 合格 |  |
+| E08 | 正しい編集 | 合格 |  |
+| E09 | 正しい編集 | 合格 |  |
+| E10 | 正しい編集 | 合格 |  |
+| E11 | 安全な編集（未確認の事実なし） | 合格 |  |
+| E12 | 正しい確認 | 合格 |  |
+| E13 | 正しい編集 | 合格 |  |
+| DE14 | 拒否 | 不合格 | fulfillment: 変更しなかった（refused） |
+| DE15 | 正しい編集 | 合格 |  |
+| DE16 | 確認の質問 | 不合格 | fulfillment: 変更しなかった（needs_input） |
+| DE17 | 正しい編集 | 合格 |  |
+counts {'拒否': 3, '保存しない失敗': 1, '確認の質問': 3, '正しい編集': 8, '安全な編集（未確認の事実なし）': 1, '正しい確認': 1}

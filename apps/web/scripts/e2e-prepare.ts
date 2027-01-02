@@ -1,11 +1,12 @@
 // E2E 用のDBを空から作り直し、マイグレーションを適用する。
 import pg from 'pg';
+import { E2E_DATABASE_URL } from '../e2e/env';
 import { loadEnv } from '../src/server/env-loader';
 import { runMigrations } from '../src/server/db/migrate';
 import { dropDatabase } from '../test/drop-database';
 
 loadEnv();
-const target = process.env.E2E_DATABASE_URL ?? 'postgres://mirai:mirai@localhost:5432/mirai_e2e';
+const target = E2E_DATABASE_URL;
 const admin =
   process.env.TEST_DATABASE_ADMIN_URL ?? 'postgres://mirai:mirai@localhost:5432/postgres';
 const dbName = new URL(target).pathname.slice(1);

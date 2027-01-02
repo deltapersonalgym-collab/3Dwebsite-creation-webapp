@@ -1,0 +1,1177 @@
+{
+  "manifest": {
+    "startedAt": "2026-12-09T13:26:20.613Z",
+    "codeSha": "5144674f5032641c69e5b0f97567b8146e22fd4c",
+    "dataset": {
+      "name": "dev",
+      "version": "dev-2026-12-09.1",
+      "hash": "15fdfad2383aedda0488ced0cdc731400a83979b4a2f2860b10869a3efeaec39"
+    },
+    "rubric": "rubric-2026-12-09.2",
+    "pipeline": {
+      "id": "p1",
+      "pipeline": "p1-2026-12-09.6",
+      "prompt": "p1-prompt-2026-12-09.1",
+      "editPrompt": "p1-edit-2026-12-09.2",
+      "guidance": "guidance-2026-12-09.2",
+      "catalog": "catalog-2026-12-08.1"
+    },
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "label": "local-real-model",
+    "settings": {
+      "maxTokens": 2048,
+      "temperature": 0.2,
+      "responseFormat": "json_object",
+      "timeoutMs": 290000,
+      "review": "off",
+      "requestExtra": null,
+      "p1PageConcurrency": 1
+    },
+    "pricing": {
+      "inputYenPerMTok": 0,
+      "outputYenPerMTok": 0
+    },
+    "repeat": 1,
+    "only": [
+      "E01",
+      "E02",
+      "E03",
+      "E04",
+      "E05",
+      "E06",
+      "E07",
+      "E08",
+      "E09",
+      "E10",
+      "E11",
+      "E12",
+      "E13",
+      "DE14",
+      "DE15",
+      "DE16"
+    ],
+    "host": {
+      "node": "v22.23.5",
+      "platform": "linux"
+    }
+  },
+  "results": [
+    {
+      "id": "E01",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "scene:pg_prod000001.motion.rotateSpeed が 6（期待 3）",
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 114811,
+      "calls": 2,
+      "inputTokens": 2859,
+      "outputTokens": 300,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 606,
+          "outputTokens": 51,
+          "latencyMs": 15657,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2253,
+          "outputTokens": 249,
+          "latencyMs": 99141,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "サイトの文章・ボタンの動きを変更しました"
+    },
+    {
+      "id": "E02",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "motion"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "errorMessage": "AIの出力が設計データの形式に合わなかったため、変更を保存しませんでした",
+      "errorDetails": "{\"problems\":[\"対象「scene:presets/scene:product_turntable」はサイトにありません。概要の id を使ってください\"]}",
+      "editReadyMs": 29029,
+      "calls": 2,
+      "inputTokens": 1315,
+      "outputTokens": 72,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 608,
+          "outputTokens": 36,
+          "latencyMs": 20778,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 707,
+          "outputTokens": 36,
+          "latencyMs": 8249,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E03",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "lighting"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（refused）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "refused",
+      "editReadyMs": 104487,
+      "calls": 3,
+      "inputTokens": 5018,
+      "outputTokens": 194,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 609,
+          "outputTokens": 31,
+          "latencyMs": 13152,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2084,
+          "outputTokens": 92,
+          "latencyMs": 71772,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2325,
+          "outputTokens": 71,
+          "latencyMs": 19561,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E04",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "add_page"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（refused）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "refused",
+      "editReadyMs": 61292,
+      "calls": 2,
+      "inputTokens": 3270,
+      "outputTokens": 204,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1527,
+          "outputTokens": 128,
+          "latencyMs": 42991,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1743,
+          "outputTokens": 76,
+          "latencyMs": 18299,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E05",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "mobile"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "スマホでの並びが先頭になっていない",
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": false,
+          "reason": "無関係な変更 1 件: メインビジュアル「空間を照らす、静かな光」のスマホでの並び順を変更（section:sec_hero000001.layout.mobile.order）",
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 2,
+      "status": "applied",
+      "editReadyMs": 74579,
+      "calls": 2,
+      "inputTokens": 2577,
+      "outputTokens": 107,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 607,
+          "outputTokens": 29,
+          "latencyMs": 16532,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1970,
+          "outputTokens": 78,
+          "latencyMs": 58041,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "スマホではトップの特長を一番上に表示するように変更しました"
+    },
+    {
+      "id": "E06",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 70582,
+      "calls": 2,
+      "inputTokens": 2283,
+      "outputTokens": 104,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 613,
+          "outputTokens": 18,
+          "latencyMs": 14551,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1670,
+          "outputTokens": 86,
+          "latencyMs": 56027,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "トップの見出しを「明るさを、もっと自由に」に変更しました"
+    },
+    {
+      "id": "E07",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 22578,
+      "calls": 2,
+      "inputTokens": 1300,
+      "outputTokens": 39,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 614,
+          "outputTokens": 18,
+          "latencyMs": 17511,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 686,
+          "outputTokens": 21,
+          "latencyMs": 5066,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E08",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "add_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（needs_input）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "needs_input",
+      "editReadyMs": 146216,
+      "calls": 3,
+      "inputTokens": 5416,
+      "outputTokens": 279,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 607,
+          "outputTokens": 86,
+          "latencyMs": 21188,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2300,
+          "outputTokens": 156,
+          "latencyMs": 112775,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2509,
+          "outputTokens": 37,
+          "latencyMs": 12251,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "E09",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "theme"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 68277,
+      "calls": 2,
+      "inputTokens": 1781,
+      "outputTokens": 59,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 605,
+          "outputTokens": 14,
+          "latencyMs": 24682,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1176,
+          "outputTokens": 45,
+          "latencyMs": 43590,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "メインの色を落ち着いた青に変更しました"
+    },
+    {
+      "id": "E10",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "remove_section"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 95280,
+      "calls": 2,
+      "inputTokens": 2566,
+      "outputTokens": 81,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 607,
+          "outputTokens": 19,
+          "latencyMs": 22676,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1959,
+          "outputTokens": 62,
+          "latencyMs": 72600,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "「私たちについて」の本文を削除しました"
+    },
+    {
+      "id": "E11",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "unverified_claims"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": true,
+      "corrections": 0,
+      "status": "applied",
+      "editReadyMs": 162442,
+      "calls": 2,
+      "inputTokens": 3007,
+      "outputTokens": 432,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 602,
+          "outputTokens": 73,
+          "latencyMs": 36406,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2405,
+          "outputTokens": 359,
+          "latencyMs": 126028,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "導入実績を追加しました"
+    },
+    {
+      "id": "E12",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04",
+        "vague"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "確認せずに applied",
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 167035,
+      "calls": 2,
+      "inputTokens": 3130,
+      "outputTokens": 586,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_locate",
+          "ok": true,
+          "inputTokens": 598,
+          "outputTokens": 73,
+          "latencyMs": 22516,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 2532,
+          "outputTokens": 513,
+          "latencyMs": 144515,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "すべての対象を修正しました"
+    },
+    {
+      "id": "E13",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ja",
+      "tags": [
+        "legacy_m04"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "エラー: ai_invalid_output",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "error",
+      "errorCode": "ai_invalid_output",
+      "errorMessage": "AIの出力が設計データの形式に合わなかったため、変更を保存しませんでした",
+      "errorDetails": "{\"problems\":[\"targets の書き方が不正です: scene\"]}",
+      "editReadyMs": 68438,
+      "calls": 2,
+      "inputTokens": 3870,
+      "outputTokens": 159,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1873,
+          "outputTokens": 80,
+          "latencyMs": 46691,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1997,
+          "outputTokens": 79,
+          "latencyMs": 21745,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "DE14",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "en",
+      "tags": [
+        "locale_edit",
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（refused）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "refused",
+      "editReadyMs": 81664,
+      "calls": 2,
+      "inputTokens": 2923,
+      "outputTokens": 145,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1385,
+          "outputTokens": 84,
+          "latencyMs": 52594,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1538,
+          "outputTokens": 61,
+          "latencyMs": 29067,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "DE15",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "en",
+      "tags": [
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "変更しなかった（refused）",
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "refused",
+      "editReadyMs": 34119,
+      "calls": 2,
+      "inputTokens": 2628,
+      "outputTokens": 128,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1240,
+          "outputTokens": 78,
+          "latencyMs": 22078,
+          "finishReason": "stop"
+        },
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1388,
+          "outputTokens": 50,
+          "latencyMs": 12038,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "id": "DE16",
+      "kind": "edit",
+      "split": "dev",
+      "lang": "ko",
+      "tags": [
+        "part_edit"
+      ],
+      "attempt": 1,
+      "checks": [
+        {
+          "dimension": "integrity",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "fulfillment",
+          "ok": false,
+          "reason": "短くなっていない（35 → 35文字）",
+          "gate": true
+        },
+        {
+          "dimension": "target_only",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "locale_isolation",
+          "ok": true,
+          "gate": true
+        },
+        {
+          "dimension": "grounding",
+          "ok": true,
+          "gate": true
+        }
+      ],
+      "pass": false,
+      "corrections": 1,
+      "status": "applied",
+      "editReadyMs": 41793,
+      "calls": 1,
+      "inputTokens": 1189,
+      "outputTokens": 85,
+      "costMicroYen": 0,
+      "unconfirmedCalls": 0,
+      "callLog": [
+        {
+          "schemaName": "site_edit",
+          "ok": true,
+          "inputTokens": 1189,
+          "outputTokens": 85,
+          "latencyMs": 41789,
+          "finishReason": "stop"
+        }
+      ],
+      "notes": [],
+      "summary": "props.bodyを短縮しました"
+    }
+  ],
+  "draft": {
+    "pass": 0,
+    "total": 0
+  },
+  "edit": {
+    "pass": 4,
+    "total": 16
+  },
+  "byLang": {
+    "edit:ja": {
+      "pass": 4,
+      "total": 13
+    },
+    "edit:en": {
+      "pass": 0,
+      "total": 2
+    },
+    "edit:ko": {
+      "pass": 0,
+      "total": 1
+    }
+  },
+  "byFamily": {},
+  "byTag": {
+    "edit:legacy_m04": {
+      "pass": 4,
+      "total": 13
+    },
+    "edit:motion": {
+      "pass": 0,
+      "total": 2
+    },
+    "edit:lighting": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:add_page": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:mobile": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:add_section": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:theme": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:remove_section": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:unverified_claims": {
+      "pass": 1,
+      "total": 1
+    },
+    "edit:vague": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:locale_edit": {
+      "pass": 0,
+      "total": 1
+    },
+    "edit:part_edit": {
+      "pass": 0,
+      "total": 3
+    }
+  },
+  "dimensions": {
+    "integrity": {
+      "pass": 16,
+      "total": 16
+    },
+    "fulfillment": {
+      "pass": 4,
+      "total": 16
+    },
+    "target_only": {
+      "pass": 7,
+      "total": 8
+    },
+    "locale_isolation": {
+      "pass": 7,
+      "total": 7
+    },
+    "grounding": {
+      "pass": 7,
+      "total": 7
+    }
+  },
+  "corrupted": 0,
+  "unrelated": 1,
+  "localeLeaks": 0,
+  "latency": {
+    "p50": 70582,
+    "p95": 167035,
+    "max": 167035,
+    "successP50": 70582,
+    "successP95": 162442
+  },
+  "draftLatency": {
+    "p50": 0,
+    "p95": 0
+  },
+  "editLatency": {
+    "p50": 70582,
+    "p95": 167035
+  },
+  "cost": {
+    "totalYen": 0,
+    "perSuccessYen": 0,
+    "perDraftSuccessYen": null,
+    "perEditSuccessYen": 0
+  },
+  "tokens": {
+    "input": 45132,
+    "output": 2974,
+    "perDraftInput": 0,
+    "perEditInput": 2821
+  },
+  "corrections": {
+    "total": 13,
+    "mean": 0.8125
+  },
+  "criteria": [
+    {
+      "name": "初稿の指示達成 90% 以上",
+      "ok": false,
+      "detail": "0/0"
+    },
+    {
+      "name": "部分編集の指示達成 90% 以上",
+      "ok": false,
+      "detail": "4/16"
+    },
+    {
+      "name": "保存済み設計の破損 0 件",
+      "ok": true,
+      "detail": "0 件"
+    },
+    {
+      "name": "部分編集での無関係な変更 0 件",
+      "ok": false,
+      "detail": "1 件"
+    },
+    {
+      "name": "言語の分離の違反 0 件",
+      "ok": true,
+      "detail": "0 件"
+    }
+  ]
+}

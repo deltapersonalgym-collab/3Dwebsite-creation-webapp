@@ -2,7 +2,7 @@
  * 成果（M06）。期間ごとに、流入・閲覧（サイト内計測）、フォームの受信と送信の状況、検索データを
  * 取得元とともに示し、「実測」「データなし」「未接続」を区別する。改善案は根拠のデータと期間を持つ。
  */
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   emailOutbox,
@@ -14,8 +14,9 @@ import {
   type AnalyticsMode,
   type AnalyticsSettings,
 } from '../db/schema';
-import { AppError, notFound } from '../errors';
-import { SOURCE_LABELS, type SourceKind } from '../analytics/collect';
+import { notFound } from '../errors';
+import { refusal } from '../i18n-errors';
+import { OTHER_REFERRERS, SOURCE_LABELS, type SourceKind } from '../analytics/collect';
 import {
   buildProposals,
   withEditedText,
@@ -24,7 +25,7 @@ import {
   type SearchMetrics,
 } from '../insights/proposals';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import { isUuid, liveManifest, loadDocument } from './publications';
 import {
   ensureSearchFresh,
@@ -48,7 +49,8 @@ export interface InsightsView {
     pageviews: number;
     entrances: number;
     bySource: { source: SourceKind; label: string; entrances: number }[];
-    byReferrer: { host: string; source: SourceKind; entrances: number }[];
+    /** The first ten. `host: null` has the sum of all others */
+    byReferrer: { host: string | null; entrances: number }[];
     byPage: { path: string; title: string | null; pageviews: number; entrances: number }[];
     byDevice: { device: string; pageviews: number }[];
   };
@@ -88,7 +90,10 @@ export async function getInsights(
   requirePermission(ctx, 'site.view');
   if (!isUuid(siteId)) throw notFound('サイト');
   const period = periodOf(days);
-  const jstDate = sql`(${formSubmissions.createdAt} at time zone 'Asia/Tokyo')::date`;
+  // The column is compared as it is, so that the index on (site_id, created_at) can be used
+  const jstStart = (day: SQL) => sql`(${day})::timestamp at time zone 'Asia/Tokyo'`;
+  const receivedInPeriod = sql`${formSubmissions.createdAt} >= ${jstStart(sql`${period.start}::date`)}
+    and ${formSubmissions.createdAt} < ${jstStart(sql`${period.end}::date + 1`)}`;
 
   const data = await inOrg(ctx, async (tx) => {
     const [site] = await tx
@@ -127,12 +132,7 @@ export async function getInsights(
         dup: sql<number>`coalesce(sum(${formSubmissions.duplicateCount}), 0)::int`,
       })
       .from(formSubmissions)
-      .where(
-        and(
-          eq(formSubmissions.siteId, siteId),
-          sql`${jstDate} between ${period.start}::date and ${period.end}::date`,
-        ),
-      )
+      .where(and(eq(formSubmissions.siteId, siteId), receivedInPeriod))
       .groupBy(formSubmissions.sectionId, formSubmissions.formHeading);
     // メールは送信の依頼で配送が「送信済み」になるため、実際の送信の結果（email_outbox）と合わせて数える
     const deliveries = await tx
@@ -146,13 +146,14 @@ export async function getInsights(
       .leftJoin(emailOutbox, eq(emailOutbox.id, formDeliveries.outboxId))
       .where(
         and(
+          eq(formSubmissions.siteId, siteId),
           eq(formDeliveries.siteId, siteId),
-          sql`${jstDate} between ${period.start}::date and ${period.end}::date`,
+          receivedInPeriod,
         ),
       )
       .groupBy(formDeliveries.status, emailOutbox.status);
     const conn = await loadConnection(tx, siteId);
-    await ensureSearchFresh(tx, ctx.orgId, conn);
+    if (!site.archivedAt) await ensureSearchFresh(tx, ctx.orgId, conn);
     const searchRows =
       conn?.status === 'connected'
         ? await tx
@@ -189,7 +190,7 @@ export async function getInsights(
   );
   const byPage = new Map<string, PageMetrics>();
   const bySource = new Map<SourceKind, number>();
-  const byReferrer = new Map<string, { source: SourceKind; entrances: number }>();
+  const byReferrer = new Map<string, number>();
   const byDevice = new Map<string, number>();
   let pageviews = 0;
   let entrances = 0;
@@ -202,13 +203,18 @@ export async function getInsights(
     byPage.set(r.path, p);
     const source = r.source as SourceKind;
     if (r.entrances > 0) bySource.set(source, (bySource.get(source) ?? 0) + r.entrances);
-    if (r.refHost && r.entrances > 0) {
-      const ref = byReferrer.get(r.refHost) ?? { source, entrances: 0 };
-      ref.entrances += r.entrances;
-      byReferrer.set(r.refHost, ref);
-    }
+    if (r.refHost && r.entrances > 0)
+      byReferrer.set(r.refHost, (byReferrer.get(r.refHost) ?? 0) + r.entrances);
     byDevice.set(r.device, (byDevice.get(r.device) ?? 0) + r.pageviews);
   }
+  const other = byReferrer.get(OTHER_REFERRERS) ?? 0;
+  byReferrer.delete(OTHER_REFERRERS);
+  const named = [...byReferrer].sort((a, b) => b[1] - a[1]);
+  const rest = named.slice(10).reduce((sum, [, n]) => sum + n, other);
+  const referrers: InsightsView['analytics']['byReferrer'] = named
+    .slice(0, 10)
+    .map(([host, entrances]) => ({ host, entrances }));
+  if (rest > 0) referrers.push({ host: null, entrances: rest });
   const analyticsState: DataState =
     pageviews > 0 ? 'measured' : settings.mode === 'off' ? 'not_connected' : 'no_data';
 
@@ -279,10 +285,7 @@ export async function getInsights(
       bySource: [...bySource]
         .map(([source, n]) => ({ source, label: SOURCE_LABELS[source] ?? source, entrances: n }))
         .sort((a, b) => b.entrances - a.entrances),
-      byReferrer: [...byReferrer]
-        .map(([host, v]) => ({ host, ...v }))
-        .sort((a, b) => b.entrances - a.entrances)
-        .slice(0, 10),
+      byReferrer: referrers,
       byPage: [...byPage]
         .map(([path, v]) => ({ path, title: titles.get(path) ?? null, ...v }))
         .sort((a, b) => b.pageviews - a.pageviews)
@@ -329,14 +332,8 @@ export async function updateAnalyticsSettings(
 ): Promise<AnalyticsSettings> {
   requirePermission(ctx, 'analytics.manage');
   const { mode } = SettingsInput.parse(raw);
-  if (!isUuid(siteId)) throw notFound('サイト');
   return inOrg(ctx, async (tx) => {
-    const [site] = await tx
-      .select()
-      .from(sites)
-      .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-      .for('update');
-    if (!site) throw notFound('サイト');
+    const site = await lockSite(tx, ctx, siteId, { evenArchived: mode === 'off' });
     const before = site.analyticsSettings;
     const now = new Date().toISOString();
     const settings: AnalyticsSettings = {
@@ -385,25 +382,10 @@ export async function applyProposal(
   const input = ApplyInput.parse(raw);
   const view = await getInsights(ctx, siteId, input.days);
   const proposal = view.proposals.find((p) => p.id === input.proposalId);
-  if (!proposal)
-    throw new AppError(
-      409,
-      'proposal_outdated',
-      'この改善案は最新のデータ・下書きでは当てはまりません。画面を更新してください',
-    );
-  if (!proposal.ops)
-    throw new AppError(
-      400,
-      'proposal_not_applicable',
-      'この改善案は設定の確認です（下書きに適用する変更はありません）',
-    );
+  if (!proposal) throw refusal(409, 'proposal_outdated');
+  if (!proposal.ops) throw refusal(400, 'proposal_not_applicable');
   const ops = withEditedText(proposal, { title: input.title, description: input.description });
-  if (!ops)
-    throw new AppError(
-      400,
-      'proposal_unchanged',
-      'タイトルか説明文を書き換えてから適用してください',
-    );
+  if (!ops) throw refusal(400, 'proposal_unchanged');
   const result = await applyEdit(
     ctx,
     siteId,

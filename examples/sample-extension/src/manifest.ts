@@ -4,7 +4,11 @@
  * - 1.0.0：公開ページにカレンダーのブロックを出し、公開されたら公開ページの一覧を受け取る
  * - 1.1.0：確認済みの事業情報から「営業時間」を読み、カレンダーの下に出す（facts.read を追加で求める）
  */
-import { compareVersions, defineManifest, type ExtensionManifestInput } from '@mirai/extension-sdk';
+import {
+  compareVersions,
+  defineManifest,
+  type ExtensionManifestInput,
+} from '@voxigon/extension-sdk';
 
 export const EXTENSION_ID = 'example.business-calendar';
 export const LATEST_VERSION = '1.1.0';

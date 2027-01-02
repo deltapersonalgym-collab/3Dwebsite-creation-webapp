@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { SiteDocument } from '@mirai/site-schema';
+import { validateDocument, type SiteDocument } from '@mirai/site-schema';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc, lightingFacts } from '../ai/fixtures';
@@ -22,7 +22,7 @@ import {
 } from './ai';
 import type { OrgContext } from './context';
 import { createFact, reviewFact } from './facts';
-import { applyEdit, createSite, getDraft, undoRevision } from './sites';
+import { applyEdit, createSite, getDraft, listRevisions, undoRevision } from './sites';
 
 const { db, close } = testDb();
 
@@ -105,6 +105,9 @@ async function ask(
   });
 }
 
+const BRIEF =
+  '店舗やオフィス向けのリング型LED照明「リングライト R1」を紹介し、資料請求につなげたい。';
+
 let owner: Awaited<ReturnType<typeof createOwner>>;
 let siteId: string;
 
@@ -132,7 +135,15 @@ beforeEach(async () => {
   siteId = s.site.id;
 });
 
-describe('初稿の生成（R01）', () => {
+describe('初稿の生成（R01）：P0 の手順（AI_DRAFT=pipeline）', () => {
+  beforeAll(() => {
+    process.env.AI_DRAFT = 'pipeline';
+    resetConfigForTests();
+  });
+  afterAll(() => {
+    delete process.env.AI_DRAFT;
+    resetConfigForTests();
+  });
   it('依頼文と事業情報から複数ページの下書きを作り、版・モデル・利用量を記録する', async () => {
     await addFacts(owner.ctx, siteId);
     const before = await getDraft(owner.ctx, siteId);
@@ -170,6 +181,161 @@ describe('初稿の生成（R01）', () => {
   });
 });
 
+describe('初稿の生成：見た目と構成を決めてから書く手順（既定）', () => {
+  /** Looks at the run while the model answers, as the studio does */
+  const watched = (at: string, look: () => Promise<void>) => () => {
+    const inner = new SimulatedProvider({ latencyMs: 0, timeoutMs: 2000 });
+    return Object.assign(Object.create(inner) as InferenceProvider, {
+      complete: async (request: CompletionRequest) => {
+        if (JSON.stringify(request.messages).includes(at)) await look();
+        return inner.complete(request);
+      },
+    });
+  };
+  const aiRevisions = async () =>
+    (await listRevisions(owner.ctx, siteId)).revisions.filter((r) => r.source === 'ai').length;
+
+  it('確認済みの事業情報で3Dのあるサイトを作り、途中の様子を返し、1つの版だけを残す', async () => {
+    await addFacts(owner.ctx, siteId);
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    const seen: Awaited<ReturnType<typeof getAiRun>>[] = [];
+    makeProvider = watched('【文章】', async () => {
+      seen.push(await getAiRun(owner.ctx, siteId, run.id));
+    });
+    await runJob();
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0]).toMatchObject({ status: 'running', progress: { step: 'write' } });
+    expect(seen[0]!.progress!.pages!.length).toBeGreaterThanOrEqual(2);
+    // What is shown while it grows is a site like any other
+    expect(validateDocument(seen[0]!.progress!.document)).toMatchObject({ ok: true });
+
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    expect(done).toMatchObject({
+      status: 'succeeded',
+      progress: null,
+      inputRevisionId: before.revision.id,
+      promptVersion: expect.stringMatching(/^design-/),
+      attempts: 1,
+    });
+    expect(done.usage.calls).toBeGreaterThanOrEqual(2);
+    expect(done.usage.costYen).toBeGreaterThan(0);
+    const after = await getDraft(owner.ctx, siteId);
+    expect(after.revision).toMatchObject({ id: done.resultRevisionId, source: 'ai' });
+    expect(await aiRevisions()).toBe(1);
+    expect(after.document.pages.length).toBeGreaterThanOrEqual(3);
+    expect(after.document.pages[0]!.scene!.objects!.length).toBeGreaterThan(0);
+    const text = JSON.stringify(after.document);
+    expect(text).toContain('39,800円');
+    expect(text).not.toContain('120社');
+  });
+
+  it('途中で中止したら、途中の様子も版も残さない', async () => {
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    makeProvider = watched('【文章】', async () => {
+      await cancelAiRun(owner.ctx, siteId, run.id);
+    });
+    await runJob();
+    expect(await getAiRun(owner.ctx, siteId, run.id)).toMatchObject({
+      status: 'cancelled',
+      progress: null,
+      resultRevisionId: null,
+    });
+    expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(before.revision.id);
+  });
+
+  it.each(['invalid_json', 'http_500'])(
+    'モデルが使える返事をしなければ（%s）、下書きを変えずに失敗を返す',
+    async (marker) => {
+      const before = await getDraft(owner.ctx, siteId);
+      const { run } = await ask(owner.ctx, siteId, {
+        kind: 'draft',
+        instruction: `${BRIEF} [[sim:${marker}]]`,
+      });
+      for (let i = 0; i < 5; i++) await runJob();
+      const done = await getAiRun(owner.ctx, siteId, run.id);
+      expect(done).toMatchObject({ status: 'failed', progress: null, resultRevisionId: null });
+      expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(before.revision.id);
+      expect(await aiRevisions()).toBe(0);
+    },
+  );
+});
+
+describe('会話で 3D と見た目を変える', () => {
+  const withoutSight = (doc: SiteDocument) => ({
+    ...doc,
+    theme: null,
+    pages: doc.pages.map(({ scene: _scene, ...page }) => ({
+      ...page,
+      sections: page.sections.map(({ style: _style, ...section }) => section),
+    })),
+  });
+  /** A site the AI has made, and a request about it. */
+  async function afterDraft(instruction: string, more: Record<string, unknown> = {}) {
+    await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    await runJob();
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, { kind: 'edit', instruction, ...more });
+    await runJob();
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    return { before, done, after: await getDraft(owner.ctx, siteId) };
+  }
+
+  it('「3Dをケーキに変えて」は 3D だけを変え、1つの版を残し、取り消せる', async () => {
+    const { before, done, after } = await afterDraft('3Dをケーキに変えて');
+    expect(done).toMatchObject({
+      status: 'succeeded',
+      summary: '3Dをケーキに変えました。',
+      promptVersion: expect.stringContaining('restyle-'),
+      usage: { calls: 1 },
+    });
+    expect(done.changes!.every((c) => c.scope === 'scene')).toBe(true);
+    expect(after.revision.number).toBe(before.revision.number + 1);
+    expect(after.document.theme).toEqual(before.document.theme);
+    expect(withoutSight(after.document)).toEqual(withoutSight(before.document));
+    expect(after.document.pages[0]!.scene!.objects!.map((o) => o.name)).toContain('下の段');
+
+    await undoRevision(owner.ctx, siteId, done.resultRevisionId!, {
+      baseRevisionId: after.revision.id,
+    });
+    expect((await getDraft(owner.ctx, siteId)).document).toEqual(before.document);
+  });
+
+  it('見た目を変えても、文章・リンク・ページ・フォームは変わらない', async () => {
+    const { before, after } = await afterDraft('サイト全体を暗くして、色は青に');
+    expect(after.document.theme.colors).not.toEqual(before.document.theme.colors);
+    expect(withoutSight(after.document)).toEqual(withoutSight(before.document));
+  });
+
+  it('3D と文章を一緒に頼んでも、1つの版になる', async () => {
+    const { before, done, after } = await afterDraft(
+      '3Dをケーキに変えて。トップページの見出しを「甘い朝」に変えて',
+    );
+    expect(done.status).toBe('succeeded');
+    expect(after.revision.number).toBe(before.revision.number + 1);
+    expect(after.document.pages[0]!.sections[0]!.props).toMatchObject({ heading: '甘い朝' });
+    expect(after.document.pages[0]!.scene!.objects!.map((o) => o.name)).toContain('下の段');
+  });
+
+  it('サイト全体の見た目は、ページだけを選んだ依頼では変えずに質問する', async () => {
+    await ask(owner.ctx, siteId, { kind: 'draft', instruction: BRIEF });
+    await runJob();
+    const before = await getDraft(owner.ctx, siteId);
+    const { run } = await ask(owner.ctx, siteId, {
+      kind: 'edit',
+      instruction: 'もっと落ち着いた雰囲気に',
+      scope: [`page:${before.document.pages[0]!.id}`],
+    });
+    await runJob();
+    const done = await getAiRun(owner.ctx, siteId, run.id);
+    expect(done).toMatchObject({ status: 'needs_input', resultRevisionId: null });
+    expect(done.questions!.join()).toContain('サイト全体');
+    expect((await getDraft(owner.ctx, siteId)).revision.id).toBe(before.revision.id);
+  });
+});
+
 describe('部分修正（R02）', () => {
   beforeEach(async () => {
     await seed(owner.ctx, siteId);
@@ -197,7 +363,7 @@ describe('部分修正（R02）', () => {
     expect(undone.document.pages[1]!.scene!.motion.rotateSpeed).toBe(6);
   });
 
-  it('確認の質問に回答すると、元の依頼と回答をあわせて再依頼する', async () => {
+  it('確認の質問には、直した依頼の全体で再依頼する（元の依頼は付けない）', async () => {
     const first = await ask(owner.ctx, siteId, { kind: 'edit', instruction: 'いい感じにして' });
     await runJob();
     const q = await getAiRun(owner.ctx, siteId, first.run.id);
@@ -210,7 +376,7 @@ describe('部分修正（R02）', () => {
       instruction: '製品ページの回転を半分の速さにしてください',
     });
     expect(second.run.kind).toBe('edit');
-    expect(second.run.instruction).toContain('【確認への回答】');
+    expect(second.run.instruction).toBe('製品ページの回転を半分の速さにしてください');
     await runJob();
     expect((await getAiRun(owner.ctx, siteId, second.run.id)).status).toBe('succeeded');
   });
@@ -393,12 +559,15 @@ describe('運営者による一時停止（R11）', () => {
     await seed(owner.ctx, siteId);
   });
 
-  it('停止中は新しい依頼を 503 で断り、待機中の依頼も保存せずに終える', async () => {
+  it.each([
+    ['一時停止', { AI_ENABLED: 'false' }],
+    ['AI を付けない設定', { AI_DRIVER: 'none' }],
+  ])('%s：新しい依頼を 503 で断り、待機中の依頼も保存せずに終える', async (_, env) => {
     const { run } = await ask(owner.ctx, siteId, {
       kind: 'edit',
       instruction: '製品だけ半分の速さで回して',
     });
-    process.env.AI_ENABLED = 'false';
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     resetConfigForTests();
     try {
       await expect(
@@ -416,7 +585,7 @@ describe('運営者による一時停止（R11）', () => {
         ops: [{ op: 'update_meta', changes: { name: '手動で変更' } }],
       });
     } finally {
-      delete process.env.AI_ENABLED;
+      vi.unstubAllEnvs();
       resetConfigForTests();
     }
   });

@@ -304,7 +304,7 @@ export async function candidateContributors(
     unknown.push({
       kind: 'revision',
       ref: String(t.number),
-      label: t.summary ? `版 ${t.number}「${t.summary}」` : `版 ${t.number}`,
+      label: t.summary ? `版${t.number}「${t.summary}」` : `版${t.number}`,
       name: t.summary,
     });
   }
@@ -373,7 +373,7 @@ export async function candidateContributors(
         unknown.push({
           kind: 'asset',
           ref: v.assetId,
-          label: `素材「${names.get(v.assetId) ?? v.filename}」の版 ${v.version}`,
+          label: `素材「${names.get(v.assetId) ?? v.filename}」の版${v.version}`,
           name: names.get(v.assetId) ?? v.filename,
           version: v.version,
         });

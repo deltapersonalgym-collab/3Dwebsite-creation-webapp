@@ -12,7 +12,7 @@
  *   変わったら、その承認では戻せない。承認は1回だけ使える。承認が任意の組織では、公開の権限で直ちに戻せる。
  */
 import { collectAssetRefs, migrateDocument, type SiteDocument } from '@mirai/site-schema';
-import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { can, ROLE_PERMISSIONS } from '../authz';
 import { getConfig } from '../config';
@@ -29,10 +29,13 @@ import {
   type SiteReview,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
+import { AppError, conflict, forbidden, notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { queueEmail } from '../mail';
+import { memberMail, type Reader } from '../mail/members';
+import type { MailText } from '../mail/templates';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 import {
   candidateContributors,
   contributorNames,
@@ -85,14 +88,6 @@ const toView = (r: SiteReview): ReviewView => ({
   createdAt: r.createdAt,
 });
 
-export const REVIEW_STATUS_LABELS: Record<SiteReview['status'], string> = {
-  pending: '承認待ち',
-  approved: '承認済み',
-  rejected: '差し戻し',
-  withdrawn: '取り下げ',
-  superseded: '無効（承認後に変更あり）',
-};
-
 const RequestInput = z.object({
   revisionId: z.string().uuid(),
   note: z.string().trim().max(1000).default(''),
@@ -107,20 +102,9 @@ const DecideInput = z
     note: z.string().trim().max(1000).default(''),
   })
   .refine((v) => v.decision === 'approve' || v.note.length > 0, {
-    message: '差し戻す理由を入力してください',
+    message: rule('reject_reason_missing'),
     path: ['note'],
   });
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site || site.archivedAt) throw notFound('サイト');
-  return site;
-}
 
 async function userEmail(tx: Tx, userId: string) {
   const [u] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
@@ -139,7 +123,7 @@ export function provenanceUnknownError(unknown: UnknownChange[]) {
   return new AppError(
     409,
     'approval_provenance_unknown',
-    `この版には、誰が変えたか記録から確かめられない変更が残っています（${list}${unknown.length > 5 ? ` ほか ${unknown.length - 5} 件` : ''}）。変更した人と承認する人が別であることを確かめられないため、承認できません。編集の権限を持つ人が、該当の項目を編集し直すか公開中の内容に戻す（素材は差し替え直す）と、記録が残り承認を依頼し直せます`,
+    `この版には、誰が変えたか記録から確かめられない変更が残っています（${list}${unknown.length > 5 ? ` ほか${unknown.length - 5}件` : ''}）。変更した人と承認する人が別であることを確かめられないため、承認できません。編集の権限を持つ人が、該当の項目を編集し直すか公開中の内容に戻す（素材は差し替え直す）と、記録が残り承認を依頼し直せます`,
     { unknown: unknown.slice(0, 20) },
   );
 }
@@ -351,7 +335,12 @@ async function revisionDocument(tx: Tx, siteId: string, revisionId: string) {
 async function recipients(tx: Tx, orgId: string, roles: MemberRole[], except: string[]) {
   if (roles.length === 0) return [];
   return tx
-    .select({ id: users.id, email: users.email, name: users.displayName })
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+    })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(and(eq(memberships.orgId, orgId), inArray(memberships.role, roles)))
@@ -364,23 +353,15 @@ const rolesWith = (p: 'site.approve' | 'site.publish') =>
 async function notify(
   tx: Tx,
   orgId: string,
-  to: { email: string; name: string }[],
+  to: (Reader & { email: string })[],
   kind: string,
-  subject: string,
-  body: string,
+  write: (reader: Reader, org: string) => MailText,
 ) {
   const [org] = await tx
     .select({ name: organizations.name })
     .from(organizations)
     .where(eq(organizations.id, orgId));
-  for (const r of to) {
-    await queueEmail(tx, {
-      to: r.email,
-      subject: `【${org?.name ?? ''}】${subject}`,
-      text: `${r.name} 様\n\n${body}\n`,
-      kind,
-    });
-  }
+  for (const r of to) await queueEmail(tx, { to: r.email, kind, ...write(r, org?.name ?? '') });
 }
 
 async function publishUrl(tx: Tx, orgId: string, siteId: string) {
@@ -603,20 +584,15 @@ export async function requestReview(
       data: { reviewId: review!.id, revisionNumber: review!.revisionNumber },
     });
     const to = await recipients(tx, ctx.orgId, rolesWith('site.approve'), [ctx.userId]);
-    await notify(
-      tx,
-      ctx.orgId,
-      to,
-      'review.requested',
-      `承認の依頼：${site.name}（版 ${review!.revisionNumber}）`,
-      [
-        `${name} さんから、「${site.name}」の下書き（版 ${review!.revisionNumber}）の公開の承認を依頼されました。`,
-        input.note ? `\n依頼の内容：\n${input.note}` : '',
-        `\n公開中の版との差分を確かめて、承認するか差し戻してください。`,
-        await publishUrl(tx, ctx.orgId, siteId),
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    const url = await publishUrl(tx, ctx.orgId, siteId);
+    await notify(tx, ctx.orgId, to, 'review.requested', (reader, org) =>
+      memberMail('review.requested', reader, org, {
+        site: site.name,
+        revision: review!.revisionNumber,
+        by: name,
+        note: input.note || null,
+        url,
+      }),
     );
     return { review: toView(review!), created: true };
   });
@@ -640,11 +616,7 @@ export async function decideReview(
       .where(and(eq(siteReviews.id, reviewId), eq(siteReviews.siteId, siteId)));
     if (!review) throw notFound('承認の依頼');
     if (review.status !== 'pending')
-      throw conflict(
-        'review_not_pending',
-        `この依頼はすでに「${REVIEW_STATUS_LABELS[review.status]}」です`,
-        { status: review.status },
-      );
+      throw refusal(409, 'review_not_pending', { status: review.status });
     // 公開：依頼の後に下書きが変わった。復元：依頼の後に配信中の公開版が変わった。どちらも依頼を無効にする
     const outdated =
       review.kind === 'restore'
@@ -691,7 +663,7 @@ export async function decideReview(
           throw new AppError(
             403,
             'self_approval_forbidden',
-            'この版の公開の差分（配信中の公開版との違い）に、あなたの変更（編集・AIの提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください',
+            'この版の公開の差分（配信中の公開版との違い）に、あなたの変更（編集・提案の適用・素材の差し替え）が含まれるため承認できません。差分に関わっていない承認者に依頼してください',
             { reason: 'contributor' },
           );
         // 記録者が分からない変更が候補に残るなら、誰の承認でも独立を確かめられない：承認者の確認では認めず、
@@ -739,11 +711,15 @@ export async function decideReview(
         ...(input.note ? { note: input.note.slice(0, 200) } : {}),
       },
     });
-    const url = await publishUrl(tx, ctx.orgId, siteId);
-    const what =
-      review.kind === 'restore'
-        ? `公開 #${review.targetPublicationNumber} へ戻す復元`
-        : `下書き（版 ${review.revisionNumber}）`;
+    const facts = {
+      site: site.name,
+      by: name,
+      note: input.note || null,
+      url: await publishUrl(tx, ctx.orgId, siteId),
+    };
+    /** The publication to go back to. Null: a draft to publish */
+    const target = review.kind === 'restore' ? review.targetPublicationNumber! : null;
+    const revision = review.revisionNumber;
     const requester = review.requestedBy
       ? await recipients(tx, ctx.orgId, Object.keys(ROLE_PERMISSIONS) as MemberRole[], [
           ctx.userId,
@@ -757,38 +733,17 @@ export async function decideReview(
       const to = [...requester, ...publishers].filter((r) =>
         seen.has(r.id) ? false : (seen.add(r.id), true),
       );
-      await notify(
-        tx,
-        ctx.orgId,
-        to,
-        'review.approved',
-        `承認されました：${site.name}（${what}）`,
-        [
-          review.kind === 'restore'
-            ? `「${site.name}」の${what}を ${name} さんが承認しました。公開担当が戻せます（配信中の公開版が変わると、もう一度承認が必要です）。`
-            : `「${site.name}」の下書き（版 ${review.revisionNumber}）を ${name} さんが承認しました。公開担当が公開できます。`,
-          input.note ? `\nコメント：\n${input.note}` : '',
-          review.kind === 'restore'
-            ? ''
-            : '\n承認の後に下書きを変更すると、もう一度承認が必要です。',
-          url,
-        ]
-          .filter(Boolean)
-          .join('\n'),
+      await notify(tx, ctx.orgId, to, 'review.approved', (reader, org) =>
+        target === null
+          ? memberMail('review.approved', reader, org, { ...facts, revision })
+          : memberMail('restore.approved', reader, org, { ...facts, target }),
       );
     } else {
-      await notify(
-        tx,
-        ctx.orgId,
-        requester,
-        'review.rejected',
-        `差し戻されました：${site.name}（${what}）`,
-        [
-          `「${site.name}」の${what}を ${name} さんが差し戻しました。`,
-          `\n理由：\n${input.note}`,
-          '\n修正してから、もう一度承認を依頼してください。',
-          url,
-        ].join('\n'),
+      await notify(tx, ctx.orgId, requester, 'review.rejected', (reader, org) =>
+        memberMail('review.rejected', reader, org, {
+          ...facts,
+          of: target === null ? { revision } : { target },
+        }),
       );
     }
     return { outdated: false as const, review: updated! };
@@ -818,8 +773,7 @@ export async function requestRestoreReview(
   const input = RestoreRequestInput.parse(raw);
   return inOrg(ctx, async (tx) => {
     const site = await lockSite(tx, ctx, siteId);
-    if (!(await approvalRequired(tx, ctx.orgId)))
-      throw badRequest('この組織では、承認なしで過去の公開版に戻せます');
+    if (!(await approvalRequired(tx, ctx.orgId))) throw refusal(400, 'restore_without_approval');
     const [target] = await tx
       .select()
       .from(sitePublications)
@@ -828,7 +782,7 @@ export async function requestRestoreReview(
       );
     if (!target || target.status !== 'succeeded') throw notFound('公開版');
     if (site.publishedPublicationId === target.id)
-      throw conflict('already_live', `公開 #${target.number} はすでに配信中です`);
+      throw refusal(409, 'already_live', { number: target.number });
     const [live] = site.publishedPublicationId
       ? await tx
           .select({ id: sitePublications.id, number: sitePublications.number })
@@ -893,23 +847,18 @@ export async function requestRestoreReview(
       },
     });
     const to = await recipients(tx, ctx.orgId, rolesWith('site.approve'), [ctx.userId]);
-    const publishedAt = (target.finishedAt ?? target.createdAt).toISOString().slice(0, 16);
-    await notify(
-      tx,
-      ctx.orgId,
-      to,
-      'review.requested',
-      `復元の承認の依頼：${site.name}（公開 #${target.number} へ戻す）`,
-      [
-        `${name} さんから、「${site.name}」を過去の公開版へ戻す承認を依頼されました。`,
-        `\n配信中：${live ? `公開 #${live.number}` : 'なし'}`,
-        `戻す先：公開 #${target.number}（版 ${target.revisionNumber}、${publishedAt} UTC に公開）`,
-        input.note ? `\n依頼の内容：\n${input.note}` : '',
-        '\n承認するまで、今の公開版を配信し続けます。',
-        await publishUrl(tx, ctx.orgId, siteId),
-      ]
-        .filter(Boolean)
-        .join('\n'),
+    const url = await publishUrl(tx, ctx.orgId, siteId);
+    await notify(tx, ctx.orgId, to, 'review.requested', (reader, org) =>
+      memberMail('restore.requested', reader, org, {
+        site: site.name,
+        target: target.number,
+        revision: target.revisionNumber,
+        publishedAt: target.finishedAt ?? target.createdAt,
+        live: live?.number ?? null,
+        by: name,
+        note: input.note || null,
+        url,
+      }),
     );
     return { review: toView(review!), created: true };
   });
@@ -945,7 +894,7 @@ export async function approvalForRestore(
     throw new AppError(
       409,
       'restore_approval_outdated',
-      `復元の承認の後に公開中の版が変わったため、この承認では公開 #${targetNumber} に戻せません。今の公開中の版を確かめて、もう一度承認を依頼してください`,
+      `復元の承認の後に公開中の版が変わったため、この承認では公開 #${targetNumber}に戻せません。今の公開中の版を確かめて、もう一度承認を依頼してください`,
       { reviewId: unused[0]!.id, kind: 'restore' },
     );
   const pending = rows.find((r) => r.status === 'pending');
@@ -953,8 +902,8 @@ export async function approvalForRestore(
     409,
     'approval_required',
     pending
-      ? `公開 #${targetNumber} へ戻す復元は承認待ちです。承認者が承認してから戻せます`
-      : `この組織では、過去の公開版に戻すにも承認が必要です。公開 #${targetNumber} へ戻す承認を依頼してください`,
+      ? `公開 #${targetNumber}へ戻す復元は承認待ちです。承認者が承認してから戻せます`
+      : `この組織では、過去の公開版に戻すにも承認が必要です。公開 #${targetNumber}へ戻す承認を依頼してください`,
     { reviewId: pending?.id ?? null, kind: 'restore' },
   );
 }
@@ -968,7 +917,7 @@ export async function withdrawReview(
   requirePermission(ctx, 'site.view');
   if (!isUuid(reviewId)) throw notFound('承認の依頼');
   return inOrg(ctx, async (tx) => {
-    await lockSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId, { evenArchived: true });
     const [review] = await tx
       .select()
       .from(siteReviews)
@@ -993,12 +942,17 @@ export async function withdrawReview(
   });
 }
 
+/** What somebody can decide about now. Requests for an archived site wait until it is restored */
+const waitingIn = (orgId: string) =>
+  and(eq(siteReviews.orgId, orgId), eq(siteReviews.status, 'pending'), isNull(sites.archivedAt));
+
 /** 組織の承認待ちの件数（管理メニューの表示） */
 export async function countPendingReviews(tx: Tx, orgId: string): Promise<number> {
   const [row] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(siteReviews)
-    .where(and(eq(siteReviews.orgId, orgId), eq(siteReviews.status, 'pending')));
+    .innerJoin(sites, eq(sites.id, siteReviews.siteId))
+    .where(waitingIn(orgId));
   return row?.n ?? 0;
 }
 
@@ -1010,7 +964,7 @@ export async function listPendingReviews(ctx: OrgContext) {
       .select({ review: siteReviews, siteName: sites.name })
       .from(siteReviews)
       .innerJoin(sites, eq(sites.id, siteReviews.siteId))
-      .where(and(eq(siteReviews.orgId, ctx.orgId), eq(siteReviews.status, 'pending')))
+      .where(waitingIn(ctx.orgId))
       .orderBy(desc(siteReviews.createdAt))
       .limit(100);
     return {

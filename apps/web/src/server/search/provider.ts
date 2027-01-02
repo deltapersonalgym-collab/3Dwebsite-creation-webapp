@@ -78,7 +78,7 @@ async function call(url: string, init: RequestInit): Promise<{ status: number; j
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (err) {
     throw new SearchProviderError(
-      `Google に接続できませんでした（${err instanceof Error ? err.message : String(err)}）`,
+      `Googleに接続できませんでした（${err instanceof Error ? err.message : String(err)}）`,
       'search_network',
       true,
     );
@@ -103,13 +103,13 @@ function httpError(status: number, json: unknown, what: string): SearchProviderE
     err?.message ?? body.error_description ?? (typeof body.error === 'string' ? body.error : '');
   if (status === 400 && body.error === 'invalid_grant')
     return new SearchProviderError(
-      'Google の認可が取り消されたか期限切れです。接続し直してください',
+      'Googleの認可が取り消されたか期限切れです。接続し直してください',
       'search_auth',
       false,
     );
   if (status === 401)
     return new SearchProviderError(
-      'Google の認可が無効です。接続し直してください',
+      'Googleの認可が無効です。接続し直してください',
       'search_auth',
       false,
     );
@@ -148,7 +148,7 @@ export function googleProvider(): SearchProvider {
   async function accessToken(refreshToken: string): Promise<string> {
     const t = await token({ grant_type: 'refresh_token', refresh_token: refreshToken });
     if (!t.access_token)
-      throw new SearchProviderError('Google から認可を得られませんでした', 'search_auth', false);
+      throw new SearchProviderError('Googleから認可を得られませんでした', 'search_auth', false);
     return t.access_token;
   }
 
@@ -174,13 +174,13 @@ export function googleProvider(): SearchProvider {
       const t = await token({ grant_type: 'authorization_code', code, redirect_uri: redirectUri });
       if (!t.refresh_token)
         throw new SearchProviderError(
-          'Google から更新用の鍵を受け取れませんでした。もう一度接続してください',
+          'Googleから更新用の鍵を受け取れませんでした。もう一度接続してください',
           'search_auth',
           false,
         );
       if (t.scope && !t.scope.split(' ').includes(SEARCH_SCOPE))
         throw new SearchProviderError(
-          'Search Console の読み取りが許可されませんでした。許可して接続し直してください',
+          'Search Consoleの読み取りが許可されませんでした。許可して接続し直してください',
           'search_auth',
           false,
         );
@@ -286,7 +286,7 @@ export function simulatedProvider(): SearchProvider {
     async listProperties(refreshToken, ctx) {
       if (refreshToken.includes('revoked'))
         throw new SearchProviderError(
-          'Google の認可が無効です。接続し直してください',
+          'Googleの認可が無効です。接続し直してください',
           'search_auth',
           false,
         );
@@ -301,7 +301,7 @@ export function simulatedProvider(): SearchProvider {
     async query(refreshToken, property, range, dimension, ctx) {
       if (refreshToken.includes('revoked'))
         throw new SearchProviderError(
-          'Google の認可が無効です。接続し直してください',
+          'Googleの認可が無効です。接続し直してください',
           'search_auth',
           false,
         );

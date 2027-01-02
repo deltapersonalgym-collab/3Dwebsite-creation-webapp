@@ -1,9 +1,9 @@
 /**
- * 起動：pnpm --filter @mirai/sample-extension start
+ * 起動：pnpm --filter @voxigon/sample-extension start
  *
- *   MIRAI_BASE_URL     プラットフォームの URL（例 http://127.0.0.1:3000）
+ *   VOXIGON_BASE_URL     プラットフォームの URL（例 http://127.0.0.1:3000）
  *   EXTENSION_ID       manifest の id（既定 example.business-calendar）
- *   EXTENSION_SECRET   登録したときに一度だけ表示された秘密鍵（mxs_…）。秘密の保存場所から渡す
+ *   EXTENSION_SECRET   登録したときに一度だけ表示された秘密鍵（vxs_…）。秘密の保存場所から渡す
  *   PORT               待ち受ける番号（既定 4020）
  *   DATA_FILE          状態を書き出すファイル（省略するとメモリだけ）
  *   STATUS_TOKEN       GET /status を使うときの鍵（省略すると /status は使えない）
@@ -23,7 +23,7 @@ const required = (name: string) => {
 
 const port = Number(process.env.PORT ?? 4020);
 const { server } = createApp({
-  platformUrl: required('MIRAI_BASE_URL'),
+  platformUrl: required('VOXIGON_BASE_URL'),
   extensionId: process.env.EXTENSION_ID ?? EXTENSION_ID,
   secret: required('EXTENSION_SECRET'),
   store: new Store(process.env.DATA_FILE),

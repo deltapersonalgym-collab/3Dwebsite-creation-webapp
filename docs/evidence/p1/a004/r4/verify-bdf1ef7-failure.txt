@@ -1,0 +1,37 @@
+# pnpm verify（手元、bdf1ef7）の画面の試験の失敗の抜粋。単体/結合 1004 合格・実際の Chromium 4 合格の後、画面の試験で 1 件失敗（88 合格・1 失敗・31 skip）。
+# CI の push の run 48501071803・プルリクエストの run 48501081288 も同じ試験で失敗した（completed failure）。
+
+  1) [desktop] › e2e/p1-render-review.spec.ts:14:1 › 長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥をなくす ───────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 10
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "kind": "cta_wrap",
+    +     "limit": 1,
+    +     "measured": 2,
+    +     "pageId": "pg_home000001",
+    +     "sectionId": "sec_hero000001",
+    +     "viewport": "mobile",
+    +   },
+    + ]
+
+      39 |   expect(r.rounds).toHaveLength(1);
+      40 |   expect(r.rounds[0]!.kept).toBe(true);
+    > 41 |   expect(r.final).toEqual([]);
+         |                   ^
+      42 |   expect(r.calls).toBe(6);
+      43 |   // 元の文書からの操作で再現でき、ほかの部品・ほかのページは変わらない
+      44 |   expect(r.replayed).toBe(true);
+        at apps/web/e2e/p1-render-review.spec.ts:41:19
+
+    Error Context: test-results/p1-render-review-長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥をなくす-desktop/error-context.md
+
+  1 failed
+    [desktop] › e2e/p1-render-review.spec.ts:14:1 › 長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥をなくす ────────────
+  31 skipped
+  88 passed (9.0m)

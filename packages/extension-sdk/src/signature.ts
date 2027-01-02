@@ -1,6 +1,6 @@
 /**
- * イベントの署名の確認と、ブロックの文脈（公開ページの枠に渡す ?mx=）の確認。
- * どちらも拡張の秘密鍵（登録時に一度だけ表示される mxs_…）で HMAC-SHA256 を計算する。
+ * イベントの署名の確認と、ブロックの文脈（公開ページの枠に渡す ?vx=）の確認。
+ * どちらも拡張の秘密鍵（登録時に一度だけ表示される vxs_…）で HMAC-SHA256 を計算する。
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ExtensionEvent } from './events';
@@ -67,7 +67,7 @@ export function verifyWebhook(
   opts: VerifyOptions = {},
 ): ExtensionEvent {
   const sig = header(headers, SIGNATURE_HEADER);
-  if (!sig) throw new SignatureError('署名（X-Mirai-Signature）がありません', 'missing');
+  if (!sig) throw new SignatureError('署名（X-Voxigon-Signature）がありません', 'missing');
   const parts = Object.fromEntries(
     sig.split(',').map((p) => {
       const i = p.indexOf('=');
@@ -121,11 +121,11 @@ export function signBlockContext(secret: string, ctx: BlockContext): string {
     t: ctx.issuedAt,
   };
   const body = Buffer.from(JSON.stringify(wire)).toString('base64url');
-  return `${body}.${hmacHex(secret, `mx1.${body}`)}`;
+  return `${body}.${hmacHex(secret, `vx1.${body}`)}`;
 }
 
 /**
- * 枠の URL の ?mx= を確かめて読む。公開ページは保存されて再表示されるため、既定で2日以内の署名を受け付ける。
+ * 枠の URL の ?vx= を確かめて読む。公開ページは保存されて再表示されるため、既定で2日以内の署名を受け付ける。
  * @throws SignatureError
  */
 export function verifyBlockContext(
@@ -133,11 +133,11 @@ export function verifyBlockContext(
   token: string | null | undefined,
   opts: { maxAgeSec?: number; now?: number } = {},
 ): BlockContext {
-  if (!token) throw new SignatureError('ブロックの文脈（mx）がありません', 'missing');
+  if (!token) throw new SignatureError('ブロックの文脈（vx）がありません', 'missing');
   const [body, mac] = token.split('.');
   if (!body || !mac)
     throw new SignatureError('ブロックの文脈の形式が正しくありません', 'malformed');
-  if (!safeEqualHex(mac, hmacHex(secret, `mx1.${body}`)))
+  if (!safeEqualHex(mac, hmacHex(secret, `vx1.${body}`)))
     throw new SignatureError('ブロックの文脈の署名が一致しません', 'mismatch');
   let w: Wire;
   try {

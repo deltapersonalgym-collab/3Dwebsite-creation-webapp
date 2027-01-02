@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ExtensionApiError, ExtensionClient } from '@mirai/extension-sdk';
+import { ExtensionApiError, ExtensionClient } from '@voxigon/extension-sdk';
 import {
   expect,
   test,
@@ -11,6 +11,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { buildManifest } from '../../../examples/sample-extension/src/manifest';
+import { SAMPLE_EXTENSION_PORT } from './env';
 import {
   adminCli,
   apiSignUp,
@@ -21,7 +22,7 @@ import {
   uniqueEmail,
   PASSWORD,
 } from './helpers';
-import { Studio } from './studio';
+import { Studio, write } from './studio';
 
 // M07 の実演（R08）：開発者向け文書の手順どおりに、サンプル拡張（examples/sample-extension）を
 // 開発者の組織で登録 → 運営者が審査 → 別の組織のサイトで権限に同意して導入 → 制作スタジオでブロックを置いて公開 →
@@ -29,8 +30,7 @@ import { Studio } from './studio';
 // 権限が増える版は同意して更新。運営者が問題の版を停止すると公開ページは代わりの表示になり、
 // サイトの管理者は動作する版に戻せる。拡張のサーバーが止まっても公開ページは代わりの表示で配信を続ける。
 
-const SAMPLE_PORT = 4020;
-const SAMPLE = `http://127.0.0.1:${SAMPLE_PORT}`;
+const SAMPLE = `http://127.0.0.1:${SAMPLE_EXTENSION_PORT}`;
 const STATUS_TOKEN = 'e2e-status-token';
 const SAMPLE_DIR = fileURLToPath(new URL('../../../examples/sample-extension', import.meta.url));
 const FALLBACK = '営業日はお電話でご確認ください';
@@ -126,10 +126,10 @@ async function startSample(baseURL: string, slug: string, secret: string): Promi
     cwd: SAMPLE_DIR,
     env: {
       ...process.env,
-      MIRAI_BASE_URL: baseURL,
+      VOXIGON_BASE_URL: baseURL,
       EXTENSION_ID: slug,
       EXTENSION_SECRET: secret,
-      PORT: String(SAMPLE_PORT),
+      PORT: String(SAMPLE_EXTENSION_PORT),
       STATUS_TOKEN,
     },
     stdio: 'ignore',
@@ -188,7 +188,7 @@ async function openPublic(browser: Browser, url: string) {
   const ctx = await browser.newContext({ locale: 'ja-JP', ...shotScale() });
   const page = await ctx.newPage();
   await page.goto(url);
-  await page.locator('[data-mx-ext]').scrollIntoViewIfNeeded();
+  await page.locator('[data-voxigon-ext]').scrollIntoViewIfNeeded();
   return { ctx, page };
 }
 
@@ -245,17 +245,17 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
       .getByLabel('manifest（JSON）')
       .fill(manifest('1.0.0', { webhook: { url: 'ftp://calendar.example/hooks', events: [] } }));
     await register.getByRole('button', { name: '登録して審査に出す' }).click();
-    await expect(dev.page.getByRole('alert', { name: 'manifest の問題' })).toContainText(
+    await expect(dev.page.getByRole('alert', { name: 'manifestの問題' })).toContainText(
       'webhook.url',
     );
     await register.getByLabel('manifest（JSON）').fill(manifest('1.0.0'));
     await register.getByRole('button', { name: '登録して審査に出す' }).click();
-    await expectNotice(dev.page, '（版 1.0.0）を登録し、審査に出しました');
+    await expectNotice(dev.page, '（版1.0.0）を登録し、審査に出しました');
     const secretBox = dev.page.getByTestId('extension-secret');
-    const secret = (await secretBox.locator('code.ext-dev__secret').textContent())!.trim();
-    expect(secret).toMatch(/^mxs_/);
+    const secret = (await secretBox.locator('code.adm-secret').textContent())!.trim();
+    expect(secret).toMatch(/^vxs_/);
     await snap(dev.page, 'ext-dev-registered', {
-      mask: [secretBox.locator('code.ext-dev__secret')],
+      mask: [secretBox.locator('code.adm-secret')],
     });
     await secretBox.getByRole('button', { name: '保管したので閉じる' }).click();
     await expect(secretBox).toHaveCount(0);
@@ -271,7 +271,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await expect(review).toContainText('互換（engine ^1.0.0）');
     await expect(review).toContainText('site.read, pages.embed');
     await review.getByRole('button', { name: '承認' }).click();
-    await expectNotice(op.page, '版 1.0.0を承認しました');
+    await expectNotice(op.page, '版1.0.0を承認しました');
     await expect(review).toContainText('承認済み');
 
     // --- 3. 別の組織のサイトの管理者：権限に同意して導入 ---
@@ -288,7 +288,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await expect(shop.page).toHaveURL(extPage);
     const card = shop.page.getByTestId(`catalog-${slug}`);
     await card.getByRole('button', { name: '営業カレンダーを導入' }).click();
-    const consent = shop.page.getByRole('dialog', { name: '営業カレンダーを導入する' });
+    const consent = shop.page.getByRole('dialog', { name: '「営業カレンダー」を導入する' });
     await expect(consent).toContainText('サイトの基本情報を読む');
     await expect(consent).toContainText('公開ページにブロックを表示する');
     await consent.getByLabel('定休日').selectOption('sun');
@@ -299,7 +299,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await consent.getByLabel('上の権限を確認し、この拡張に与えることに同意します').check();
     await snap(shop.page, 'ext-install-consent');
     await install.click();
-    await expectNotice(shop.page, '営業カレンダー（版 1.0.0）を導入しました');
+    await expectNotice(shop.page, '「営業カレンダー」（版1.0.0）を導入しました');
     const inst = shop.page.getByTestId(`installation-${slug}`);
     await expect(inst.getByTestId('installation-status')).toHaveText('有効');
     await expect(inst.getByTestId('installation-version')).toHaveText('1.0.0');
@@ -310,18 +310,19 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     // --- 4. 制作スタジオ：ブロックを置き、代わりの表示を書いて公開 ---
     await shop.page.goto(`/app/${fx.customer.org.slug}/sites/${site.siteId}`);
     const studio = new Studio(shop.page);
-    await studio.openLeft();
-    const add = shop.page.getByRole('form', { name: '拡張のブロックを追加' });
+    const add = await studio.open('追加');
+    await add.getByRole('radio', { name: 'セクション', exact: true }).click();
     await add
-      .getByLabel('拡張のブロックを追加')
-      .selectOption({ label: '営業カレンダー：営業カレンダー' });
-    await add.getByRole('button', { name: '追加' }).click();
-    await studio.openRight('設定');
-    const editor = shop.page.getByRole('form', { name: '拡張のブロック「営業カレンダー」の編集' });
-    await expect(editor).toContainText('公開ページでは拡張の表示になります');
-    await editor.getByLabel('本文', { exact: true }).fill(FALLBACK);
-    await editor.getByRole('button', { name: '保存', exact: true }).click();
-    await expect(editor.getByText('未保存の変更')).toHaveCount(0);
+      .getByRole('region', { name: '拡張のブロックを追加' })
+      .getByRole('button', { name: /営業カレンダー/ })
+      .click();
+    // 足したブロックがそのまま選ばれ、設定に出る
+    const editor = await studio.open('設定');
+    await expect(editor).toContainText('拡張「営業カレンダー」のブロックです');
+    await expect(editor).toContainText('拡張が使えないときに出します');
+    await write(editor.getByLabel('本文', { exact: true }), FALLBACK);
+    await studio.saved();
+    expect(JSON.stringify((await site.draft()).document)).toContain(FALLBACK);
     await publishNow(shop.page.request, site);
 
     // 公開ページ：拡張の枠が出て、表示できた合図で代わりの表示に戻らない（10秒を超えて待つ）
@@ -366,13 +367,13 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     await expect(dev.page.locator('.adm-alert--error')).toContainText('互換ではありません');
     await submit.getByRole('textbox').fill(manifest('1.1.0'));
     await submit.getByRole('button', { name: '審査に出す' }).click();
-    await expectNotice(dev.page, '版 1.1.0 を審査に出しました');
+    await expectNotice(dev.page, '版1.1.0を審査に出しました');
 
     await op.page.reload();
     const review11 = op.page.getByTestId(`review-${slug}-1.1.0`);
     await expect(review11).toContainText('事業情報を読む');
     await review11.getByRole('button', { name: '承認' }).click();
-    await expectNotice(op.page, '版 1.1.0を承認しました');
+    await expectNotice(op.page, '版1.1.0を承認しました');
 
     // --- 6. サイトの管理者：増える権限に同意して更新 → 事業情報の営業時間が出る ---
     const facts = `/api/v1/orgs/${fx.customer.org.id}/sites/${site.siteId}/facts`;
@@ -392,15 +393,15 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
       ).ok(),
     ).toBe(true);
     await shop.page.goto(extPage);
-    await expect(inst).toContainText('新しい版 1.1.0 があります（新しい権限を求めます）');
-    await inst.getByRole('button', { name: '版 1.1.0 を確認して更新' }).click();
-    const upd = shop.page.getByRole('dialog', { name: '版 1.1.0 に切り替える' });
+    await expect(inst).toContainText('新しい版1.1.0があります（新しい権限を求めます）');
+    await inst.getByRole('button', { name: '版1.1.0を確認して更新' }).click();
+    const upd = shop.page.getByRole('dialog', { name: '版1.1.0に切り替える' });
     await expect(upd.locator('li').filter({ hasText: '事業情報を読む' })).toContainText(
       '新しく求める',
     );
     await upd.getByLabel('上の権限を確認し、この拡張に与えることに同意します').check();
-    await upd.getByRole('button', { name: '版 1.1.0 に切り替える' }).click();
-    await expectNotice(shop.page, '版 1.1.0 に更新しました');
+    await upd.getByRole('button', { name: '版1.1.0に切り替える' }).click();
+    await expectNotice(shop.page, '版1.1.0に更新しました');
     await expect(inst.getByTestId('installation-version')).toHaveText('1.1.0');
     await publishNow(shop.page.request, site);
     await expect
@@ -416,13 +417,16 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
 
     // --- 7. 運営者：問題の版を停止 → 公開ページは代わりの表示、API も止まる ---
     await op.page.reload();
-    const stop = op.page.getByRole('form', { name: '営業カレンダー 版 1.1.0の停止' });
+    const stop = op.page.getByRole('form', { name: '「営業カレンダー」の版1.1.0の停止' });
     await stop
       .getByLabel('停止する理由（導入先と開発者に伝わります）')
       .fill('予約の受付時間が誤って表示される不具合のため');
-    op.page.once('dialog', (d) => void d.accept());
     await stop.getByRole('button', { name: 'この版を停止' }).click();
-    await expectNotice(op.page, /版 1\.1\.0を停止しました（導入先 1 サイト/);
+    await op.page
+      .getByRole('dialog', { name: '「営業カレンダー」の版1.1.0を停止しますか？' })
+      .getByRole('button', { name: '停止する' })
+      .click();
+    await expectNotice(op.page, /版1\.1\.0を停止しました（導入先1サイト/);
     await expectPublicBlock(browser, publicUrl, 'fallback');
     const suspended = await client.getSite().catch((e: unknown) => e);
     expect((suspended as ExtensionApiError).code).toBe('version_suspended');
@@ -437,10 +441,10 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
       .getByLabel('営業カレンダーの切り替え先の版')
       .selectOption({ label: '1.0.0（前に使っていた版）' });
     await inst.getByRole('button', { name: 'この版に戻す' }).click();
-    const back = shop.page.getByRole('dialog', { name: '版 1.0.0 に切り替える' });
+    const back = shop.page.getByRole('dialog', { name: '版1.0.0に切り替える' });
     await back.getByLabel('上の権限を確認し、この拡張に与えることに同意します').check();
-    await back.getByRole('button', { name: '版 1.0.0 に切り替える' }).click();
-    await expectNotice(shop.page, '版 1.0.0 に戻しました');
+    await back.getByRole('button', { name: '版1.0.0に切り替える' }).click();
+    await expectNotice(shop.page, '版1.0.0に戻しました');
     await expect(inst.getByTestId('installation-status')).toHaveText('有効');
     await snap(shop.page, 'ext-site-rolled-back');
     await expectPublicBlock(browser, publicUrl, 'frame');
@@ -460,7 +464,7 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
     // --- 10. 無効化・削除：枠は出ず、拡張のアクセスも止まる ---
     await shop.page.reload();
     await inst.getByRole('button', { name: '無効にする' }).click();
-    await expectNotice(shop.page, '営業カレンダーを無効にしました');
+    await expectNotice(shop.page, '「営業カレンダー」を無効にしました');
     await expect(inst.getByTestId('installation-status')).toHaveText('無効');
     await expectPublicBlock(browser, publicUrl, 'fallback');
     const disabled = await new ExtensionClient({
@@ -472,9 +476,12 @@ test('外部の開発者の手順で拡張を登録・審査・導入・更新�
       .getSite()
       .catch((e: unknown) => e);
     expect((disabled as ExtensionApiError).code).toBe('installation_disabled');
-    shop.page.once('dialog', (d) => void d.accept());
     await inst.getByRole('button', { name: '削除' }).click();
-    await expectNotice(shop.page, '営業カレンダーを削除しました');
+    await shop.page
+      .getByRole('dialog', { name: '「営業カレンダー」を削除しますか？' })
+      .getByRole('button', { name: '削除' })
+      .click();
+    await expectNotice(shop.page, '「営業カレンダー」を削除しました');
     await expect(inst).toHaveCount(0);
     await expect(shop.page.getByTestId(`catalog-${slug}`)).toBeVisible();
   } finally {
@@ -557,7 +564,7 @@ test('拡張の画面（導入前・導入後・開発・審査）は狭い画�
       )
       .toBeGreaterThan(0);
     await card.getByText(/^与えている権限/).click();
-    await expect(card.getByRole('table')).toContainText('拡張のサーバーに接続できませんでした');
+    await expect(card.getByRole('table')).toContainText('接続できませんでした');
     await expectNoHorizontalOverflow(shop.page);
     await snap(shop.page, 'ext-site-installed', { mobile: true, fullPage: true });
 
@@ -568,12 +575,31 @@ test('拡張の画面（導入前・導入後・開発・審査）は狭い画�
       dev.page.getByTestId(`dev-${slug}`).getByTestId('dev-version-1.1.0'),
     ).toBeVisible();
     await expectNoHorizontalOverflow(dev.page);
+    // What is wrong with a manifest, by place, in the words of the page
+    const register = dev.page.getByRole('form', { name: '拡張の登録' });
+    const wrong = {
+      ...buildManifest({ publicUrl: SAMPLE, version: '1.2.0', extensionId: slug }),
+      version: '1.2',
+      description: undefined,
+      blocks: [{ id: 'calendar', name: '', url: `${SAMPLE}/blocks/calendar` }],
+    };
+    await register.getByLabel('manifest（JSON）').fill(JSON.stringify(wrong, null, 2));
+    await register.getByRole('button', { name: '登録して審査に出す' }).click();
+    await expect(
+      dev.page.getByRole('alert', { name: 'manifestの問題' }).getByRole('listitem'),
+    ).toHaveText([
+      /^version「1\.2\.3」の形で指定してください$/,
+      /^description必須の項目です$/,
+      /^blocks\.0\.name空にはできません$/,
+    ]);
+    await expectNoHorizontalOverflow(dev.page);
+    await snap(dev.page, 'ext-developer-problems', { mobile: true });
 
     expect((await dev.page.goto('/ops/extensions'))!.status()).toBe(404);
     await op.page.goto('/ops/extensions');
     await expect(op.page.getByRole('heading', { name: '拡張の審査・停止' })).toBeVisible();
     await expect(op.page.getByTestId(`review-${slug}-1.1.0`)).toContainText(
-      '前の承認済みの版から増えた権限',
+      '版1.0.0から増えた権限',
     );
     await expectNoHorizontalOverflow(op.page);
     await snap(op.page, 'ext-ops-review', { mobile: true });

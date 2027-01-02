@@ -1,8 +1,16 @@
-import type { EditOp, SiteDocument } from '@mirai/site-schema';
+import {
+  defaultLang,
+  sourceHash,
+  validateDocument,
+  type EditOp,
+  type SiteDocument,
+} from '@mirai/site-schema';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOwner } from '../../../test/factories';
 import { testDb } from '../../../test/db';
-import type { OrgContext } from './context';
+import { auditEvents } from '../db/schema';
+import { inOrg, type OrgContext } from './context';
 import { inviteMember, acceptInvitation } from './members';
 import { signUp } from './accounts';
 import { resolveOrgContext } from './context';
@@ -13,8 +21,10 @@ import {
   getDraft,
   getRevision,
   listRevisions,
+  listSites,
   restoreRevision,
   undoRevision,
+  updateSite,
 } from './sites';
 
 const { db, close } = testDb();
@@ -43,6 +53,32 @@ beforeEach(async () => {
 
 const homeId = () => doc.pages[0]!.id;
 const heroId = () => doc.pages[0]!.sections[0]!.id;
+
+describe('a site from a template', () => {
+  it('has its pages and its 3D in the chosen language, under the given name', async () => {
+    const { site, revision } = await createSite(ctx, { name: '빛', template: 'shop', lang: 'ko' });
+    const { document } = await getDraft(ctx, site.id);
+    expect(revision.number).toBe(1);
+    expect(document.meta.name).toBe('빛');
+    expect(defaultLang(document)).toBe('ko');
+    expect(document.pages.length).toBeGreaterThan(1);
+    expect(document.pages[0]!.scene).toBeDefined();
+    expect(validateDocument(document)).toMatchObject({ ok: true });
+    const [event] = await inOrg(ctx, (tx) =>
+      tx
+        .select({ data: auditEvents.data })
+        .from(auditEvents)
+        .where(and(eq(auditEvents.targetId, site.id), eq(auditEvents.action, 'site.create'))),
+    );
+    expect(event!.data).toEqual({ template: 'shop' });
+  });
+
+  it('is not made from a template that does not exist', async () => {
+    const before = await listSites(ctx);
+    await expect(createSite(ctx, { name: 'X', template: 'no-such' })).rejects.toThrow();
+    expect(await listSites(ctx)).toHaveLength(before.length);
+  });
+});
 
 describe('サイトの編集と版', () => {
   it('作成直後は版1の下書きがあり、保存・再読込で内容が保たれる', async () => {
@@ -157,6 +193,124 @@ describe('サイトの編集と版', () => {
     const { revisions } = await listRevisions(ctx, siteId);
     expect(revisions.map((r) => r.number)).toEqual([4, 3, 2, 1]);
     expect(revisions[0]).toMatchObject({ source: 'restore', restoredFromRevisionId: v1 });
+  });
+
+  it('says what a restored version has changed, to edits and undos that come after it', async () => {
+    const v1 = head;
+    const heading = (value: string): EditOp[] => [
+      {
+        op: 'update_section',
+        pageId: homeId(),
+        sectionId: heroId(),
+        changes: { props: { heading: value } },
+      },
+    ];
+    const a = await edit(heading('A'));
+    const radius = await edit([{ op: 'update_theme', changes: { radius: 2 } }]);
+    const before = head;
+    const restored = await restoreRevision(ctx, siteId, v1, { baseRevisionId: head });
+    head = restored.revision.id;
+
+    // Somebody who has not seen it yet changes the same place, or another one
+    const late = (ops: EditOp[]) =>
+      applyEdit(ctx, siteId, { baseRevisionId: before, ops }).catch((e) => e.details);
+    expect(await late(heading('B'))).toMatchObject({
+      overlappingTargets: [`section:${heroId()}#props.heading`],
+    });
+    expect(
+      await late([{ op: 'update_theme', changes: { colors: { primary: '#ff0000' } } }]),
+    ).toMatchObject({ overlappingTargets: [] });
+
+    // What it has put back already can be taken back, there is nothing left to run over
+    for (const { revision } of [a, radius]) {
+      const undone = await undoRevision(ctx, siteId, revision.id, { baseRevisionId: head });
+      head = undone.revision.id;
+      expect(undone).toMatchObject({ changed: false, document: restored.document });
+    }
+  });
+
+  it('does not take back unasked what a restored version or somebody after it has brought', async () => {
+    const texts = (props: Record<string, string>): EditOp[] => [
+      { op: 'update_section', pageId: homeId(), sectionId: heroId(), changes: { props } },
+    ];
+    const v1 = head;
+    const a = await edit(texts({ heading: 'A', subheading: 'A' }));
+    await edit(texts({ heading: 'B' }));
+    const back = await restoreRevision(ctx, siteId, a.revision.id, { baseRevisionId: head });
+    head = back.revision.id;
+    const undoA = () =>
+      undoRevision(ctx, siteId, a.revision.id, { baseRevisionId: head }).catch((e) => e);
+    const place = (field: string) => `section:${heroId()}#props.${field}`;
+    expect(await undoA()).toMatchObject({
+      code: 'undo_conflict',
+      details: { overlappingTargets: [place('heading')] },
+    });
+
+    // Both are back to what they were before A, and then one is written anew
+    head = (await restoreRevision(ctx, siteId, v1, { baseRevisionId: head })).revision.id;
+    await edit(texts({ subheading: 'C' }));
+    expect(await undoA()).toMatchObject({
+      code: 'undo_conflict',
+      details: { overlappingTargets: [place('subheading')] },
+    });
+  });
+
+  it('does not take back unasked an entry that somebody has translated since', async () => {
+    const { items } = doc.navigation;
+    const more = { id: 'nav_more000001', label: 'もっと', pageId: homeId() };
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } }]);
+    const added = await edit([{ op: 'set_navigation', items: [...items, more] }]);
+    const key = `nav:${more.id}.label`;
+    const entry = { v: 'More', s: 'approved' as const, h: sourceHash(more.label) };
+    await edit([{ op: 'set_translations', lang: 'en', entries: { [key]: entry } }]);
+    const undo = (force?: boolean) =>
+      undoRevision(ctx, siteId, added.revision.id, { baseRevisionId: head, force });
+    await expect(undo()).rejects.toMatchObject({
+      code: 'undo_conflict',
+      details: { overlappingTargets: [`translation:en#${key}`] },
+    });
+    expect((await undo(true)).document.navigation.items).toEqual(items);
+  });
+
+  it('names the translation that would go with an entry, when an older version is edited', async () => {
+    const { items } = doc.navigation;
+    const more = { id: 'nav_more000001', label: 'もっと', pageId: homeId() };
+    await edit([{ op: 'update_meta', changes: { languages: [{ lang: 'en', publish: true }] } }]);
+    const old = (await edit([{ op: 'set_navigation', items: [...items, more] }])).revision.id;
+    const key = `nav:${more.id}.label`;
+    const entry = { v: 'More', s: 'approved' as const, h: sourceHash(more.label) };
+    await edit([{ op: 'set_translations', lang: 'en', entries: { [key]: entry } }]);
+    const refused = (ops: EditOp[]) =>
+      applyEdit(ctx, siteId, { baseRevisionId: old, ops }).then(
+        () => null,
+        (e) => e.details.overlappingTargets,
+      );
+    expect(await refused([{ op: 'set_navigation', items }])).toEqual([`translation:en#${key}`]);
+    // It stays with an entry that only moves
+    expect(await refused([{ op: 'set_navigation', items: [more, ...items] }])).toEqual([]);
+  });
+
+  it('goes by its new name in the list once it is renamed, and by the old one after undo', async () => {
+    const names = async () => (await listSites(ctx)).map((s) => s.name);
+    const renamed = await edit([{ op: 'update_meta', changes: { name: '葉と缶' } }]);
+    expect(await names()).toEqual(['葉と缶']);
+    // A translation of the name is not the name the team calls it by
+    await edit([
+      { op: 'update_meta', changes: { languages: [{ lang: 'en', publish: false }] } },
+      {
+        op: 'set_translations',
+        lang: 'en',
+        entries: { 'meta.name': { v: 'Leaf & Tin', s: 'draft', h: sourceHash('葉と缶') } },
+      },
+    ]);
+    expect(await names()).toEqual(['葉と缶']);
+    const undone = await undoRevision(ctx, siteId, renamed.revision.id, { baseRevisionId: head });
+    head = undone.revision.id;
+    expect(await names()).toEqual(['ヒカリ照明']);
+    // A name of its own, given through the API, stays until the site is renamed again
+    await updateSite(ctx, siteId, { name: '社内での呼び名' });
+    await edit([{ op: 'update_theme', changes: { radius: 2 } }]);
+    expect(await names()).toEqual(['社内での呼び名']);
   });
 
   it('複数の編集のうち1件だけ取り消し、後の編集は残る（R02）', async () => {

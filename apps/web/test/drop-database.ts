@@ -1,8 +1,9 @@
 import pg from 'pg';
 
 /**
- * 試験用DBを削除する。非特権ロールでは WITH (FORCE) が自動VACUUMのワーカーを終了できず
- * 42501 になることがあるため、通常の DROP（自動VACUUMには終了を要求する）で再試行する。
+ * 試験用DBを削除する。2つの方法を交互に試す。WITH (FORCE) はほかの接続（PgBouncer に残った接続など）を
+ * 切るが、非特権ロールでは、自動VACUUMのワーカーがいると何も切らずに 42501 で終わる。通常の DROP は、
+ * 自動VACUUMには終了を求めるが、ほかの接続は切らない（55006）。
  */
 export async function dropDatabase(adminUrl: string, dbName: string): Promise<void> {
   if (!/^mirai_(test|e2e)[a-z0-9_]*$/.test(dbName)) throw new Error(`試験用以外のDB名: ${dbName}`);
@@ -12,7 +13,7 @@ export async function dropDatabase(adminUrl: string, dbName: string): Promise<vo
     for (let attempt = 0; ; attempt++) {
       try {
         await c.query(
-          attempt === 0
+          attempt % 2 === 0
             ? `drop database if exists "${dbName}" with (force)`
             : `drop database if exists "${dbName}"`,
         );

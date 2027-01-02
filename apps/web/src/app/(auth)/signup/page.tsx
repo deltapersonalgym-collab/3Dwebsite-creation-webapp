@@ -1,50 +1,26 @@
-'use client';
+import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import { getT } from '@/i18n/server';
+import { KEPT_WORK_COOKIE, TAKE_WORK } from '@/lib/kept-work';
+import { safeNext } from '@/lib/safe-next';
+import { SignupForm } from './SignupForm';
 
-import { AsyncForm, Field } from '@/components/Form';
-import { useT } from '@/i18n/client';
-import { apiFetch } from '@/lib/api-client';
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: t('auth.signup.title'), description: t('auth.signup.description') };
+}
 
-export default function SignupPage() {
-  const t = useT();
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const { next } = await searchParams;
+  // Whoever has made a site without an account goes on with that site
+  const kept = (await cookies()).get(KEPT_WORK_COOKIE)?.value === '1';
   return (
     <div className="adm-card adm-stack">
-      <h1 className="adm-h1">{t('auth.signup.title')}</h1>
-      <AsyncForm
-        submitLabel={t('auth.signup.submit')}
-        onSubmit={async (f) => {
-          const r = await apiFetch<{ org: { slug: string } }>('/api/v1/auth/signup', {
-            body: {
-              displayName: f.get('displayName'),
-              orgName: f.get('orgName'),
-              email: f.get('email'),
-              password: f.get('password'),
-            },
-          });
-          window.location.assign(`/app/${r.org.slug}`);
-        }}
-      >
-        <Field label={t('auth.signup.displayName')}>
-          <input name="displayName" autoComplete="name" required maxLength={80} />
-        </Field>
-        <Field label={t('auth.signup.orgName')}>
-          <input name="orgName" autoComplete="organization" required maxLength={100} />
-        </Field>
-        <Field label={t('auth.signup.email')}>
-          <input name="email" type="email" autoComplete="email" required />
-        </Field>
-        <Field label={t('auth.signup.password')}>
-          <input
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={10}
-          />
-        </Field>
-      </AsyncForm>
-      <p className="adm-muted">
-        {t('auth.signup.haveAccount')} <a href="/login">{t('auth.signup.login')}</a>
-      </p>
+      <SignupForm next={safeNext(next ?? (kept ? TAKE_WORK : undefined))} />
     </div>
   );
 }

@@ -17,15 +17,15 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1186.0
         version: 3.1186.0
-      '@mirai/extension-sdk':
-        specifier: workspace:*
-        version: link:../../packages/extension-sdk
       '@mirai/site-schema':
         specifier: workspace:*
         version: link:../../packages/site-schema
       '@next/env':
         specifier: 16.5.1
         version: 16.5.1
+      '@voxigon/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -36,11 +36,14 @@ importers:
         specifier: 16.5.1
         version: 16.5.1(@playwright/test@1.63.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       nodemailer:
-        specifier: 8.0.11
-        version: 8.0.11
+        specifier: 10.6.5
+        version: 10.6.5
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      qr:
+        specifier: 0.7.2
+        version: 0.7.2
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -60,6 +63,81 @@ importers:
       '@eslint/js':
         specifier: 9.39.5
         version: 9.39.5
+      '@expo-google-fonts/albert-sans':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/biz-udpgothic':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/black-han-sans':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/dela-gothic-one':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/eb-garamond':
+        specifier: 0.4.3
+        version: 0.4.3
+      '@expo-google-fonts/gowun-batang':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/gowun-dodum':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/ibm-plex-sans':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/ibm-plex-sans-jp':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/ibm-plex-sans-kr':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/inter':
+        specifier: 0.4.3
+        version: 0.4.3
+      '@expo-google-fonts/jua':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/line-seed-jp':
+        specifier: 0.4.3
+        version: 0.4.3
+      '@expo-google-fonts/nanum-myeongjo':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/noto-sans-jp':
+        specifier: 0.4.4
+        version: 0.4.4
+      '@expo-google-fonts/noto-sans-kr':
+        specifier: 0.4.4
+        version: 0.4.4
+      '@expo-google-fonts/nunito':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/shippori-mincho':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/spectral':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/zen-kaku-gothic-new':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/zen-maru-gothic':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/zen-old-mincho':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@fontsource-variable/mona-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/line-seed-sans-kr':
+        specifier: 5.2.1
+        version: 5.2.1
+      '@fontsource/pretendard':
+        specifier: 5.3.1
+        version: 5.3.1
       '@next/eslint-plugin-next':
         specifier: 16.5.1
         version: 16.5.1(eslint@9.39.5)
@@ -69,9 +147,6 @@ importers:
       '@types/node':
         specifier: 22.20.7
         version: 22.20.7
-      '@types/nodemailer':
-        specifier: 8.0.2
-        version: 8.0.2
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
@@ -81,9 +156,15 @@ importers:
       '@types/react-dom':
         specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.3)
+      '@types/subset-font':
+        specifier: 2.3.0
+        version: 2.3.0
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
+      axe-core:
+        specifier: ^4.14.1
+        version: 4.14.1
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
@@ -93,6 +174,12 @@ importers:
       eslint:
         specifier: 9.39.5
         version: 9.39.5
+      harfbuzzjs:
+        specifier: 1.6.4
+        version: 1.6.4
+      subset-font:
+        specifier: 2.10.0
+        version: 2.10.0
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -105,10 +192,13 @@ importers:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.7)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
+      wawoff2:
+        specifier: 2.0.1
+        version: 2.0.1
 
   examples/sample-extension:
     dependencies:
-      '@mirai/extension-sdk':
+      '@voxigon/extension-sdk':
         specifier: workspace:*
         version: link:../../packages/extension-sdk
       esbuild:
@@ -769,6 +859,81 @@ packages:
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
+  '@expo-google-fonts/albert-sans@0.4.2':
+    resolution: {integrity: sha512-tLiuIgK3ra9cs9fYTswRe/5m7xqUV080RUzZzljwB7VYagAPpiBsJFJ+LhSwDyaC5wzZasK7zHMAm1TrYWFPXQ==}
+
+  '@expo-google-fonts/biz-udpgothic@0.4.2':
+    resolution: {integrity: sha512-HySo5PUz//XzvqKTKiOcgvdFuyPvJBIrnhhEW7l+Q1sqxblzzHuXhIaiYx4VdLjLbNA1fNaMdTgM7wj2k1FYBQ==}
+
+  '@expo-google-fonts/black-han-sans@0.4.1':
+    resolution: {integrity: sha512-82C84aqDOb/tzWj7fkfchAg/RreBlWuvl8nLO6FPFgG6bCxeUDWocxoRqzW3p2VLLPPM6mwHJOQGuQMTpyHqNA==}
+
+  '@expo-google-fonts/dela-gothic-one@0.4.1':
+    resolution: {integrity: sha512-+SqDc2MBfQdDeTsVZs8cw0QL5plZgTTyuZerkiwZVwoygG+//WMrOZ/d2QC37DlJWRNN69MVSNqo3d9xg0iunw==}
+
+  '@expo-google-fonts/eb-garamond@0.4.3':
+    resolution: {integrity: sha512-8HsDPKN6vDlzxZLgo3UFcyr4uvtY33TBpM65owySnF8cy8hq0ss8AWmBvT/lMRJ/wfcoaPP8gFQsizPRvr0nqg==}
+
+  '@expo-google-fonts/gowun-batang@0.4.1':
+    resolution: {integrity: sha512-d0bdZaGH7Nu3sCW1c5fbtZDufA5RpE+Ph+Laa9xi9QlvHylMKS1lohZ7elhkJSy1hmJket4JeokzS4DzjGfpYg==}
+
+  '@expo-google-fonts/gowun-dodum@0.4.1':
+    resolution: {integrity: sha512-De9v4TRISd9344Nbdikz+sMVVqPyoOQQ4GzXLwQvOh9SjK3HRFpKn5gmaGtG5iGIkMSTs7mv1bDd5k5QXDggzA==}
+
+  '@expo-google-fonts/ibm-plex-sans-jp@0.4.2':
+    resolution: {integrity: sha512-1PUs9jAudvUnJDahhKbjWhGMloktxE2oe+t063DcIXFwoL6w4TEiUD0EGG1e79hgBvCFa2AsUkLnJQ0iXcYM1w==}
+
+  '@expo-google-fonts/ibm-plex-sans-kr@0.4.1':
+    resolution: {integrity: sha512-h5kXFYuNih034SA0U8Uy9rLBz190eCmDMCmYEvJa5gCkwZSqOl6eYNZbHBiXTBSpNh03GHC8OsxClWw0Qs5Bkg==}
+
+  '@expo-google-fonts/ibm-plex-sans@0.4.1':
+    resolution: {integrity: sha512-allsuhZbvKoKDTB/U8creFVYYzhI97Nw9MgyyNjFzqISNc/sURpA7ZY37Rr+IRI567OV9BWQ/ioUCjAQrVGRbw==}
+
+  '@expo-google-fonts/inter@0.4.3':
+    resolution: {integrity: sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw==}
+
+  '@expo-google-fonts/jua@0.4.1':
+    resolution: {integrity: sha512-I6x3U8BSeMr8m+j7GMcI+3jkfnF6Umrn/moCdB0QrvUX/ecXN0yVse/sznE7uru/4VCDE5/3vsCIS9/zLRsGTQ==}
+
+  '@expo-google-fonts/line-seed-jp@0.4.3':
+    resolution: {integrity: sha512-5G4LtoK1R0XUdrB1ThAmbhJrp5gMyWBrbJWL1vn7+fbT5274BDIwAGNMdQAeo/pV7BabGocu38lIGOq4k3cEQA==}
+
+  '@expo-google-fonts/nanum-myeongjo@0.4.1':
+    resolution: {integrity: sha512-TS8PRPoimFYTmJQqsFsU3E361T4L3p/+aJa5/d1GpBOi8XAvPJDlYrtySg+sipjXYcFU84B7gIYWO4ir3NhgAw==}
+
+  '@expo-google-fonts/noto-sans-jp@0.4.4':
+    resolution: {integrity: sha512-1vl2U7uYG5JAXGERZaLMXtfOSgyOU4Qhq30OOPrbAHjOu8AW9Pral/qN9Anta9fjd6eVRTijiNqcgy2TowzrDA==}
+
+  '@expo-google-fonts/noto-sans-kr@0.4.4':
+    resolution: {integrity: sha512-zePBzeh74ja/0Jiw3T/9+V6Ie3+eONlIl5o1dQQYsOCmfXjJttMz0rGv1oB2AWlzX/TPiL7J3IP3M9Ga7CBvWA==}
+
+  '@expo-google-fonts/nunito@0.4.2':
+    resolution: {integrity: sha512-1KCWphw/I2ugqfs9iRHUCkPTnomNgGPtF4AvqVquoEKxr0EL+mcLNLgeixsslbaSFevRR6/KJAE3sc8g0VaY0Q==}
+
+  '@expo-google-fonts/shippori-mincho@0.4.1':
+    resolution: {integrity: sha512-+nyw31jQWKm8GJLU1kcDYBRJ9jIp/8H6R1RSipkXQMf3+GIKSR3l8zJxuyoeal2+EzFDgo/xFQceM24MItobyA==}
+
+  '@expo-google-fonts/spectral@0.4.1':
+    resolution: {integrity: sha512-9bbehW/XUAoHWAsd5rgLYRY/I1+FZFZJOyvbsM1mD9vqNJEB3izviAyZ5k7lEQpYcHV1cxChGg9HpWW+0YkJog==}
+
+  '@expo-google-fonts/zen-kaku-gothic-new@0.4.2':
+    resolution: {integrity: sha512-1iK8BZTAat1kcvYwZgVRtudDSvAKu+mt8ZC1ifA8phzSEICPkF0XtP7wbI+oQjOCcUFDQ+3cQ9IKKHkqey6krQ==}
+
+  '@expo-google-fonts/zen-maru-gothic@0.4.2':
+    resolution: {integrity: sha512-Vwb2z+DjCfx1HlT9ij/fbSSu7z3rloiyKAR0N+iWRYkFG1S24VPKHCJKf+jrPvS9x1sMKR2HjdFvE1In1bFhnA==}
+
+  '@expo-google-fonts/zen-old-mincho@0.4.2':
+    resolution: {integrity: sha512-yxxR0UVA7UgJspdkhShB3WBDBhjBgf2Cbl9Fa1ts+dtCJV3hPjC3+KA/pbJR0OnwJPfYLQc3F3fC9ygxxRkzBA==}
+
+  '@fontsource-variable/mona-sans@5.3.1':
+    resolution: {integrity: sha512-pPgji4uOmY32JI9zfn8C0mo/l6M0BohPoUkBzE7ZjrkEogAOYzNEBTCBNOnz7Jk2I+qtypDtuYIID+AQ34H87Q==}
+
+  '@fontsource/line-seed-sans-kr@5.2.1':
+    resolution: {integrity: sha512-YBlb2lGP0YrXHu1Ybn1r9PTWMgzNbQEchyPEXEvZeD2R+iUZWmbG2h4SMEXrGGnt9wZZPQQAi+qtiAPPsbf2vg==}
+
+  '@fontsource/pretendard@5.3.1':
+    resolution: {integrity: sha512-UuDZJ+JWu3fFg3jQtmFxDk2J7aLn+N4c0/MxIMogI7mK4URoXt7/qcUIq1hA4CSooNkeezS/KIr+jvvx/sE6vg==}
+
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
     engines: {node: '>=18.18.0'}
@@ -1223,9 +1388,6 @@ packages:
   '@types/node@22.20.7':
     resolution: {integrity: sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==}
 
-  '@types/nodemailer@8.0.2':
-    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
-
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
@@ -1239,6 +1401,9 @@ packages:
 
   '@types/stats.js@0.17.4':
     resolution: {integrity: sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==}
+
+  '@types/subset-font@2.3.0':
+    resolution: {integrity: sha512-+u2CzLEE7ZReuBP0Mfz0tBydVZvWESmZpBbL7sc+J+qB9ImNp1QmOptMe28uXj2aRPDoQhQF3dubXMgwo56gIg==}
 
   '@types/three@0.187.0':
     resolution: {integrity: sha512-v+vKNarUtk4n2QRZ4+CN5ygMM0ARUjXjIQl0R/unMUfmStFeVqGbgqarbrpoGTXRZoulSH16ePrVJVxPJEbMUA==}
@@ -1361,6 +1526,10 @@ packages:
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
     engines: {node: '>=12'}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
@@ -1667,6 +1836,9 @@ packages:
   flatted@3.6.1:
     resolution: {integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==}
 
+  fontverter@2.1.0:
+    resolution: {integrity: sha512-UhH5aYymXL1bM8V5CA88V+aUe5Ypxu810AYjepQpdk5mLb8SA3xs+HeSr/vUkhEBL9oLhWCx7ezuge6/mqpT0A==}
+
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -1686,6 +1858,9 @@ packages:
   globals@14.0.0:
     resolution: {integrity: sha512-oahGvuMGQlPw/ivIYBjVSrWAfWLBeku5tpPE2fOPLi+WHffIWbuh2tCjhyQhTBPMf5E9jDEH4FOmTYgYwbKwtQ==}
     engines: {node: '>=18'}
+
+  harfbuzzjs@1.6.4:
+    resolution: {integrity: sha512-T/PyfhVt1gGR2Tkf5KJUj1DQFkVBXHw552lS1iLEEDhV1Lukb3eq1pk2ov85kgbT2YUiZtJBTak9w+M7YgzUEQ==}
 
   has-flag@4.0.0:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
@@ -1878,9 +2053,9 @@ packages:
       sass:
         optional: true
 
-  nodemailer@8.0.11:
-    resolution: {integrity: sha512-nrO/pDAUKl+wXX+lx16tDLbnm0fW6sK/x8mgohaCpg+CdCEl482bD4tCuAZk2DyliruiNTIZxRCoWkDqJEnAiA==}
-    engines: {node: '>=6.0.0'}
+  nodemailer@10.6.5:
+    resolution: {integrity: sha512-1ddDjFAIlMzUZv8U3Sfi8ajJetrJP1GBTDM2b6V6Kz9ootDcuuh/2hH5k59s3W27r6/egwAEU3i8ob9doNiE/g==}
+    engines: {node: '>=20.0.0'}
 
   obug@2.2.1:
     resolution: {integrity: sha512-XrsrhT5sybtKI6wakr2SPOlGZWWYbUXZ7a0jT8/QOeAPau+1X/bSegNe5YR75oJmEZQbKningirmGOEJCIk61Q==}
@@ -1897,6 +2072,9 @@ packages:
   p-locate@5.0.0:
     resolution: {integrity: sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw==}
     engines: {node: '>=10'}
+
+  pako@1.0.11:
+    resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
 
   parent-module@1.0.1:
     resolution: {integrity: sha512-GQ2EWRpQV8/o+Aw8YqtfZZPfNRWZYkbidE9k5rpl/hC3vtHHBfGm2Ifi6qWV+coDGkrUKZAxE3Lot5kcsRlh+g==}
@@ -2005,6 +2183,10 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
+  qr@0.7.2:
+    resolution: {integrity: sha512-yovYRuacJBJkG9fWSwcB2bKZhr58c04DpOXguDU+rAAoJZdi6/J3DtlomkKqdd1MutIptIK+kigWmT7LKz8y7A==}
+    engines: {node: '>= 20.19.0'}
+
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
 
@@ -2101,6 +2283,9 @@ packages:
         optional: true
       babel-plugin-macros:
         optional: true
+
+  subset-font@2.10.0:
+    resolution: {integrity: sha512-aXgsM9K4JxDzZtCE7YaYsFGDaMwok6mwDi0yyAFelpA5UwX7DAAk/UgDVxIIHBf1mt3aGLf4EWtcetEHMl82Ww==}
 
   supports-color@7.2.0:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
@@ -2248,6 +2433,10 @@ packages:
       jsdom:
         optional: true
 
+  wawoff2@2.0.1:
+    resolution: {integrity: sha512-r0CEmvpH63r4T15ebFqeOjGqU4+EgTx4I510NtK35EMciSdcTxCw3Byy3JnBonz7iyIFZ0AbVo0bbFpEVuhCYA==}
+    hasBin: true
+
   which@2.0.2:
     resolution: {integrity: sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==}
     engines: {node: '>= 8'}
@@ -2257,6 +2446,9 @@ packages:
     resolution: {integrity: sha512-hUrmaWBdVDcxvYqnyh09zunKzROWjbZTiNy8dBEjkS7ehEDQibXJ7XvlmtbwuTclUiIyN+CyXQD4Vmko8fNm8w==}
     engines: {node: '>=8'}
     hasBin: true
+
+  woff2sfnt-sfnt2woff@1.0.0:
+    resolution: {integrity: sha512-edK4COc1c1EpRfMqCZO1xJOvdUtM5dbVb9iz97rScvnTevqEB3GllnLWCmMVp1MfQBdF1DFg/11I0rSyAdS4qQ==}
 
   word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
@@ -2732,6 +2924,56 @@ snapshots:
       '@eslint/core': 0.17.0
       levn: 0.4.1
 
+  '@expo-google-fonts/albert-sans@0.4.2': {}
+
+  '@expo-google-fonts/biz-udpgothic@0.4.2': {}
+
+  '@expo-google-fonts/black-han-sans@0.4.1': {}
+
+  '@expo-google-fonts/dela-gothic-one@0.4.1': {}
+
+  '@expo-google-fonts/eb-garamond@0.4.3': {}
+
+  '@expo-google-fonts/gowun-batang@0.4.1': {}
+
+  '@expo-google-fonts/gowun-dodum@0.4.1': {}
+
+  '@expo-google-fonts/ibm-plex-sans-jp@0.4.2': {}
+
+  '@expo-google-fonts/ibm-plex-sans-kr@0.4.1': {}
+
+  '@expo-google-fonts/ibm-plex-sans@0.4.1': {}
+
+  '@expo-google-fonts/inter@0.4.3': {}
+
+  '@expo-google-fonts/jua@0.4.1': {}
+
+  '@expo-google-fonts/line-seed-jp@0.4.3': {}
+
+  '@expo-google-fonts/nanum-myeongjo@0.4.1': {}
+
+  '@expo-google-fonts/noto-sans-jp@0.4.4': {}
+
+  '@expo-google-fonts/noto-sans-kr@0.4.4': {}
+
+  '@expo-google-fonts/nunito@0.4.2': {}
+
+  '@expo-google-fonts/shippori-mincho@0.4.1': {}
+
+  '@expo-google-fonts/spectral@0.4.1': {}
+
+  '@expo-google-fonts/zen-kaku-gothic-new@0.4.2': {}
+
+  '@expo-google-fonts/zen-maru-gothic@0.4.2': {}
+
+  '@expo-google-fonts/zen-old-mincho@0.4.2': {}
+
+  '@fontsource-variable/mona-sans@5.3.1': {}
+
+  '@fontsource/line-seed-sans-kr@5.2.1': {}
+
+  '@fontsource/pretendard@5.3.1': {}
+
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -3062,10 +3304,6 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/nodemailer@8.0.2':
-    dependencies:
-      '@types/node': 22.20.7
-
   '@types/pg@8.23.1':
     dependencies:
       '@types/node': 22.20.7
@@ -3081,6 +3319,10 @@ snapshots:
       csstype: 3.2.4
 
   '@types/stats.js@0.17.4': {}
+
+  '@types/subset-font@2.3.0':
+    dependencies:
+      '@types/node': 22.20.7
 
   '@types/three@0.187.0':
     dependencies:
@@ -3249,6 +3491,8 @@ snapshots:
   argparse@2.0.1: {}
 
   assertion-error@2.0.1: {}
+
+  axe-core@4.14.1: {}
 
   balanced-match@1.0.2: {}
 
@@ -3529,6 +3773,11 @@ snapshots:
 
   flatted@3.6.1: {}
 
+  fontverter@2.1.0:
+    dependencies:
+      wawoff2: 2.0.1
+      woff2sfnt-sfnt2woff: 1.0.0
+
   fsevents@2.3.3:
     optional: true
 
@@ -3545,6 +3794,8 @@ snapshots:
       is-glob: 4.0.3
 
   globals@14.0.0: {}
+
+  harfbuzzjs@1.6.4: {}
 
   has-flag@4.0.0: {}
 
@@ -3702,7 +3953,7 @@ snapshots:
       - '@types/node'
       - babel-plugin-macros
 
-  nodemailer@8.0.11: {}
+  nodemailer@10.6.5: {}
 
   obug@2.2.1: {}
 
@@ -3722,6 +3973,8 @@ snapshots:
   p-locate@5.0.0:
     dependencies:
       p-limit: 3.1.0
+
+  pako@1.0.11: {}
 
   parent-module@1.0.1:
     dependencies:
@@ -3807,6 +4060,8 @@ snapshots:
   prettier@3.8.1: {}
 
   punycode@2.3.1: {}
+
+  qr@0.7.2: {}
 
   queue-microtask@1.2.3: {}
 
@@ -3916,6 +4171,12 @@ snapshots:
       client-only: 0.0.1
       react: 19.3.1
 
+  subset-font@2.10.0:
+    dependencies:
+      fontverter: 2.1.0
+      harfbuzzjs: 1.6.4
+      p-limit: 3.1.0
+
   supports-color@7.2.0:
     dependencies:
       has-flag: 4.0.0
@@ -4014,6 +4275,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
+  wawoff2@2.0.1:
+    dependencies:
+      argparse: 2.0.1
+
   which@2.0.2:
     dependencies:
       isexe: 2.0.0
@@ -4022,6 +4287,10 @@ snapshots:
     dependencies:
       siginfo: 2.0.0
       stackback: 0.0.2
+
+  woff2sfnt-sfnt2woff@1.0.0:
+    dependencies:
+      pako: 1.0.11
 
   word-wrap@1.2.5: {}
 

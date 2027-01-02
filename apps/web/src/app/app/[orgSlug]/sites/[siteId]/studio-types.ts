@@ -1,4 +1,4 @@
-import type { SettingField } from '@mirai/extension-sdk';
+import type { SettingField } from '@voxigon/extension-sdk';
 import type { Change, EditOp, SiteDocument } from '@mirai/site-schema';
 
 export interface RevisionMeta {

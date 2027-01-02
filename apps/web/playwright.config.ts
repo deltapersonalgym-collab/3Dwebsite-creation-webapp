@@ -3,21 +3,38 @@ import {
   E2E_BASE_URL,
   E2E_ENV,
   E2E_PORT,
+  E2E_SLOT,
   E2E_STRIPE_WEBHOOK_SECRET,
+  FAKE_CRM_PORT,
+  FAKE_DNS_CONTROL_PORT,
+  FAKE_DNS_PORT,
   FAKE_STRIPE_PORT,
   FAKE_STRIPE_URL,
 } from './e2e/env';
 
 const PORT = E2E_PORT;
 const baseURL = E2E_BASE_URL;
-/** 独自ドメインの所有確認に使う手元の DNS（e2e/fake-dns-server.ts） */
-const FAKE_DNS_PORT = 5391;
-const FAKE_DNS_CONTROL_PORT = 5392;
-/** 試験用の CRM（test/fake-crm.ts）。e2e/growth.spec.ts と同じ番号 */
-const FAKE_CRM_PORT = 4010;
 /** 公開ジョブの試験用の待ち時間（作成中の表示・中止を確かめるため。本番では 0） */
 const PUBLISH_STEP_DELAY_MS = '700';
 const PERF_SPEC = /perf\.spec\.ts$/;
+/**
+ * The engine: "firefox" or "webkit" (Safari) instead of Chromium. The projects keep their names, because the
+ * tests ask for them. What only Chromium's tools can do is skipped there.
+ */
+const ENGINE = process.env.E2E_BROWSER || 'chromium';
+const BROWSERS: Record<string, object> = {
+  chromium: devices['Desktop Chrome'],
+  firefox: {
+    ...devices['Desktop Firefox'],
+    // Without a screen Firefox has no 3D at all. xvfb-run gives it one
+    headless: !process.env.DISPLAY,
+    // The machines of the tests have no graphics chip
+    launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+  },
+  webkit: { ...devices['Desktop Safari'], deviceScaleFactor: 1 },
+};
+const browser = BROWSERS[ENGINE];
+if (!browser) throw new Error(`E2E_BROWSER: ${Object.keys(BROWSERS).join(', ')}`);
 const shared = {
   ...E2E_ENV,
   DNS_SERVERS: `127.0.0.1:${FAKE_DNS_PORT}`,
@@ -25,6 +42,8 @@ const shared = {
 
 export default defineConfig({
   testDir: './e2e',
+  // 並べて流すとき（E2E_SLOT）に、互いの出力を消さないように分ける
+  outputDir: E2E_SLOT ? `test-results/slot-${E2E_SLOT}` : 'test-results',
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
@@ -37,7 +56,7 @@ export default defineConfig({
       name: 'desktop',
       testIgnore: PERF_SPEC,
       use: {
-        ...devices['Desktop Chrome'],
+        ...browser,
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.10' },
         // 証跡の画面記録（E2E_SHOTS）のときは高精細で描く
         ...(process.env.E2E_SHOTS ? { deviceScaleFactor: 2 } : {}),
@@ -47,7 +66,7 @@ export default defineConfig({
       name: 'mobile-390',
       testIgnore: PERF_SPEC,
       use: {
-        ...devices['Desktop Chrome'],
+        ...browser,
         viewport: { width: 390, height: 844 },
         isMobile: false,
         extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.20' },
@@ -101,6 +120,9 @@ export default defineConfig({
         WORKER_POLL_INTERVAL_MS: '200',
         AI_DRIVER: 'simulated',
         AI_SIM_LATENCY_MS: '800',
+        // P1 の手順で同じ画面の試験を通す（E2E_AI_PIPELINE=p1。既定は監査済みの p0）
+        AI_PIPELINE: process.env.E2E_AI_PIPELINE === 'p1' ? 'p1' : 'p0',
+        AI_DRAFT: process.env.E2E_AI_PIPELINE === 'p1' ? 'pipeline' : 'design',
       },
     },
     {

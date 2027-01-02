@@ -14,13 +14,13 @@ import {
  *
  * 試験のため、依頼文に次の印があると失敗を再現する（実推論には影響しない）：
  *   [[sim:invalid_json]] 毎回壊れたJSON ／ [[sim:invalid_once]] 1回目だけ壊れたJSON
- *   [[sim:timeout]] 時間切れ ／ [[sim:unavailable_once]] 1回目だけ接続失敗 ／ [[sim:http_500]] 毎回接続失敗
+ *   [[sim:slow]] 4倍の時間をかけて返す ／ [[sim:timeout]] 時間切れ ／ [[sim:unavailable_once]] 1回目だけ接続失敗 ／ [[sim:http_500]] 毎回接続失敗
  *   [[sim:unverified_price]] 確認されていない価格を書く ／ [[sim:unrelated]] 対象外も変更する
  */
 export class SimulatedProvider implements InferenceProvider {
   readonly driver = 'simulated';
   readonly model = 'simulated-rules';
-  readonly revision = 'rules-2026-12-08.1';
+  readonly revision = 'rules-2027-01-01.1';
   readonly simulated = true;
   private static seen = new Set<string>();
 
@@ -36,7 +36,8 @@ export class SimulatedProvider implements InferenceProvider {
     );
     const marker = (name: string) => request.includes(`[[sim:${name}]]`);
 
-    await sleep(this.opts.latencyMs, req.signal);
+    // Slow enough to see the steps, whatever the computer that looks is doing
+    await sleep(this.opts.latencyMs * (marker('slow') ? 4 : 1), req.signal);
     if (marker('timeout')) {
       await sleep(this.opts.timeoutMs, req.signal);
       // 送った後の時間切れ（模擬）：利用量は分からない
@@ -84,6 +85,42 @@ export class SimulatedProvider implements InferenceProvider {
       text = JSON.stringify(simulateTranslate(user));
     } else if (system.startsWith('【初稿】')) {
       text = JSON.stringify(simulateDraft(user, request, marker('unverified_price') && !isRepair));
+    } else if (system.startsWith('【設計】')) {
+      text = JSON.stringify(simulateOutline(user, request));
+    } else if (system.startsWith('【見た目】')) {
+      text = JSON.stringify(simulateSight(request));
+    } else if (system.startsWith('【文章】')) {
+      const name = readSection(user, 'このページ').split('\n')[0]!.replace('（トップ）', '');
+      const sections = system.match(/sections は「(.+?)」/)?.[1]?.split(', ') ?? [];
+      const sim = simulateDraft(user, request, false) as SimPlan;
+      const own = sim.pages?.find((p) => p.title === name);
+      const page = { key: own?.key ?? 'home', kind: own?.kind ?? 'home', sections };
+      text = JSON.stringify(
+        simulatePage(
+          `${user}\n\n### ページ\n${JSON.stringify(page)}`,
+          request,
+          system,
+          '',
+          marker('unverified_price') && !isRepair,
+        ),
+      );
+    } else if (system.startsWith('【P1:対象】')) {
+      text = JSON.stringify(simulateLocate(user, request));
+    } else if (system.startsWith('【P1:計画】')) {
+      text = JSON.stringify(
+        simulateBriefPlan(user, request, marker('unverified_price') && !isRepair),
+      );
+    } else if (system.startsWith('【P1:ページ】')) {
+      const last = [...req.messages].reverse().find((m) => m.role === 'user')!.content;
+      text = JSON.stringify(
+        simulatePage(
+          user,
+          request,
+          system,
+          isRepair ? last : '',
+          marker('unverified_price') && !isRepair,
+        ),
+      );
     } else {
       text = JSON.stringify(simulateEdit(user, request, marker('unrelated')));
     }
@@ -127,6 +164,38 @@ function parseFacts(user: string): SimFact[] {
     .map((l) => l.match(/^- \[(.+?)\] (\S+)（(\w+)）(.+?): (.*)$/))
     .filter((m): m is RegExpMatchArray => !!m)
     .map((m) => ({ status: m[1]!, key: m[2]!, category: m[3]!, label: m[4]!, value: m[5]! }));
+}
+
+/** 模擬の見た目の変更：決まった言葉だけを読む */
+function simulateSight(request: string) {
+  const first = <T>(list: [RegExp, T][]) => list.find(([words]) => words.test(request))?.[1];
+  const item = first([
+    [/ケーキ|cake|케이크/i, 'cake'],
+    [/花|flower|꽃/i, 'flower'],
+    [/時計|watch|시계/i, 'watch'],
+    [/カップ|cup|컵/i, 'cup'],
+  ]);
+  const color = first([
+    [/青|blue|파란/i, '#1F4E9F'],
+    [/赤|red|빨간/i, '#A8322A'],
+    [/緑|green|초록/i, '#2F6B46'],
+  ]);
+  const dark = first([
+    [/暗|黒|ダーク|dark|black|어두/i, true],
+    [/明る|白|light|white|밝/i, false],
+  ]);
+  const look = first([
+    [/落ち着|calm|차분/i, 'studio'],
+    [/元気|lively|활기/i, 'event'],
+  ]);
+  if (!item && !color && dark === undefined && !look) return { status: 'other' };
+  return {
+    status: 'ok',
+    ...(item ? { subjects: [{ item }], alt: item } : {}),
+    ...(color ? { color } : {}),
+    ...(dark === undefined ? {} : { dark }),
+    ...(look ? { look } : {}),
+  };
 }
 
 const clean = (s: string) => s.replace(/\[\[sim:[a-z_]+\]\]/g, '').trim();
@@ -610,6 +679,313 @@ function simulateDraft(user: string, rawBrief: string, injectPrice: boolean) {
     pages,
     usedFacts: facts.filter((f) => f.status === '確認済み').map((f) => f.key),
   };
+}
+
+type SimPlan = {
+  status: string;
+  siteName?: string;
+  theme?: unknown;
+  questions?: string[];
+  pages?: {
+    key: string;
+    title: string;
+    slug: string;
+    kind: string;
+    scene?: Record<string, unknown>;
+    sections: { type: string; factKeys?: string[]; props: Record<string, unknown> }[];
+  }[];
+};
+
+/**
+ * P1 の計画（模擬）。P0 の模擬と同じ規則（用途・目的・系統の判断）で設計案を作り、計画の形に直す。
+ * P0 と P1 の模擬の差が「規則の違い」ではなく「手順の違い」から出るようにするため
+ */
+function simulateBriefPlan(user: string, request: string, injectPrice: boolean) {
+  const sim = simulateDraft(user, request, injectPrice) as SimPlan;
+  if (sim.status !== 'ok' || !sim.pages?.length) return sim;
+  const home = sim.pages.find((p) => p.slug === '') ?? sim.pages[0]!;
+  const sections = sim.pages.flatMap((p) => p.sections);
+  const hero = home.sections.find((s) => s.type === 'hero');
+  const form = sections.find((s) => s.type === 'contact_form');
+  const brief = clean(request);
+  const first = brief.split(/[。.!?\n]/)[0]?.trim() || brief;
+  const heading = (hero?.props.heading as string | undefined) ?? sim.siteName ?? '';
+  const facts = parseFacts(user).filter((f) => f.status === '確認済み');
+  return {
+    status: 'ok',
+    siteName: sim.siteName,
+    goal: first.slice(0, 200),
+    audience: ((hero?.props.eyebrow as string | undefined) ?? first).slice(0, 200),
+    primaryAction: (form?.props.purpose as string | undefined) ?? 'inquiry',
+    family: (home.scene?.preset as string | undefined) ?? 'product_turntable',
+    scene: {
+      subject: ((home.scene?.subject as string | undefined) ?? sim.siteName ?? 'product').slice(
+        0,
+        60,
+      ),
+      ...(home.scene?.lighting ? { lighting: home.scene.lighting } : {}),
+    },
+    messages: [
+      heading,
+      ...sections.filter((s) => s.type === 'features').map((s) => String(s.props.heading ?? '')),
+    ]
+      .filter(Boolean)
+      .slice(0, 4),
+    pages: sim.pages.map((p) => ({
+      key: p.key,
+      kind: p.kind,
+      title: p.title,
+      sections: p.sections.map((s) => s.type),
+      facts: p === home ? facts.map((f) => f.key) : [],
+    })),
+    cta: {
+      label: (
+        (hero?.props.primaryCta as { label?: string } | undefined)?.label ??
+        sim.siteName ??
+        'Contact'
+      ).slice(0, 40),
+    },
+    ...(sim.theme ? { theme: sim.theme } : {}),
+  };
+}
+
+const SIM_LOOKS: [RegExp, string, string, string[]][] = [
+  [/カフェ|コーヒー|喫茶|cafe|café|coffee|카페|커피/i, 'shop', '#7b4a2b', ['cup', 'package']],
+  [/ケーキ|菓子|パン|bakery|cake|케이크|빵/i, 'shop', '#d98a9a', ['cake', 'gift']],
+  [/花|植物|庭|flower|garden|꽃/i, 'shop', '#4f7d4a', ['flower', 'plant']],
+  [/アプリ|システム|ソフト|クラウド|app|software|앱/i, 'app', '#3156d3', ['phone', 'laptop']],
+  [
+    /展示|ショールーム|ギャラリー|家具|宿|gallery|showroom|전시/i,
+    'showroom',
+    '#8a6b4f',
+    ['chair', 'lamp'],
+  ],
+  [/ジム|イベント|採用|event|gym|헬스/i, 'event', '#e0532f', ['dumbbell']],
+  [/照明|ライト|lamp|light|조명/i, 'launch', '#d9a441', ['lamp']],
+  [/工場|製造|部品|factory|제조/i, 'story', '#56717d', ['gear']],
+];
+
+/** The look and the pages of a draft (simulated), from the same rules as the other simulated drafts. */
+function simulateOutline(user: string, request: string) {
+  const sim = simulateDraft(user, request, false) as SimPlan;
+  if (sim.status !== 'ok' || !sim.pages?.length) return sim;
+  const brief = clean(request);
+  const [, look, color, items] = SIM_LOOKS.find(([words]) => words.test(brief)) ?? [
+    null,
+    'corporate',
+    '#2f6b62',
+    ['tower'],
+  ];
+  const form = sim.pages.flatMap((p) => p.sections).find((s) => s.type === 'contact_form');
+  const hero = sim.pages.flatMap((p) => p.sections).find((s) => s.type === 'hero');
+  const contact = sim.pages.find((p) => p.sections.includes(form!));
+  const preset = sim.pages.find((p) => p.scene)?.scene?.preset;
+  const show =
+    preset === 'scroll_explainer' ? 'scroll' : preset === 'spatial_exhibit' ? 'room' : 'thing';
+  const button = (hero?.props.primaryCta as { label?: string } | undefined)?.label;
+  return {
+    status: 'ok',
+    siteName: sim.siteName,
+    headline: hero?.props.heading ?? sim.siteName,
+    look,
+    show,
+    dark: /黒|夜|ダーク|dark|검정/i.test(brief),
+    color,
+    subjects: items.map((item) => ({ item })),
+    alt: sim.siteName,
+    pages: sim.pages
+      .filter((p) => p !== contact)
+      .map(({ key, title, kind, sections }) => ({
+        key,
+        title,
+        kind,
+        about: title,
+        sections: sections.map((s) => s.type),
+      })),
+    ...(form && contact
+      ? {
+          contact: {
+            purpose: form.props.purpose,
+            title: contact.title,
+            button: button ?? contact.title,
+            heading: form.props.heading,
+            body: form.props.body ?? '',
+          },
+        }
+      : {}),
+    reply: '',
+    missing: [],
+  };
+}
+
+const PLACEHOLDER = {
+  ja: {
+    heading: 'ご案内',
+    body: '詳しくはお問い合わせください。',
+    q: 'どのように申し込めますか？',
+    a: 'フォームからお送りください。担当者よりご連絡します。',
+  },
+  en: {
+    heading: 'Overview',
+    body: 'Contact us for details.',
+    q: 'How do I get started?',
+    a: 'Send us the form and our team will contact you.',
+  },
+  ko: {
+    heading: '안내',
+    body: '자세한 내용은 문의해 주세요.',
+    q: '어떻게 신청하나요?',
+    a: '양식을 보내 주시면 담당자가 연락드립니다.',
+  },
+} as const;
+
+/**
+ * P1 のページの文章（模擬）。同じ規則の設計案から、骨組みの部品の並びに合わせて部品を取り、無い部品は決まった文で
+ * 作る。「必ず載せる事業情報」は本文に書き（指示に従う）、再依頼の指摘（長さ・事実）を直す
+ */
+function simulatePage(
+  user: string,
+  request: string,
+  system: string,
+  repair: string,
+  injectPrice: boolean,
+) {
+  const sim = simulateDraft(user, request, injectPrice) as SimPlan;
+  let sk: { key: string; kind: string; sections: string[] };
+  try {
+    sk = JSON.parse(readSection(user, 'ページ'));
+  } catch {
+    return { status: 'refused' };
+  }
+  const lang = contentLangOf(user);
+  const T = PLACEHOLDER[lang];
+  const pages = sim.pages ?? [];
+  const own =
+    pages.find((p) => p.key === sk.key) ??
+    pages.find((p) => p.kind === sk.kind) ??
+    (sk.kind === 'home' ? pages[0] : undefined);
+  const used = new Set<object>();
+  const take = (type: string) => {
+    const from = [...(own?.sections ?? []), ...pages.flatMap((p) => p.sections)];
+    const s = from.find((x) => x.type === type && !used.has(x));
+    if (s) used.add(s);
+    return s ? structuredClone(s) : undefined;
+  };
+  const make = (type: string) => {
+    switch (type) {
+      case 'hero':
+        return { type, props: { heading: sim.siteName ?? T.heading, subheading: T.body } };
+      case 'text':
+        return { type, props: { heading: T.heading, body: T.body } };
+      case 'features':
+        return { type, props: { heading: T.heading, items: [{ title: T.heading, body: T.body }] } };
+      case 'specs':
+        return { type, props: { heading: T.heading, rows: [{ label: T.heading, value: T.body }] } };
+      case 'cases':
+        return {
+          type,
+          props: { heading: T.heading, items: [{ title: T.heading, summary: T.body }] },
+        };
+      case 'cta':
+        return {
+          type,
+          props: { heading: T.heading, primary: { label: T.heading, to: 'page:contact' } },
+        };
+      case 'contact_form':
+        return { type, props: { heading: T.heading, purpose: 'inquiry' } };
+      default:
+        return { type, props: { heading: T.heading, items: [{ question: T.q, answer: T.a }] } };
+    }
+  };
+  const sections = sk.sections.map((t) => take(t) ?? make(t));
+  // 必ず載せる事業情報：本文（text・hero の説明）の末尾に書く
+  const must = readSection(user, 'このページに必ず載せる事業情報')
+    .split('\n')
+    .map((l) => l.match(/^- \[.+?\] \S+（\w+）(.+?): (.*)$/))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => `${m[1]}: ${m[2]}`);
+  const fromRepair = [...repair.matchAll(/確認済みの「(.+?)」/g)].map((m) => m[1]!);
+  const add = [...new Set([...must, ...fromRepair])];
+  if (add.length) {
+    const target =
+      sections.find((s) => s.type === 'text') ??
+      sections.find((s) => s.type === 'hero') ??
+      sections[0]!;
+    const key = target.type === 'hero' ? 'subheading' : 'body';
+    const p = target.props as Record<string, unknown>;
+    const joiner = lang === 'ja' ? '。' : '. ';
+    p[key] = [String(p[key] ?? ''), ...add].filter(Boolean).join(joiner).slice(0, 400);
+  }
+  if (/heading を \d+ 文字以内/.test(repair))
+    for (const s of sections)
+      if (s.type === 'hero' && typeof s.props.heading === 'string')
+        s.props.heading = shorten(s.props.heading);
+  const page: Record<string, unknown> = {
+    key: sk.key,
+    title: own?.title ?? T.heading,
+    slug: own?.slug ?? sk.key,
+    kind: sk.kind,
+    sections,
+  };
+  if (system.includes('scene を必ず付ける')) page.scene = pages[0]?.scene ?? {};
+  return page;
+}
+
+/**
+ * P1 の対象の特定（模擬）。短い概要から P0 の模擬と同じ規則の文書を組み立て、部分修正の規則が選ぶ対象を返す
+ * （P0 と同じ規則で対象を決める）
+ */
+function simulateLocate(user: string, request: string) {
+  let compact: {
+    pages: {
+      id: string;
+      title: string;
+      kind: string;
+      scene?: { preset: string; lighting: string };
+      sections: { id: string; type: string; heading?: string; cta?: string }[];
+    }[];
+  };
+  try {
+    compact = JSON.parse(readSection(user, 'サイトの概要'));
+  } catch {
+    return { status: 'needs_input', questions: ['どこを変更しますか？'] };
+  }
+  const pseudo = {
+    pages: compact.pages.map((p) => ({
+      id: p.id,
+      title: p.title,
+      slug: p.kind === 'home' ? '' : p.id,
+      kind: p.kind,
+      ...(p.scene
+        ? {
+            scene: {
+              id: `scene_${p.id}`,
+              motion: { rotateSpeed: 6, autoRotate: true },
+              lighting: { preset: p.scene.lighting, intensity: 1 },
+            },
+          }
+        : {}),
+      sections: p.sections.map((s) => ({
+        id: s.id,
+        type: s.type,
+        props: {
+          ...(s.heading ? { heading: s.heading } : {}),
+          ...(s.cta ? { primaryCta: { label: s.cta } } : {}),
+        },
+      })),
+    })),
+    navigation: [],
+    theme: { colors: { primary: '#000000' } },
+  };
+  const fake = `### 依頼\n${request}\n\n### 編集対象\nサイト全体（依頼に関係する箇所だけ）\n\n### 変更してよい項目\n編集対象の中すべて\n\n### 言語\n${readSection(user, '言語')}\n\n### 現在の設計\n${JSON.stringify(pseudo)}`;
+  const r = simulateEdit(fake, request, false) as {
+    status: string;
+    targets?: string[];
+    questions?: string[];
+    reason?: string;
+  };
+  if (r.status === 'ok') return { status: 'ok', targets: r.targets };
+  return r;
 }
 
 interface OutlinePage {

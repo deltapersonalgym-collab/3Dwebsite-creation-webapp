@@ -19,12 +19,29 @@ export function normalizeHost(raw: string | null | undefined): string | null {
   return h;
 }
 
+/**
+ * The host in an address as people report it: with or without `https://`, a path, a port or capitals, in Japanese
+ * letters, or made harmless for a mail (`hxxps://shop[.]example`). null: there is none in it, as in a mail address.
+ */
+export function hostOfAddress(address: string): string | null {
+  const page = address.trim().replaceAll('[.]', '.');
+  if (/^[^\s/:@]+@[^\s/@]+$/.test(page)) return null;
+  const plain = page.replace(/^[a-z]+:\/\//i, '');
+  try {
+    return normalizeHost(new URL(`https://${plain}`).hostname);
+  } catch {
+    return null;
+  }
+}
+
 export function isIpLiteral(host: string): boolean {
   return host.startsWith('[') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
 export interface HostRules {
   appHosts: ReadonlySet<string>;
+  /** Those of them that are not the one of APP_BASE_URL (www…). Pages are not shown under them but lead there */
+  extraHosts: ReadonlySet<string>;
   sitesBaseDomain: string;
   /** 開発・試験では localhost を管理画面として扱う */
   allowLocalhost: boolean;
@@ -32,6 +49,7 @@ export interface HostRules {
 
 export function hostRulesFromEnv(env: Record<string, string | undefined>): HostRules {
   const appHosts = new Set<string>();
+  const extraHosts = new Set<string>();
   try {
     appHosts.add(new URL(env.APP_BASE_URL ?? 'http://localhost:3000').hostname.toLowerCase());
   } catch {
@@ -39,11 +57,13 @@ export function hostRulesFromEnv(env: Record<string, string | undefined>): HostR
   }
   for (const h of (env.APP_EXTRA_HOSTS ?? '').split(',')) {
     const n = normalizeHost(h);
-    if (n) appHosts.add(n);
+    if (n && !appHosts.has(n)) extraHosts.add(n);
   }
+  for (const h of extraHosts) appHosts.add(h);
   const appEnv = env.APP_ENV ?? 'development';
   return {
     appHosts,
+    extraHosts,
     sitesBaseDomain: (env.SITES_BASE_DOMAIN ?? 'sites.localhost').toLowerCase(),
     allowLocalhost: appEnv === 'development' || appEnv === 'test',
   };

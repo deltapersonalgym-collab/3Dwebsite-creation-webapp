@@ -1,4 +1,5 @@
 import type { Page, Section, SiteDocument } from './document';
+import { oneLine } from './one-line';
 import { deepEqual, isPlainObject } from './paths';
 
 export type ChangeKind = 'added' | 'removed' | 'modified' | 'moved';
@@ -79,7 +80,11 @@ export const PATH_LABELS: Record<string, string> = {
   'typography.headingFont': '見出しの書体',
   'typography.bodyFont': '本文の書体',
   'typography.baseSize': '基本の文字サイズ',
+  'typography.headingWeight': '見出しの太さ',
+  'typography.headingScale': '見出しの大きさ',
+  'typography.headingTracking': '見出しの字間',
   logo: 'ロゴ',
+  icon: 'サイトのアイコン',
   radius: '角丸',
   spacing: '余白',
   'motion.rotateSpeed': '回転速度',
@@ -102,6 +107,37 @@ export const PATH_LABELS: Record<string, string> = {
   preset: '演出の種類',
   steps: '解説の段階',
   hotspots: '注目点',
+  objects: '3Dの物',
+  'model.transform': '3Dモデルの位置と向き',
+  'model.material': '3Dモデルの質感',
+  'camera.azimuth': 'カメラの向き',
+  'camera.target': 'カメラの注視点',
+  'camera.shift': '画面の中の位置',
+  'lighting.angle': '光の向き',
+  'lighting.follow': '光の追従',
+  'stage.shadow': '影',
+  'stage.floor': '床',
+  'stage.backdrop': '背景の見せ方',
+  'stage.glow': '背景の光の色',
+  stage: '舞台',
+  'display.height': '3Dの高さ',
+  'mobile.azimuth': 'スマホのカメラの向き',
+  'mobile.shift': 'スマホの画面の中の位置',
+  'style.padTop': '上の余白',
+  'style.padBottom': '下の余白',
+  'style.width': '内容の幅',
+  'style.align': '内容の位置',
+  'style.valign': '縦の位置',
+  'style.textAlign': '文字の揃え',
+  'style.minHeight': '高さ',
+  'style.gap': '間隔',
+  'style.columns': '列の数',
+  'style.variant': '並べ方',
+  'style.headingScale': '見出しの大きさ',
+  'style.background': '背景',
+  'style.color': '文字色',
+  'style.mobile': 'スマホの余白と並べ方',
+  style: 'レイアウト',
   'motion.autoRotate': '自動回転',
   'camera.distance': 'カメラ距離',
   'lighting.preset': '照明',
@@ -117,7 +153,7 @@ export const PATH_LABELS: Record<string, string> = {
 
 export function sectionLabel(s: Pick<Section, 'type' | 'props'>): string {
   const heading = (s.props as { heading?: string }).heading;
-  return heading ? `${SECTION_LABELS[s.type]}「${heading}」` : SECTION_LABELS[s.type];
+  return heading ? `${SECTION_LABELS[s.type]}「${oneLine(heading)}」` : SECTION_LABELS[s.type];
 }
 
 /** 変更箇所の日本語名。最も長く一致する既知のパスを使い、未知の項目は props. を除いて示す。 */
@@ -148,7 +184,7 @@ function diffValues(
 
 function secInfo(s: Section): Change['section'] {
   const heading = (s.props as { heading?: string }).heading;
-  return heading ? { type: s.type, heading } : { type: s.type };
+  return heading ? { type: s.type, heading: oneLine(heading) } : { type: s.type };
 }
 
 function diffSections(page: Page, before: Section[], after: Section[]): Change[] {

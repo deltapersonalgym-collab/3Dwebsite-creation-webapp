@@ -1,5 +1,5 @@
 {
-  "name": "@mirai/extension-sdk",
+  "name": "@voxigon/extension-sdk",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "./browser": "./src/browser.ts"
   },
   "bin": {
-    "mirai-ext": "./dist/cli.js"
+    "voxigon-ext": "./dist/cli.js"
   },
   "files": [
     "dist",

@@ -6,6 +6,7 @@ export const ID_PREFIXES = {
   nav: 'nav',
   scene: 'scn',
   field: 'fld',
+  object: 'obj',
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

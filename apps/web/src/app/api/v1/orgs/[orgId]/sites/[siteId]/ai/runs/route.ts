@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
-import { api, rateLimit, readJson, requireOrg } from '@/server/http';
+import { api, rateLimit, readJson, requestUiLocale, requireOrg } from '@/server/http';
+import { inLanguage } from '@/server/i18n-errors';
 import { listAiRuns, requestAiRun } from '@/server/services/ai';
 
 /** AIへの依頼の履歴（新しい順） */
 export const GET = api<{ orgId: string; siteId: string }>(async (req, { orgId, siteId }) => {
   const ctx = await requireOrg(orgId, 'site.view');
   const limit = Number(req.nextUrl.searchParams.get('limit') ?? 20) || 20;
-  return { runs: await listAiRuns(ctx, siteId, limit) };
+  const locale = await requestUiLocale(req);
+  return { runs: (await listAiRuns(ctx, siteId, limit)).map((r) => inLanguage(locale, r)) };
 });
 
 /**

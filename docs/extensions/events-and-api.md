@@ -6,9 +6,9 @@
 
 | ヘッダー              | 内容                                                                    |
 | --------------------- | ----------------------------------------------------------------------- |
-| `X-Mirai-Signature`   | `t=<UNIX秒>,v1=<HMAC-SHA256(秘密鍵, "<t>.<本文>") の16進>`              |
-| `X-Mirai-Event`       | イベントの種類（例 `site.published`）                                   |
-| `X-Mirai-Delivery`    | 配送の ID（送り直しごとに同じ）                                          |
+| `X-Voxigon-Signature`   | `t=<UNIX秒>,v1=<HMAC-SHA256(秘密鍵, "<t>.<本文>") の16進>`              |
+| `X-Voxigon-Event`       | イベントの種類（例 `site.published`）                                   |
+| `X-Voxigon-Delivery`    | 配送の ID（送り直しごとに同じ）                                          |
 | `Idempotency-Key`     | イベントの `id` と同じ値                                                 |
 
 ### 署名を確かめる
@@ -16,7 +16,7 @@
 本文は **JSON として読む前の文字列のまま** 検証します。
 
 ```ts
-import { verifyWebhook, SignatureError } from '@mirai/extension-sdk';
+import { verifyWebhook, SignatureError } from '@voxigon/extension-sdk';
 
 const event = verifyWebhook(process.env.EXTENSION_SECRET!, rawBody, req.headers);
 // 署名がない・一致しない・5分より古いときは SignatureError（401 を返す）
@@ -59,7 +59,7 @@ const event = verifyWebhook(process.env.EXTENSION_SECRET!, rawBody, req.headers)
 | `site.published`         | サイトが公開された（`site.read`）  | `publicationId`・`number`・`url`・`publishedAt`・`pages`（`path`・`title`・`url`）     |
 | `form.submitted`         | フォームを受信した（`forms.read`） | `submissionId`・`formId`・`formHeading`・`purpose`・`pagePath`・`fields`・`submittedAt` |
 
-`installation.*` は manifest の `events` に書かなくても届き、導入が無効の間も届きます。`site.published`・`form.submitted` は manifest の `events` に書き、必要な権限があり、導入が有効のときだけ届きます。運営者が版を停止している間は、どのイベントも送りません。
+`installation.*` は manifest の `events` に書かなくても届き、導入が無効の間も届きます。`site.published`・`form.submitted` は manifest の `events` に書き、必要な権限があり、導入が有効で、サイトがアーカイブされていないときだけ届きます。運営者が版を停止している間は、どのイベントも送りません。
 
 ## 拡張 API
 
@@ -75,13 +75,13 @@ Content-Type: application/json
 { "installationId": "…" }
 ```
 
-→ `{ "accessToken": "mxa_…", "expiresAt": "…", "permissions": [ … ] }`。有効期限は1時間です。以後の呼び出しは `Authorization: Bearer mxa_…` を付けます。SDK の `ExtensionClient` は鍵の発行・期限前の取り直し・401 での1回の取り直しを行います。
+→ `{ "accessToken": "vxa_…", "expiresAt": "…", "permissions": [ … ] }`。有効期限は1時間です。以後の呼び出しは `Authorization: Bearer vxa_…` を付けます。SDK の `ExtensionClient` は鍵の発行・期限前の取り直し・401 での1回の取り直しを行います。
 
 ```ts
-import { ExtensionClient } from '@mirai/extension-sdk';
+import { ExtensionClient } from '@voxigon/extension-sdk';
 
 const client = new ExtensionClient({
-  baseUrl: process.env.MIRAI_BASE_URL!,
+  baseUrl: process.env.VOXIGON_BASE_URL!,
   extensionId: 'example.business-calendar',
   secret: process.env.EXTENSION_SECRET!,
   installationId: event.installationId,
@@ -113,6 +113,7 @@ const site = await client.getSite();
 | 403  | `installation_disabled`  | サイトの管理者が無効にしている                                     |
 | 403  | `version_suspended`      | 運営者がこの版を停止している                                       |
 | 404  | `not_found`              | 導入がない・別の拡張の導入                                         |
-| 429  | `rate_limited`           | 回数の上限（導入ごとに1分600回、鍵の発行は拡張ごとに1分300回）。`Retry-After` 秒待つ |
+| 409  | `site_archived`          | サイトはアーカイブ中。読めるが、事業情報は登録・更新できない       |
+| 429  | `rate_limited`           | 回数の上限（導入ごとに1分600回、鍵の発行は拡張ごとに1分300回・接続元ごとに1分600回）。`Retry-After` 秒待つ |
 
 拡張が読めるのは、**その導入のサイトのデータだけ**です。別のサイト・別の組織のデータには、権限があっても届きません。

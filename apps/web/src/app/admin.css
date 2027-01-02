@@ -1,13 +1,16 @@
 @import './admin-pages.css';
 
-/* ============================================================
- * 共通シェル：左に「制作」と「組織の管理」を分けたナビゲーション、右に作業領域。
- * 制作スタジオではナビゲーションを隠し、キャンバスに面積を割く。
- * ============================================================ */
+/*
+ * Shared parts of the admin screens: the shell, buttons, fields, notices and tables.
+ * Lines and spacing group things; a box is only drawn around something that can be opened or chosen.
+ * The styles of single pages come first: one that replaces a rule of this file names the shared class too.
+ */
+
+/* ---- Shell: navigation on the left, the work on the right ---- */
 .adm {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   grid-template-areas:
     'side banner'
@@ -25,29 +28,56 @@
   height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px 12px;
-  background: var(--vx-surface);
+  padding: 16px 12px 12px;
+  background: var(--vx-bg);
   border-right: 1px solid var(--vx-line);
   overflow-y: auto;
 }
 .adm-side__brand {
   display: flex;
   align-items: center;
-  padding: 4px 8px 14px;
+  align-self: start;
+  padding: 4px 8px;
+  margin-bottom: 16px;
+  color: var(--vx-text);
+  border-radius: var(--vx-radius-s);
 }
-.adm-side__brand img {
-  height: 22px;
-  width: auto;
-  display: block;
+.adm-side__org {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.adm-side__org select {
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  padding: 0 30px 0 10px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--vx-text);
+  background: var(--vx-panel);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.12s var(--vx-ease);
+}
+@media (hover: hover) {
+  .adm-side__org select:hover {
+    border-color: var(--vx-line-strong);
+  }
+}
+.adm-side__org svg {
+  position: absolute;
+  right: 9px;
+  color: var(--vx-text-3);
+  pointer-events: none;
 }
 .adm-side__group {
-  margin: 14px 8px 4px;
+  margin: 20px 8px 6px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--vx-muted);
+  color: var(--vx-text-3);
 }
 .adm-side nav {
   display: grid;
@@ -57,60 +87,81 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px;
+  min-height: 32px;
+  padding: 5px 8px;
   border-radius: var(--vx-radius-s);
-  color: var(--vx-text);
+  color: var(--vx-text-2);
   text-decoration: none;
-  font-size: 14px;
   line-height: 1.4;
+  transition:
+    color 0.12s var(--vx-ease),
+    background 0.12s var(--vx-ease);
 }
-.adm-side nav a:hover {
-  background: var(--vx-paper);
+@media (hover: hover) {
+  .adm-side nav a:hover {
+    color: var(--vx-text);
+    background: var(--vx-field);
+  }
 }
 .adm-side nav a[aria-current='page'] {
-  background: var(--vx-ink);
-  color: #fff;
+  background: var(--vx-raised);
+  color: var(--vx-text);
 }
 .adm-side nav a svg {
   flex: none;
-  opacity: 0.85;
 }
 .adm-side__count {
   margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
   font-size: 11px;
-  font-weight: 700;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--vx-accent);
-  color: #fff;
-}
-.adm-side__org {
-  margin: 0 0 6px;
-}
-.adm-side__org select {
-  width: 100%;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border-radius: 9px;
+  background: var(--vx-text);
+  color: var(--vx-bg);
 }
 .adm-side__foot {
   margin-top: auto;
+  padding-top: 16px;
   display: grid;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--vx-line);
+  gap: 4px;
 }
 .adm-side__user {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: 4px;
 }
 .adm-side__user a {
-  color: var(--vx-text);
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--vx-radius-s);
+  color: var(--vx-text-2);
   text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
-  min-width: 0;
+}
+@media (hover: hover) {
+  .adm-side__user a:hover {
+    color: var(--vx-text);
+    background: var(--vx-field);
+  }
+}
+@media (pointer: coarse) {
+  .adm-side nav a,
+  .adm-side__user a {
+    min-height: 44px;
+  }
+  .adm-side__user a {
+    display: flex;
+    align-items: center;
+  }
+  .adm-side__org select {
+    height: 44px;
+  }
 }
 .adm-mobilebar {
   display: none;
@@ -118,7 +169,7 @@
 .billing-banner {
   grid-area: banner;
 }
-/* 制作スタジオ：ナビゲーションを隠して全面をキャンバスに使う */
+/* The studio needs every pixel for the canvas */
 .adm[data-mode='studio'] {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
@@ -141,47 +192,126 @@
   }
   .adm-mobilebar {
     grid-area: top;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
-    background: var(--vx-surface);
-    border-bottom: 1px solid var(--vx-line);
     position: sticky;
     top: 0;
     z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 52px;
+    padding: 0 12px;
+    background: var(--vx-bg);
+    border-bottom: 1px solid var(--vx-line);
   }
-  .adm-mobilebar img {
-    height: 20px;
+  .adm-mobilebar a {
+    display: flex;
+    color: var(--vx-text);
   }
   .adm-side {
     position: fixed;
     inset: 0 auto 0 0;
-    width: min(300px, 86vw);
     z-index: 40;
-    transform: translateX(-102%);
-    transition: transform 0.2s var(--vx-ease);
-    box-shadow: var(--vx-shadow-2);
+    width: min(288px, 86vw);
+    background: var(--vx-panel);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.18s var(--vx-ease),
+      visibility 0s 0.18s;
   }
   .adm-side[data-open='true'] {
+    visibility: visible;
     transform: none;
+    transition: transform 0.18s var(--vx-ease);
+  }
+  .adm-side nav a,
+  .adm-side__user a {
+    min-height: 44px;
+  }
+  .adm-side__user a {
+    display: flex;
+    align-items: center;
   }
   .adm-scrim {
     position: fixed;
     inset: 0;
-    background: rgb(14 14 16 / 0.35);
     z-index: 30;
+    background: rgb(0 0 0 / 0.6);
   }
 }
 
-/* ============================================================
- * 部品：見出し・カード・フォーム・ボタン・知らせ・表
- * ============================================================ */
+/* ---- Bar of the screens outside a workspace: account, operators ---- */
+.adm-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 52px;
+  padding: 0 24px;
+  background: var(--vx-bg);
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-top > a {
+  display: flex;
+  color: var(--vx-text);
+}
+.adm-top__spacer {
+  flex: 1;
+}
+/* The word of the last button ends where the page ends */
+.adm-top > .adm-btn--ghost:last-child {
+  margin-right: -11px;
+}
+.adm-top__name {
+  min-width: 0;
+  color: var(--vx-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .adm-top {
+    gap: 8px;
+    padding: 0 16px;
+  }
+  .adm-top__name {
+    display: none;
+  }
+}
+
+/* ---- Page ---- */
+/* Japanese breaks between phrases, and a text does not end with a single character on its own line.
+   Neither in the studio, which has its own rules, nor in customers' pages shown inside ours: they
+   break their lines as on the published site. */
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog)
+  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub):not(
+    :where(.site-root *)
+  ),
+.billing-banner {
+  text-wrap: pretty;
+  word-break: auto-phrase;
+}
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog)
+  :where(h1, h2):not(:where(.site-root *)) {
+  text-wrap: balance;
+}
+:where(.adm-main:not(.adm-main--wide), .adm-auth, .adm-dialog):lang(ko)
+  :where(h1, h2, h3, p, li, dt, dd, th, td, .adm-alert, .adm-check, .adm-sub):not(
+    :where(.site-root *)
+  ),
+.billing-banner:lang(ko) {
+  word-break: keep-all;
+}
+:where(.site-root) {
+  text-wrap: wrap;
+}
 .adm-main {
-  padding: 28px 32px 48px;
-  max-width: 1200px;
   width: 100%;
+  max-width: 1080px;
   margin: 0 auto;
+  padding: 40px 40px 96px;
 }
 .adm-main--wide {
   max-width: none;
@@ -189,24 +319,78 @@
 }
 .adm-pagehead {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 24px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+  margin-bottom: 32px;
+}
+/* Controls are centred on the line of the title, which stands at the same height on every page */
+.adm-pagehead > :not(:first-child) {
+  margin-block: -4px;
+}
+@media (pointer: coarse) {
+  .adm-pagehead > :not(:first-child) {
+    margin-block: -8px;
+  }
+}
+/* A remark is no control: it stands on the line of the title */
+.adm-pagehead > span {
+  margin-block: 0;
+  line-height: 28px;
 }
 .adm-pagehead p {
+  max-width: 80ch;
   margin: 4px 0 0;
 }
+.adm-h1 {
+  margin: 0 0 24px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.adm-pagehead .adm-h1 {
+  margin: 0;
+}
+.adm-h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.adm-h2:focus,
+.adm-notice:focus {
+  outline: none;
+}
+/* A short heading inside a section */
+.adm-h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vx-text-2);
+}
+/* A section of a page: separated by a line, not boxed in */
 .adm-card {
-  background: var(--vx-surface);
+  padding: 24px 0 8px;
+  border-top: 1px solid var(--vx-line);
+}
+.adm-box,
+li.adm-card {
+  padding: 20px;
   border: 1px solid var(--vx-line);
   border-radius: var(--vx-radius);
-  padding: 20px;
 }
 .adm-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 16px;
+}
+.adm-stack > .adm-btn {
+  justify-self: start;
+}
+.adm-stack > :is(p, .adm-h2) {
+  margin: 0;
 }
 .adm-row {
   display: flex;
@@ -214,118 +398,428 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.adm-h1 {
-  font-size: 24px;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  margin: 0 0 16px;
-}
-.adm-pagehead .adm-h1 {
-  margin: 0;
-}
-.adm-h2 {
-  font-size: 17px;
-  line-height: 1.4;
-  margin: 0 0 12px;
-}
 .adm-muted {
-  color: var(--vx-muted);
-  font-size: 13px;
+  color: var(--vx-text-2);
 }
+@media (max-width: 900px) {
+  .adm-main {
+    padding: 24px 16px 64px;
+  }
+  .adm-main--wide {
+    padding: 0;
+  }
+}
+
+/* ---- Fields ---- */
 .adm-field {
   display: grid;
-  gap: 4px;
-  font-size: 13px;
+  gap: 6px;
 }
-.adm-field > span {
-  font-weight: 600;
-  color: var(--vx-ink-2);
+.adm-field > :is(span, label) {
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.adm-field > .adm-field__error {
+  color: var(--vx-danger);
 }
 .adm-input,
 .adm-field input,
 .adm-field select,
 .adm-field textarea {
-  font: inherit;
-  font-size: 14px;
-  padding: 7px 10px;
-  border: 1px solid var(--vx-line-strong);
-  border-radius: var(--vx-radius-s);
-  background: #fff;
-  color: var(--vx-text);
   width: 100%;
   min-height: 36px;
-  transition:
-    border-color 0.12s,
-    box-shadow 0.12s;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--vx-text);
+  background: var(--vx-field);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
+  transition: border-color 0.12s var(--vx-ease);
+}
+@media (hover: hover) {
+  .adm-input:hover,
+  .adm-field input:hover,
+  .adm-field select:hover,
+  .adm-field textarea:hover {
+    border-color: var(--vx-line-strong);
+  }
 }
 .adm-input:focus,
 .adm-field input:focus,
 .adm-field select:focus,
 .adm-field textarea:focus {
   outline: none;
-  border-color: var(--vx-accent);
-  box-shadow: 0 0 0 3px var(--vx-accent-soft);
+  border-color: var(--vx-select);
+}
+.adm-field select,
+select.adm-input {
+  appearance: none;
+  padding-right: 30px;
+  text-overflow: ellipsis;
+  /* A file: the pages outside the workspace do not allow data: pictures */
+  background-image: url('./chevron.svg');
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+.adm-field ::placeholder,
+.adm-input::placeholder {
+  color: var(--vx-text-3);
+  opacity: 1;
+}
+:is(.adm-input, .adm-field input)[type='search']::-webkit-search-cancel-button {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background:
+    linear-gradient(45deg, #0000 46%, var(--vx-text-2) 46% 54%, #0000 54%),
+    linear-gradient(-45deg, #0000 46%, var(--vx-text-2) 46% 54%, #0000 54%);
+  cursor: pointer;
+}
+.adm-field :disabled,
+.adm-input:disabled {
+  color: var(--vx-text-3);
+  cursor: not-allowed;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--vx-text);
 }
 .adm-field input[type='checkbox'],
-.adm-field input[type='radio'],
-.adm-field input[type='color'] {
+.adm-field input[type='radio'] {
   width: auto;
   min-height: 0;
 }
+.adm-field input[type='checkbox']:focus-visible,
+.adm-field input[type='radio']:focus-visible {
+  outline: 2px solid var(--vx-select);
+}
+/* Six digits, read in one go */
+.adm-field input.adm-code {
+  max-width: 200px;
+  font-size: 20px;
+  letter-spacing: 0.2em;
+}
+.adm-field input[type='color'] {
+  width: 48px;
+  min-height: 0;
+  height: 36px;
+  padding: 3px;
+}
 .adm-field textarea {
   min-height: 84px;
+  padding: 7px 10px;
   resize: vertical;
 }
+
+/* A field with a fixed beginning. The frame goes around both */
+.adm-field > .adm-affix {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding-left: 10px;
+  font-size: inherit;
+  color: var(--vx-text-3);
+  background: var(--vx-field);
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
+  transition: border-color 0.12s var(--vx-ease);
+}
+@media (hover: hover) {
+  .adm-field > .adm-affix:hover {
+    border-color: var(--vx-line-strong);
+  }
+}
+.adm-field > .adm-affix:focus-within {
+  border-color: var(--vx-select);
+}
+.adm-field > .adm-affix--after {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0 10px 0 0;
+}
+.adm-field .adm-affix input {
+  min-height: 34px;
+  padding-left: 1px;
+  background: none;
+  border: 0;
+}
+.adm-field .adm-affix--after input {
+  padding-left: 10px;
+}
+
+/* A key that is shown once. One click selects all of it */
+.adm-secret {
+  display: block;
+  margin: 16px 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+  background: var(--vx-field);
+  border-radius: var(--vx-radius-s);
+}
+
+/* A choice inside a row: its frame only shows when it is used */
+.adm-input--quiet {
+  margin-left: -11px;
+}
+.adm-input--quiet:not(:focus) {
+  background-color: transparent;
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .adm-input--quiet:hover:not(:focus) {
+    background-color: var(--vx-field);
+    border-color: var(--vx-line-strong);
+  }
+}
+
+/* A checkbox or a radio button and its words */
+.adm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.adm-check input,
+.adm-choice input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  background: transparent;
+  border: 1px solid var(--vx-text-3);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color 0.12s var(--vx-ease);
+}
+.adm-check input[type='radio'],
+.adm-choice input {
+  border-radius: 50%;
+}
+@media (hover: hover) {
+  .adm-check:hover input:enabled,
+  .adm-choice:hover input:enabled {
+    border-color: var(--vx-text);
+  }
+}
+.adm-check input:checked,
+.adm-choice input:checked {
+  background: var(--vx-text);
+  border-color: var(--vx-text);
+}
+.adm-check input:checked::before {
+  content: '';
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--vx-bg);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(42deg);
+}
+.adm-check input[type='radio']:checked::before,
+.adm-choice input:checked::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  background: var(--vx-bg);
+  border: 0;
+  border-radius: 50%;
+}
+.adm-check:has(:disabled),
+.adm-choice:has(:disabled) {
+  color: var(--vx-text-3);
+  cursor: not-allowed;
+}
+.adm-check input:disabled,
+.adm-choice input:disabled {
+  border-color: var(--vx-line-strong);
+  cursor: not-allowed;
+}
+/* One of a few ways to go on, each with its consequences */
+.adm-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-radius-s);
+  cursor: pointer;
+  transition: border-color 0.12s var(--vx-ease);
+}
+@media (hover: hover) {
+  .adm-choice:hover:not(:has(:disabled)) {
+    border-color: var(--vx-line-strong);
+  }
+}
+.adm-choice:has(:checked) {
+  border-color: var(--vx-text);
+}
+.adm-choice:has(:focus-visible) {
+  outline: 2px solid var(--vx-select);
+  outline-offset: 2px;
+}
+.adm-choice :focus-visible {
+  outline: none;
+}
+.adm-choice small {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+.adm-choice:has(:disabled) small {
+  color: inherit;
+}
+.adm-choices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adm-choices > legend {
+  padding: 0 0 8px;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+/* Two or three options, all visible. The radio buttons lie over their labels */
+.adm-seg {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  justify-self: start;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  background: var(--vx-field);
+  border: 0;
+  border-radius: var(--vx-radius-s);
+}
+.adm-seg label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  color: var(--vx-text-2);
+  border-radius: 4px;
+  white-space: nowrap;
+  transition:
+    color 0.12s var(--vx-ease),
+    background 0.12s var(--vx-ease);
+}
+@media (hover: hover) {
+  .adm-seg label:hover {
+    color: var(--vx-text);
+  }
+}
+.adm-seg label:has(:checked) {
+  color: var(--vx-text);
+  background: #2c2c2c;
+}
+.adm-seg label:has(:focus-visible) {
+  outline: 2px solid var(--vx-select);
+}
+.adm-seg input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.adm-seg:disabled label {
+  color: var(--vx-text-3);
+}
+.adm-seg:disabled input {
+  cursor: not-allowed;
+}
+@media (pointer: coarse) {
+  .adm-seg label {
+    min-height: 44px;
+  }
+  .adm-check {
+    padding: 11px 0;
+  }
+  .adm-input,
+  .adm-field :is(input:not([type='checkbox'], [type='radio'], [type='color']), select) {
+    min-height: 44px;
+  }
+}
+/* iOS zooms into the page when a field with smaller text gets the focus */
+@supports (-webkit-touch-callout: none) {
+  .adm-input,
+  .adm-field :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+
+/* ---- Buttons ---- */
 .adm-btn {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 12px;
-  border-radius: var(--vx-radius-s);
-  border: 1px solid var(--vx-line-strong);
-  background: #fff;
+  min-height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 500;
   color: var(--vx-text);
-  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius-s);
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
   transition:
-    background 0.12s,
-    border-color 0.12s;
+    background 0.12s var(--vx-ease),
+    border-color 0.12s var(--vx-ease);
 }
-.adm-btn:hover {
-  border-color: var(--vx-ink-2);
+@media (hover: hover) {
+  .adm-btn:hover {
+    background: var(--vx-raised);
+  }
+}
+.adm-btn:active {
+  background: var(--vx-line);
 }
 .adm-btn:disabled {
-  opacity: 0.45;
+  color: var(--vx-text-3);
+  background: transparent;
+  border-color: var(--vx-line);
   cursor: not-allowed;
 }
-.adm-btn--primary {
-  background: var(--vx-ink);
-  border-color: var(--vx-ink);
-  color: #fff;
-}
-.adm-btn--primary:hover {
-  background: var(--vx-ink-2);
-}
+.adm-btn--primary,
 .adm-btn--accent {
-  background: var(--vx-accent);
-  border-color: var(--vx-accent);
-  color: #fff;
+  color: var(--vx-on-action);
+  background: var(--vx-action);
+  border-color: var(--vx-action);
 }
-.adm-btn--accent:hover {
-  background: var(--vx-accent-strong);
+@media (hover: hover) {
+  .adm-btn--primary:hover,
+  .adm-btn--accent:hover {
+    background: var(--vx-action-hover);
+    border-color: var(--vx-action-hover);
+  }
 }
-.adm-btn--ghost {
-  border-color: transparent;
-  background: transparent;
+.adm-btn--primary:active,
+.adm-btn--accent:active {
+  background: var(--vx-action-press);
+  border-color: var(--vx-action-press);
 }
-.adm-btn--ghost:hover {
-  background: var(--vx-paper);
+.adm-btn--primary:disabled,
+.adm-btn--accent:disabled {
+  color: var(--vx-text-3);
+  background: var(--vx-raised);
+  border-color: var(--vx-raised);
+}
+.adm-btn--ghost,
+.adm-btn--ghost:disabled {
   border-color: transparent;
 }
 .adm-btn--danger {
@@ -333,96 +827,825 @@
 }
 .adm-btn--small {
   min-height: 28px;
-  padding: 2px 9px;
-  font-size: 12.5px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 .adm-btn--icon {
+  width: 36px;
   padding: 0;
-  width: 32px;
-  min-height: 32px;
 }
+.adm-btn--icon.adm-btn--small {
+  width: 28px;
+}
+.adm-btn[aria-pressed='true'],
+.adm-btn[aria-selected='true'] {
+  color: var(--vx-text);
+  background: var(--vx-raised);
+  border-color: var(--vx-line-strong);
+}
+@media (pointer: coarse) {
+  .adm-btn {
+    min-height: 44px;
+  }
+  .adm-btn--icon,
+  .adm-btn--icon.adm-btn--small {
+    width: 44px;
+  }
+}
+
+/* The end of a form or a dialog: the action first, then the way out */
+.adm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* Looks like the words around it, acts like a button */
+.adm-link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--vx-text-3);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .adm-link:hover {
+    text-decoration-color: currentColor;
+  }
+}
+.adm-link:disabled {
+  color: var(--vx-text-3);
+  cursor: not-allowed;
+}
+
+/* ---- Notices and states ---- */
 .adm-alert {
   padding: 10px 14px;
+  color: var(--vx-text);
+  border: 1px solid var(--vx-line-strong);
   border-radius: var(--vx-radius-s);
-  border: 1px solid;
-  font-size: 13.5px;
 }
 .adm-alert--error {
   background: var(--vx-danger-soft);
-  border-color: #f4bcbe;
-  color: var(--vx-danger);
+  border-color: var(--vx-danger-line);
 }
 .adm-alert--warn {
   background: var(--vx-warn-soft);
-  border-color: #f1d29a;
-  color: #7a4200;
+  border-color: var(--vx-warn-line);
 }
 .adm-alert--ok {
   background: var(--vx-ok-soft);
-  border-color: #b5e0c9;
-  color: var(--vx-ok);
+  border-color: var(--vx-ok-line);
 }
+/* How an action went. It scrolls into view, below the bar of a phone */
+.adm-notice {
+  scroll-margin: 72px 0 24px;
+  margin-bottom: 24px;
+}
+.adm-stack > .adm-notice,
+.adm-setting__body > .adm-notice {
+  margin-bottom: 0;
+}
+/* Where every row has its actions: nothing on the page moves because of it */
+.adm-notice--floating {
+  position: fixed;
+  z-index: 30;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(480px, calc(100vw - 32px));
+  margin: 0;
+  padding-right: 10px;
+  border-radius: var(--vx-radius);
+  box-shadow: var(--vx-float);
+  animation: adm-notice-in 0.18s var(--vx-ease);
+}
+.adm-notice--floating.adm-alert--ok {
+  background: #1b1b1b;
+  border-color: var(--vx-line-strong);
+}
+.adm-notice__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px 0;
+  padding: 0;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .adm-notice__close:hover {
+    color: var(--vx-text);
+  }
+}
+@media (pointer: coarse) {
+  .adm-notice__close {
+    width: 44px;
+    height: 44px;
+    margin: -12px -10px -12px 0;
+  }
+}
+@keyframes adm-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 640px) {
+  .adm-notice--floating {
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+    max-width: none;
+    justify-content: space-between;
+  }
+}
+.adm-alert > p {
+  margin: 0;
+}
+.adm-alert > ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+.adm-alert > ul + p {
+  margin-top: 8px;
+}
+/* A state is a dot and a word */
 .adm-badge {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #edece7;
-  color: var(--vx-muted);
-  white-space: nowrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
   line-height: 1.6;
+  color: var(--vx-text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.adm-badge--ok::before,
+.adm-badge--warn::before,
+.adm-badge--danger::before,
+.adm-badge--accent::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .adm-badge--ok {
-  background: var(--vx-ok-soft);
   color: var(--vx-ok);
 }
 .adm-badge--warn {
-  background: var(--vx-warn-soft);
   color: var(--vx-warn);
 }
 .adm-badge--danger {
-  background: var(--vx-danger-soft);
   color: var(--vx-danger);
 }
 .adm-badge--accent {
-  background: var(--vx-accent-soft);
-  color: var(--vx-accent-strong);
+  color: var(--vx-text);
 }
+.adm-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 48px 0;
+  color: var(--vx-text-2);
+  border-top: 1px solid var(--vx-line);
+}
+/* With something to do about it: what is missing, how to begin, the button */
+.adm-empty > * {
+  margin: 0;
+}
+.adm-empty > p:first-child:not(:last-child) {
+  color: var(--vx-text);
+}
+.adm-empty > p + .adm-btn {
+  margin-top: 8px;
+}
+
+/* Facts about a thing, small and kept apart by space */
+.adm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+/* A title with its state */
+.adm-titlerow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.adm-titlerow > :is(.adm-h1, .adm-h2) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The way back to the list, above the title of one thing */
+.adm-back {
+  display: block;
+  width: fit-content;
+  margin-bottom: 12px;
+  color: var(--vx-text-2);
+}
+@media (hover: hover) {
+  .adm-back:hover {
+    color: var(--vx-text);
+  }
+}
+/* The views of one list, or the pages of one thing */
+.adm-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.adm-tabs > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .adm-tabs > :is(a, button):hover {
+    color: var(--vx-text);
+  }
+}
+.adm-tabs > :is(a, button):focus-visible {
+  outline-offset: -2px;
+}
+.adm-tabs > :is([aria-current='page'], [aria-pressed='true']) {
+  color: var(--vx-text);
+  background: var(--vx-raised);
+}
+.adm-tabs__count {
+  color: var(--vx-text-3);
+}
+.adm-tabs > :is([aria-current='page'], [aria-pressed='true']) > .adm-tabs__count {
+  color: var(--vx-text-2);
+}
+.adm-pagehead + .adm-tabs {
+  margin-bottom: 16px;
+}
+@media (pointer: coarse) {
+  .adm-tabs > :is(a, button) {
+    min-height: 44px;
+  }
+}
+
+/* ---- Settings: what it is about on the left, its controls on the right ---- */
+.adm-setting {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-items: first baseline;
+  gap: 16px 40px;
+  padding: 32px 0;
+  border-top: 1px solid var(--vx-line);
+}
+.adm-setting__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.adm-setting__head .adm-h2 {
+  margin: 0;
+}
+.adm-setting__head p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--vx-text-2);
+}
+.adm-setting__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+.adm-setting__body > p {
+  max-width: 60ch;
+  margin: 0;
+}
+.adm-setting__body > .adm-btn {
+  justify-self: start;
+}
+.adm-setting__body > .adm-table:first-child th,
+.adm-setting__body > .adm-stack:first-child > .adm-table:first-child th {
+  padding-top: 0;
+}
+.adm-setting__body .adm-field {
+  max-width: 400px;
+}
+.adm-setting__body .adm-field:has(textarea) {
+  max-width: 560px;
+}
+.adm-setting__body form > .adm-alert {
+  max-width: 400px;
+}
+.adm-setting__body > .adm-alert,
+.adm-setting__body form:has(textarea) > .adm-alert {
+  max-width: 560px;
+}
+@media (max-width: 1100px) {
+  .adm-setting--list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .adm-setting {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 0;
+  }
+}
+
+/* A part that needs the whole width, such as a table: heading and tools above it */
+.adm-part {
+  padding: 32px 0;
+  border-top: 1px solid var(--vx-line);
+}
+@media (max-width: 900px) {
+  .adm-part {
+    padding: 24px 0;
+  }
+}
+.adm-part__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 36px;
+  margin-bottom: 16px;
+}
+.adm-part__head > .adm-h2 {
+  margin: 0;
+}
+.adm-part__head > .adm-btn:last-child {
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .adm-part__head > .adm-tabs,
+  .adm-part__head:has(> .adm-btn) > .adm-badge {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+.adm-part__lead {
+  max-width: 80ch;
+  margin: -12px 0 24px;
+  color: var(--vx-text-2);
+}
+
+/* Names on the left, values on the right */
+.adm-rows {
+  margin: 0;
+}
+.adm-rows > div {
+  display: grid;
+  grid-template-columns: minmax(96px, 200px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-rows > div:first-child {
+  padding-top: 0;
+}
+.adm-rows > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.adm-rows dt {
+  color: var(--vx-text-2);
+  overflow-wrap: anywhere;
+}
+.adm-rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.adm-rows dd > svg {
+  margin-inline: -3px;
+  vertical-align: -3px;
+}
+.adm-rows--amounts > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.adm-rows--amounts dd {
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .adm-rows:not(.adm-rows--amounts) > div {
+    grid-template-columns: minmax(96px, 34%) minmax(0, 1fr);
+    column-gap: 16px;
+  }
+}
+
+/* More of the same, closed at first */
+.adm-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  padding: 4px 0;
+  color: var(--vx-text-2);
+  list-style: none;
+  cursor: pointer;
+}
+.adm-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.adm-fold > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 1px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.12s var(--vx-ease);
+}
+.adm-fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+@media (hover: hover) {
+  .adm-fold > summary:hover {
+    color: var(--vx-text);
+  }
+}
+
+/* Things one below the other: what each one is on the left, what can be done with it on the right */
+.adm-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.adm-items > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-items > li:first-child {
+  padding-top: 0;
+}
+.adm-items > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.adm-items strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.adm-items + form {
+  margin-top: 8px;
+}
+/* A list without marks */
+.adm-plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+/* How much of a limit is used: the line below a row, drawn over up to the share */
+.adm-meter {
+  height: 2px;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-meter::before {
+  content: '';
+  display: block;
+  width: var(--share);
+  height: 2px;
+  background: var(--vx-text);
+}
+.adm-meter[data-state='near']::before {
+  background: var(--vx-warn);
+}
+.adm-meter[data-state='over']::before {
+  background: var(--vx-danger);
+}
+
+/* Holds the place of a list that is on its way. A quick answer comes before it shows */
+.adm-skeleton {
+  display: grid;
+  opacity: 0;
+  animation: adm-appear 0.16s 0.3s var(--vx-ease) forwards;
+}
+.adm-skeleton > [aria-hidden] {
+  height: 41px;
+  border-bottom: 1px solid var(--vx-line);
+}
+.adm-skeleton--tall > [aria-hidden] {
+  height: 61px;
+}
+.adm-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.adm-skeleton > [aria-hidden]::before {
+  content: '';
+  display: block;
+  width: min(280px, 64%);
+  height: 12px;
+  margin-top: 14px;
+  background: var(--vx-raised);
+  border-radius: 4px;
+  animation: adm-wait 1.4s ease-in-out infinite;
+}
+.adm-skeleton > [aria-hidden]:nth-child(odd)::before {
+  width: min(200px, 48%);
+}
+.adm-skeleton--tall > [aria-hidden]::before {
+  margin-top: 24px;
+}
+/* Text about a short wait: it only shows when the wait gets long */
+.adm-late {
+  opacity: 0;
+  animation: adm-appear 0.16s 0.3s var(--vx-ease) forwards;
+}
+@keyframes adm-appear {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes adm-wait {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* ---- Dialog: floats above everything, so its greys are one step lighter ---- */
+.adm-dialog {
+  --vx-field: #222222;
+  --vx-raised: #2a2a2a;
+  --vx-line: #303030;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  color: var(--vx-text);
+  background: #161616;
+  border: 1px solid var(--vx-line-strong);
+  border-radius: var(--vx-radius-l);
+  box-shadow: var(--vx-float);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: adm-dialog-in 0.16s var(--vx-ease);
+}
+.adm-dialog::backdrop {
+  background: rgb(0 0 0 / 0.64);
+  animation: adm-backdrop-in 0.16s var(--vx-ease);
+}
+.adm-dialog > .adm-h2 {
+  margin: 0 0 8px;
+}
+/* No sentence in between: the first label does not stick to the title */
+.adm-dialog > .adm-h2:has(+ form > .adm-field:first-child) {
+  margin-bottom: 20px;
+}
+.adm-dialog__text {
+  color: var(--vx-text-2);
+  overflow-wrap: anywhere;
+}
+.adm-dialog__text > :is(p, ul) {
+  margin: 0;
+}
+.adm-dialog__text > * + * {
+  margin-top: 8px;
+}
+.adm-dialog :is(.adm-actions, .adm-row:last-child:has(> .adm-btn)) {
+  margin-top: 8px;
+}
+/* What cannot be taken back is red only here, where it is confirmed */
+.adm-dialog .adm-btn--danger:not(.adm-btn--ghost) {
+  color: var(--vx-on-action);
+  background: var(--vx-danger);
+  border-color: var(--vx-danger);
+}
+@media (hover: hover) {
+  .adm-dialog .adm-btn--danger:not(.adm-btn--ghost):hover {
+    background: #ff857c;
+    border-color: #ff857c;
+  }
+}
+.adm-dialog .adm-btn--danger:not(.adm-btn--ghost):disabled {
+  color: var(--vx-text-3);
+  background: var(--vx-raised);
+  border-color: var(--vx-raised);
+}
+@keyframes adm-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+@keyframes adm-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-width: 480px) {
+  .adm-dialog {
+    padding: 20px;
+  }
+  .adm-dialog
+    :is(.adm-actions, .adm-row:last-child:has(> .adm-btn))
+    > .adm-btn:not(.adm-btn--ghost) {
+    flex: 1 0 100%;
+  }
+  /* It starts a row of its own there, so its word goes to the edge of the text */
+  .adm-dialog .adm-actions > .adm-btn--ghost {
+    margin-left: -15px;
+  }
+}
+
+/* ---- Tables and lists ---- */
 .adm-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
 }
-/*
- * 狭い画面で横に長い表は、枠の中だけで横にスクロールする（M09）。
- * 英語・韓国語は語が長く、日本語では収まる表もはみ出すため、表を直接入れた枠はすべて対象にする
- */
-.adm-card:has(> .adm-table) {
-  overflow-x: auto;
-  max-width: 100%;
-}
+/* English and Korean words are longer than Japanese ones: a wide table scrolls inside its frame */
+.adm-card:has(> .adm-table),
 .adm-scroll {
   overflow-x: auto;
   max-width: 100%;
 }
+.adm-scroll > .adm-table {
+  min-width: 640px;
+}
 .adm-table th,
 .adm-table td {
+  padding: 10px 16px 10px 0;
   text-align: left;
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--vx-line);
   vertical-align: top;
+  border-bottom: 1px solid var(--vx-line);
 }
 .adm-table th {
-  color: var(--vx-muted);
-  font-weight: 600;
   font-size: 12px;
-  background: var(--vx-surface-2);
+  font-weight: 400;
+  color: var(--vx-text-3);
+  vertical-align: baseline;
 }
-.adm-table tbody tr:hover td {
-  background: var(--vx-surface-2);
+.adm-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.adm-table :is(th, td):last-child {
+  padding-right: 0;
+}
+/* New rows are on their way */
+.adm-table[aria-busy='true'] tbody {
+  opacity: 0.5;
+  transition: opacity 0.12s 0.3s;
+}
+/* Rows with controls or pictures: as high as a control with some air, whatever is in them */
+.adm-table--middle td {
+  height: 48px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  vertical-align: middle;
+}
+.adm-table .adm-num {
+  text-align: right;
+}
+.adm-table .adm-num + :not(.adm-num) {
+  padding-left: 32px;
+}
+.adm-table .adm-table__actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.adm-table__actions .adm-btn + .adm-btn {
+  margin-left: 4px;
+}
+/* The word ends where the row ends */
+:is(.adm-table__actions, .adm-items > li > .adm-actions) > .adm-btn--ghost:last-child {
+  margin-right: -11px;
+}
+/* In rows of several lines the buttons stand on the first one */
+.adm-table:not(.adm-table--middle) .adm-table__actions .adm-btn {
+  margin-top: -4px;
+  margin-bottom: 4px;
+}
+@media (pointer: coarse) {
+  .adm-table:not(.adm-table--middle) .adm-table__actions .adm-btn {
+    margin-top: -12px;
+    margin-bottom: -12px;
+  }
+}
+/* On a line of their own, words bring their space along, frames do not */
+@media (max-width: 640px) {
+  .adm-table:not(.adm-table--middle)
+    .adm-table__actions:has(.adm-btn:not(.adm-btn--ghost))
+    > .adm-btn {
+    margin-block: 0;
+  }
+}
+.adm-nowrap {
+  white-space: nowrap;
+}
+/* Text that a person wrote in several lines */
+.adm-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The second line of a cell */
+.adm-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--vx-text-2);
+  overflow-wrap: anywhere;
+}
+/* On a phone every row becomes a block: names on the left, values on the right */
+@media (max-width: 640px) {
+  .adm-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .adm-table--stack,
+  .adm-table--stack :is(tbody, tr, td) {
+    display: block;
+  }
+  .adm-table--stack tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--vx-line);
+  }
+  .adm-table--stack tr:first-child {
+    padding-top: 0;
+  }
+  .adm-table--stack tr:last-child {
+    border-bottom: 0;
+  }
+  .adm-table--stack td {
+    height: auto;
+    padding: 2px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .adm-table--stack td[data-label] {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 12px;
+  }
+  .adm-table--stack td[data-label] > .adm-sub {
+    grid-column: 2;
+  }
+  .adm-table--stack td[data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    color: var(--vx-text-3);
+  }
+  .adm-table--stack td:empty {
+    display: none;
+  }
+  .adm-table--stack :is(.adm-table__actions, .adm-num) {
+    text-align: left;
+  }
+  .adm-table--stack .adm-num + :not(.adm-num) {
+    padding-left: 0;
+  }
+  .adm-table--stack .adm-table__actions {
+    padding-top: 8px;
+  }
+  .adm-table--stack .adm-table__actions .adm-btn--ghost:first-child {
+    margin-left: -11px;
+  }
 }
 .adm-list {
   list-style: none;
@@ -431,117 +1654,238 @@
   display: grid;
   gap: 8px;
 }
-/* 切り替えボタン（PC／スマホ、タブ）の選択状態 */
-.adm-btn[aria-pressed='true'],
-.adm-btn[aria-selected='true'] {
-  background: var(--vx-ink);
-  border-color: var(--vx-ink);
-  color: #fff;
-}
-.adm-empty {
+
+/* ---- Short messages at the bottom of the window ---- */
+.vx-toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 80;
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 48px 16px;
-  text-align: center;
-  color: var(--vx-muted);
-  border: 1px dashed var(--vx-line-strong);
-  border-radius: var(--vx-radius);
-}
-
-/* 画面下の短い知らせ（保存・取り消し・エラー） */
-.vx-toasts {
-  position: fixed;
-  left: 16px;
-  bottom: 16px;
-  display: grid;
-  gap: 6px;
-  z-index: 80;
-  width: min(400px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
+  transform: translateX(-50%);
   pointer-events: none;
 }
-/* 狭い画面では最新の知らせだけを出す（キャンバスを覆わないように） */
+/* Only the newest one on a phone, so that the canvas stays visible */
 @media (max-width: 600px) {
   .vx-toasts > :not(:last-child) {
     display: none;
   }
 }
 .vx-toast {
-  pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px 10px 14px;
+  gap: 12px;
+  max-width: 100%;
+  padding: 6px 6px 6px 14px;
+  color: var(--vx-text);
+  background: var(--vx-raised);
+  border: 1px solid var(--vx-line-strong);
   border-radius: var(--vx-radius);
-  background: var(--vx-ink);
-  color: #fff;
-  font-size: 13px;
-  box-shadow: var(--vx-shadow-2);
-  animation: vx-toast-in 0.18s var(--vx-ease);
+  box-shadow: var(--vx-float);
+  pointer-events: auto;
+  animation: vx-toast-in 0.16s var(--vx-ease);
 }
 .vx-toast[data-kind='error'] {
+  border-color: var(--vx-danger-line);
+}
+.vx-toast[data-kind='error']::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--vx-danger);
 }
 .vx-toast .adm-btn {
-  background: transparent;
-  color: #fff;
-  border-color: rgb(255 255 255 / 0.4);
+  border-color: transparent;
 }
 @keyframes vx-toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
 }
 
-/* 言語の切り替え */
+/* ---- Language of the screens ---- */
 .vx-lang {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 8px;
+  color: var(--vx-text-2);
 }
 .vx-lang select {
+  appearance: none;
+  height: 32px;
+  padding: 0 24px 0 4px;
   font: inherit;
-  font-size: 13px;
-  padding: 4px 8px;
-  border: 1px solid var(--vx-line-strong);
+  color: inherit;
+  background: transparent;
+  border: 0;
   border-radius: var(--vx-radius-s);
-  background: #fff;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .vx-lang select:hover {
+    color: var(--vx-text);
+  }
+}
+.vx-lang option {
+  color: var(--vx-text);
+  background: var(--vx-raised);
+}
+@media (pointer: coarse) {
+  .vx-lang select {
+    height: 44px;
+  }
+}
+.vx-lang > svg:last-of-type {
+  position: absolute;
+  right: 4px;
+  pointer-events: none;
+}
+.adm-side .vx-lang {
+  padding-left: 8px;
 }
 
-/* ============================================================
- * ログイン・登録
- * ============================================================ */
+/* ---- Sign-in, sign-up and the other screens before the workspace ---- */
 .adm-auth {
   min-height: 100vh;
   display: grid;
+  grid-template-columns: minmax(400px, 1fr) minmax(0, 1.25fr);
   grid-template-rows: auto 1fr auto;
-  padding: 20px 24px;
-  background:
-    radial-gradient(circle at 85% 0%, rgb(75 60 240 / 0.08), transparent 45%), var(--vx-paper);
 }
 .adm-auth__top {
+  grid-column: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  height: 80px;
+  padding: 0 40px;
 }
-.adm-auth__top img {
-  height: 24px;
+.adm-auth__top a {
+  display: flex;
+  color: var(--vx-text);
 }
+/* The heading keeps its place from one step to the next and when an error appears */
 .adm-auth__body {
+  grid-column: 1;
   display: grid;
-  place-items: center;
-  padding: 32px 0;
+  align-content: start;
+  justify-items: center;
+  padding: clamp(24px, 14vh, 200px) 40px 40px;
 }
 .adm-auth .adm-card {
-  width: min(420px, 100%);
-  padding: 28px;
-  box-shadow: var(--vx-shadow-1);
+  width: 100%;
+  max-width: 360px;
+  padding: 0;
+  border: 0;
+  gap: 20px;
+}
+.adm-auth .adm-h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.3;
+}
+.adm-auth .adm-btn--primary {
+  justify-self: stretch;
+  min-height: 44px;
+}
+.adm-auth .adm-field input {
+  min-height: 44px;
+}
+/* Ways to somewhere else, below the form */
+.adm-auth__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  color: var(--vx-text-2);
+}
+@media (pointer: coarse) {
+  .adm-auth__top a,
+  .adm-auth__links a {
+    padding-block: 12px;
+  }
+  .adm-auth__links {
+    row-gap: 0;
+  }
+}
+.adm-auth .adm-field input.adm-code {
+  max-width: none;
+}
+.adm-auth--plain {
+  grid-template-columns: minmax(0, 1fr);
 }
 .adm-auth__tagline {
-  color: var(--vx-muted);
-  font-size: 13px;
-  text-align: center;
+  grid-column: 1;
+  margin: 0;
+  padding: 24px 40px;
+  font-size: 12px;
+  color: var(--vx-text-3);
+}
+.adm-auth__stage {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  position: relative;
+  overflow: hidden;
+}
+/* A narrow window cuts the solid off at its own edge only, not in the middle of the page */
+.adm-auth__stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left;
+}
+/* In the middle of a column that hardly has room to spare, the form would stand just beside the logo's edge */
+@media (min-width: 900.02px) and (max-width: 1199.98px) {
+  .adm-auth:not(.adm-auth--plain) .adm-auth__body {
+    justify-items: start;
+  }
+}
+@media (max-width: 900px) {
+  .adm-auth {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-auth__stage {
+    display: none;
+  }
+  .adm-auth__top,
+  .adm-auth__body,
+  .adm-auth__tagline {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .adm-auth__body {
+    padding-top: 32px;
+  }
+}
+
+/* High-contrast modes of the system drop backgrounds. What is chosen has to show all the same */
+@media (forced-colors: active) {
+  .adm-side nav a[aria-current='page'],
+  .adm-tabs > :is([aria-current='page'], [aria-pressed='true']),
+  .adm-seg label:has(:checked),
+  .adm-btn[aria-pressed='true'] {
+    color: SelectedItemText;
+    background: SelectedItem;
+    forced-color-adjust: none;
+  }
+  .adm-tabs > :is([aria-current='page'], [aria-pressed='true']) > .adm-tabs__count {
+    color: inherit;
+  }
+  .adm-check input[type='radio']:checked,
+  .adm-choice input:checked {
+    border-width: 5px;
+  }
+  .adm-meter::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
 }

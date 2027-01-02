@@ -1,0 +1,20 @@
+評価: openai_compatible / Qwen3-1.7B-Q8_0 @ 90862c4b9d2787eaed51d12237eafdfe7c5f6077
+不合格 E01#1 128449ms fulfillment: 変更しなかった（refused）
+不合格 E02#1 98193ms fulfillment: エラー: ai_out_of_scope
+不合格 E03#1 98860ms fulfillment: 変更しなかった（refused）
+不合格 E04#1 290002ms fulfillment: エラー: ai_timeout
+不合格 E05#1 203274ms fulfillment: 変更しなかった（needs_input）
+合格 E06#1 74911ms 
+合格 E07#1 70610ms 
+不合格 E08#1 155298ms fulfillment: 変更しなかった（needs_input）
+合格 E09#1 51354ms 
+合格 E10#1 75688ms 
+合格 E11#1 271691ms 
+合格 E12#1 206198ms 
+不合格 E13#1 64115ms fulfillment: エラー: ai_out_of_scope
+不合格 DE14#1 49513ms fulfillment: 変更しなかった（refused）
+合格 DE15#1 22246ms 
+不合格 DE16#1 32530ms fulfillment: 変更しなかった（needs_input）
+出力: /tmp/claude-0/s/135273424347/scratchpad/a004/final-6e8148a/local-dev-edits-p1.md
+出力: /tmp/claude-0/s/135273424347/scratchpad/a004/final-6e8148a/local-dev-edits-p1.json
+未達: 初稿の指示達成 90% 以上、部分編集の指示達成 90% 以上

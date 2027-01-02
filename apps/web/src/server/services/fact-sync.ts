@@ -18,11 +18,19 @@ import {
   type FactSyncSettings,
 } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { AppError, conflict, notFound } from '../errors';
+import { AppError, notFound } from '../errors';
+import { refusal, storedError } from '../i18n-errors';
 import { log } from '../log';
 import type { CheckFact } from '../publish/checks';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, resolveOrgContext, type OrgContext } from './context';
+import {
+  activeSite,
+  inOrg,
+  lockSite,
+  requirePermission,
+  resolveOrgContext,
+  type OrgContext,
+} from './context';
 import { FactKey, reviewFact } from './facts';
 import {
   isUuid,
@@ -136,17 +144,6 @@ function toView(s: FactSync, numbers: Map<string, number> = new Map()): FactSync
     createdAt: s.createdAt,
     decidedAt: s.decidedAt,
   };
-}
-
-async function lockSite(tx: Tx, ctx: OrgContext, siteId: string) {
-  if (!isUuid(siteId)) throw notFound('サイト');
-  const [site] = await tx
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, siteId), eq(sites.orgId, ctx.orgId)))
-    .for('update');
-  if (!site) throw notFound('サイト');
-  return site;
 }
 
 /**
@@ -268,33 +265,24 @@ async function applySync(
   sync: FactSync,
   opts: ApplyOptions,
 ): Promise<FactSyncView> {
-  if (sync.status !== 'pending')
-    throw conflict('sync_not_pending', 'この変更案はすでに処理されています');
+  if (sync.status !== 'pending') throw refusal(409, 'sync_not_pending');
   const draft = await getDraft(ctx, sync.siteId);
-  const facts = await inOrg(ctx, (tx) => loadCheckFacts(tx, ctx.orgId, sync.siteId));
+  const facts = await inOrg(ctx, async (tx) => {
+    await activeSite(tx, ctx, sync.siteId);
+    return loadCheckFacts(tx, ctx.orgId, sync.siteId);
+  });
   const plan = planSync(draft.document, facts, sync.factKeys);
   if (!sameChanges(plan.changes, sync.changes)) {
     const next = await createSyncProposal(ctx, sync.siteId, sync.factKeys);
-    throw conflict(
-      'sync_outdated',
-      '変更案を作った後に下書きか事業情報が変わったため、変更案を作り直しました。内容を確認してください',
-      { syncId: next?.id ?? null },
-    );
+    throw refusal(409, 'sync_outdated', undefined, { syncId: next?.id ?? null });
   }
   const live = await liveRevision(ctx, sync.siteId);
   const draftHasOtherChanges = !live || live.revisionId !== draft.revision.id;
   if (opts.publish && !opts.auto) {
     requirePermission(ctx, 'site.publish');
-    if (!live)
-      throw conflict(
-        'site_not_published',
-        'まだ公開していないサイトです。公開画面から公開してください',
-      );
+    if (!live) throw refusal(409, 'site_not_published');
     if (draftHasOtherChanges && !opts.includeDraftChanges) {
-      throw conflict(
-        'draft_has_unpublished_changes',
-        '下書きに未公開の変更があります。一緒に公開するか、下書きへの反映だけにしてください',
-      );
+      throw refusal(409, 'draft_has_unpublished_changes');
     }
   }
 
@@ -318,7 +306,7 @@ async function applySync(
       })
       .where(and(eq(factSyncs.id, sync.id), eq(factSyncs.status, 'pending')))
       .returning({ id: factSyncs.id });
-    if (rows.length === 0) throw conflict('sync_not_pending', 'この変更案はすでに処理されています');
+    if (rows.length === 0) throw refusal(409, 'sync_not_pending');
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -378,10 +366,11 @@ async function applySync(
         const e = err instanceof AppError ? err : null;
         log.warn('fact_sync.publish_failed', { syncId: sync.id, error: String(err) });
         await setSync(ctx, sync.id, {
-          error: {
-            code: e?.code ?? 'publish_failed',
-            message: `下書きへの反映はできましたが、公開できませんでした：${e?.message ?? '一時的な問題'}`,
-          },
+          error: storedError(
+            e?.code ?? 'publish_failed',
+            `下書きへの反映はできましたが、公開できませんでした：${e?.message ?? '一時的な問題'}`,
+            e?.details,
+          ),
         });
       }
     }
@@ -441,7 +430,7 @@ export async function dismissFactSync(ctx: OrgContext, siteId: string, syncId: s
       })
       .where(and(eq(factSyncs.id, sync.id), eq(factSyncs.status, 'pending')))
       .returning();
-    if (rows.length === 0) throw conflict('sync_not_pending', 'この変更案はすでに処理されています');
+    if (rows.length === 0) throw refusal(409, 'sync_not_pending');
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -467,7 +456,8 @@ export async function revertFactSync(
   requirePermission(ctx, 'site.approve');
   const sync = await loadSync(ctx, siteId, syncId);
   if (sync.status !== 'applied' && sync.status !== 'published')
-    throw conflict('sync_not_applied', '反映していない変更案は取り消せません');
+    throw refusal(409, 'sync_not_applied');
+  await inOrg(ctx, (tx) => activeSite(tx, ctx, siteId));
   if (sync.appliedRevisionId) {
     const draft = await getDraft(ctx, siteId);
     await undoRevision(
@@ -491,11 +481,12 @@ export async function revertFactSync(
         });
         restoredPublication = true;
       } catch (err) {
-        note = {
-          code: err instanceof AppError ? err.code : 'restore_failed',
-          message:
-            '下書きは戻しましたが、公開ページは戻せませんでした。公開画面の履歴から反映前の公開版へ戻してください',
-        };
+        const e = err instanceof AppError ? err : null;
+        note = storedError(
+          e?.code ?? 'restore_failed',
+          '下書きは戻しましたが、公開ページは戻せませんでした。公開画面の履歴から反映前の公開版へ戻してください',
+          e?.details,
+        );
       }
     }
   }
@@ -567,10 +558,11 @@ export async function onFactVerified(
     const e = err instanceof AppError ? err : null;
     if (e?.code !== 'sync_outdated') {
       await setSync(ctx, sync.id, {
-        error: {
-          code: e?.code ?? 'auto_failed',
-          message: `自動では反映できませんでした：${e?.message ?? '一時的な問題'}。承認して反映してください`,
-        },
+        error: storedError(
+          e?.code ?? 'auto_failed',
+          `自動では反映できませんでした：${e?.message ?? '一時的な問題'}。承認して反映してください`,
+          e?.details,
+        ),
       });
     }
     return getSyncView(ctx, siteId, sync.id).catch(() => null);

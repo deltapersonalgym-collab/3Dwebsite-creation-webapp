@@ -1,0 +1,209 @@
+
+ RUN  v4.1.12 <リポジトリ>/apps/web
+
+ ❯ src/server/services/ai-p1-contract.test.ts (369 tests | 18 failed | 341 skipped) 4454ms
+     × '項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語）'：直しても外れたままなら、版も提案も作らない 364ms
+     × '見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言が…'：直しても外れたままなら、版も提案も作らない 167ms
+     × '項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語）'：直しの出力が契約に合えば、それだけを保存・提案する 164ms
+     × '見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言が…'：直しの出力が契約に合えば、それだけを保存・提案する 161ms
+     × '指摘 1：同じ文言の 2 つの名前付きの追加（英語）'：推論せずに確かめる（版も提案も作らない） 119ms
+     × '指摘 1：日本語（提案）'：推論せずに確かめる（版も提案も作らない） 129ms
+     × '指摘 1：韓国語'：推論せずに確かめる（版も提案も作らない） 155ms
+     × '指摘 2：2 つ足す述語の名前（英語）'：推論せずに確かめる（版も提案も作らない） 124ms
+     × '指摘 2：日本語（提案）'：推論せずに確かめる（版も提案も作らない） 120ms
+     × '指摘 2：韓国語'：推論せずに確かめる（版も提案も作らない） 135ms
+     × '指摘 3：種類の違う 2 つの、見出しの文言の追加（英語）'：推論せずに確かめる（版も提案も作らない） 115ms
+     × '指摘 3：日本語（提案）'：推論せずに確かめる（版も提案も作らない） 119ms
+     × '指摘 3：韓国語'：推論せずに確かめる（版も提案も作らない） 136ms
+     × '同じ見出しの文言の 2 つの追加（英語）'：推論せずに確かめる（版も提案も作らない） 117ms
+     × '2 つ足す述語の見出しの文言（英語）'：推論せずに確かめる（版も提案も作らない） 137ms
+     × '名前と見出しの文言の混在（英語）'：推論せずに確かめる（版も提案も作らない） 115ms
+     × '韓国語の項目の文言の 1 つの追加（述語のない節：今ある見出しの変更にしな…'：推論せずに確かめる（版も提案も作らない） 124ms
+     × '名前付きの 2 つの一覧の項目の追加（1 つの述語）'：推論せずに確かめる（版も提案も作らない） 131ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 18 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語）'：直しても外れたままなら、版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言が…'：直しても外れたままなら、版も提案も作らない
+AssertionError: expected { status: 'succeeded', …(3) } to deeply equal { status: 'failed', …(3) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 2,
+-   "code": "ai_out_of_scope",
+-   "saved": [],
+-   "status": "failed",
++   "calls": 1,
++   "code": undefined,
++   "saved": [
++     "pages[pg_prod000001].sections[]",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:3722:8
+    3720|       saved: await savedDelta(was),
+    3721|       calls: requests.length,
+    3722|     }).toEqual({ status: 'failed', code: 'ai_out_of_scope', saved: [],…
+       |        ^
+    3723|     await expectNothingSaved(was, run.id);
+    3724|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/18]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '項目の文言（見出し）の 1 つの追加で、文言を質問に置く（英語）'：直しの出力が契約に合えば、それだけを保存・提案する
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '見出しの文言の追加と、文言のない同じ種類の追加で、どちらの見出しにも文言が…'：直しの出力が契約に合えば、それだけを保存・提案する
+AssertionError: expected { status: 'succeeded', calls: 1 } to deeply equal { status: 'succeeded', calls: 2 }
+
+- Expected
++ Received
+
+  {
+-   "calls": 2,
++   "calls": 1,
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:3738:60
+    3736|     );
+    3737|     expect(expected.length).toBeGreaterThan(0);
+    3738|     expect({ status: run.status, calls: requests.length }).toEqual({
+       |                                                            ^
+    3739|       status: 'succeeded',
+    3740|       calls: 2,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/18]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 1：同じ文言の 2 つの名前付きの追加（英語）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 1：韓国語'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 2：2 つ足す述語の名前（英語）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 2：韓国語'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 3：種類の違う 2 つの、見出しの文言の追加（英語）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 3：韓国語'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '同じ見出しの文言の 2 つの追加（英語）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '2 つ足す述語の見出しの文言（英語）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected { status: 'succeeded', …(2) } to deeply equal { status: 'needs_input', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 0,
+-   "saved": [],
+-   "status": "needs_input",
++   "calls": 1,
++   "saved": [
++     "pages[pg_prod000001].sections[]",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:4007:90
+    4005|     const run = await edit(c.body);
+    4006|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    4007|     expect({ status: run.status, saved: await savedDelta(was), calls: …
+       |                                                                                          ^
+    4008|       status: 'needs_input',
+    4009|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/18]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 1：日本語（提案）'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 2：日本語（提案）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected { Object (status, saved, ...) } to deeply equal { status: 'needs_input', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 0,
++   "calls": 1,
+    "saved": [],
+-   "status": "needs_input",
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:4007:90
+    4005|     const run = await edit(c.body);
+    4006|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    4007|     expect({ status: run.status, saved: await savedDelta(was), calls: …
+       |                                                                                          ^
+    4008|       status: 'needs_input',
+    4009|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/18]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '指摘 3：日本語（提案）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected '依頼の中で、いくつかの追加の決まり（足すものの種類・場所・行き先）を、どの…' to match /文言/
+
+- Expected:
+/文言/
+
++ Received:
+"依頼の中で、いくつかの追加の決まり（足すものの種類・場所・行き先）を、どの追加に当てるか決まりません。追加を分けて、1 つずつ依頼してください。"
+
+ ❯ src/server/services/ai-p1-contract.test.ts:4012:31
+    4010|       calls: 0,
+    4011|     });
+    4012|     expect(run.questions![0]).toMatch(c.question);
+       |                               ^
+    4013|     await expectNothingSaved(was, run.id);
+    4014|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/18]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '名前と見出しの文言の混在（英語）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected 'The request has several additions, an…' to match /wording/i
+
+- Expected:
+/wording/i
+
++ Received:
+"The request has several additions, and it isn't clear which kind, place or destination belongs to which one. Split the additions and ask one at a time."
+
+ ❯ src/server/services/ai-p1-contract.test.ts:4012:31
+    4010|       calls: 0,
+    4011|     });
+    4012|     expect(run.questions![0]).toMatch(c.question);
+       |                               ^
+    4013|     await expectNothingSaved(was, run.id);
+    4014|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/18]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '韓国語の項目の文言の 1 つの追加（述語のない節：今ある見出しの変更にしな…'：推論せずに確かめる（版も提案も作らない）
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（10 回目）：足す要素の文言の義務（実際のジョブと PostgreSQL） > '名前付きの 2 つの一覧の項目の追加（1 つの述語）'：推論せずに確かめる（版も提案も作らない）
+AssertionError: expected { status: 'failed', saved: [], …(1) } to deeply equal { status: 'needs_input', …(2) }
+
+- Expected
++ Received
+
+  {
+-   "calls": 0,
++   "calls": 2,
+    "saved": [],
+-   "status": "needs_input",
++   "status": "failed",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:4007:90
+    4005|     const run = await edit(c.body);
+    4006|     await record(c.name, c.body, 'wrong,wrong', run, was);
+    4007|     expect({ status: run.status, saved: await savedDelta(was), calls: …
+       |                                                                                          ^
+    4008|       status: 'needs_input',
+    4009|       saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/18]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  18 failed | 10 passed | 341 skipped (369)
+   Start at  12:48:26
+   Duration  7.66s (transform 1.23s, setup 82ms, import 1.99s, tests 4.45s, environment 0ms)
+
+undefined
+<リポジトリ>/apps/web:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/server/services/ai-p1-contract.test.ts -t 10 回目

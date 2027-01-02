@@ -11,12 +11,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SupportPage({ params }: { params: Promise<{ orgSlug: string }> }) {
   const { orgSlug } = await params;
-  const { my, ctx, user } = await pageOrg(orgSlug, `/app/${orgSlug}/support`);
-  const { t } = await getT(user);
+  const { my, ctx } = await pageOrg(orgSlug, `/app/${orgSlug}/support`);
   const tickets = await listTickets(ctx);
   return (
-    <main className="adm-main adm-stack">
-      <h1 className="adm-h1">{t('org.support.title')}</h1>
+    <main className="adm-main">
       <SupportClient
         orgId={my.org.id}
         orgSlug={orgSlug}

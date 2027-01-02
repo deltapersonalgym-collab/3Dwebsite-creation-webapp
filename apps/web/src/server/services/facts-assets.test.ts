@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createOwner, minimalGlb, PNG_1x1 } from '../../../test/factories';
 import { testDb } from '../../../test/db';
@@ -6,13 +7,16 @@ import {
   getAsset,
   listAssets,
   readAssetFile,
+  readAssetThumbnail,
   replaceAsset,
   updateAssetMeta,
   uploadAsset,
 } from './assets';
+import { thumbnailKey } from '../publish/images';
+import { getStorage } from '../storage';
 import type { OrgContext } from './context';
 import { createFact, factUsage, listFacts, reviewFact, updateFact } from './facts';
-import { detectMedia } from './media';
+import { detectMedia } from '@/lib/files/media';
 import { applyEdit, createSite, getDraft } from './sites';
 
 const { db, close } = testDb();
@@ -171,5 +175,32 @@ describe('素材', () => {
     const unused = await uploadAsset(ctx, { bytes: PNG_1x1, filename: 'unused.png' }, {});
     await deleteAsset(ctx, unused.asset.id);
     await expect(getAsset(ctx, unused.asset.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('makes a small picture once and serves the kept one afterwards', async () => {
+    const bytes = await sharp({
+      create: { width: 1600, height: 800, channels: 3, background: '#336699' },
+    })
+      .png()
+      .toBuffer();
+    const { asset, version } = await uploadAsset(ctx, { bytes, filename: 'wide.png' }, {});
+    const key = thumbnailKey(version.storageKey);
+    expect(await getStorage().head(key)).toBeNull();
+    const first = (await readAssetThumbnail(ctx, asset.id))!;
+    expect(first.contentType).toBe('image/webp');
+    expect(await sharp(first.body).metadata()).toMatchObject({ width: 480, height: 240 });
+    expect(await getStorage().head(key)).not.toBeNull();
+
+    // What is kept is what is sent, so nothing is made a second time
+    await getStorage().put(key, Buffer.from('kept'), 'image/webp');
+    expect((await readAssetThumbnail(ctx, asset.id, 1))!.body.toString()).toBe('kept');
+
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>');
+    const drawing = await uploadAsset(ctx, { bytes: svg, filename: 'mark.svg' }, {});
+    expect(await readAssetThumbnail(ctx, drawing.asset.id)).toBeNull();
+
+    // Another organization cannot see it either way
+    const { ctx: other } = await createOwner(db);
+    await expect(readAssetThumbnail(other, asset.id)).rejects.toMatchObject({ status: 404 });
   });
 });

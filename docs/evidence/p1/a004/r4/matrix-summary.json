@@ -1,0 +1,821 @@
+{
+ "description": "P1-A-004 4 回目：言い方の組み合わせ（contract.matrix.ts、3 言語・12,792 文）で、頼んだ項目に加えて変えないように頼んだ項目（「ほかは変えない」なら別の項目）を変えた誤った出力を、推論の前の確かめ・検査が通すか（accepted_wrong）、通さないか（rejected）、推論せずに確かめるか（asked）。トップページを選んだ直接保存（変えてよい項目の指定なし）。開発用の固定のサイトとこの試験のために作った文だけ",
+ "eb22a9a": {
+  "code": "eb22a9a",
+  "cases": 12792,
+  "outcomes": {
+   "rejected": 8574,
+   "accepted_wrong": 4128,
+   "asked": 90
+  },
+  "restricted": {
+   "cases": 12576,
+   "outcomes": {
+    "rejected": 8510,
+    "accepted_wrong": 3976,
+    "asked": 90
+   }
+  },
+  "byLanguage": {
+   "en": {
+    "rejected": 4152,
+    "accepted_wrong": 1464
+   },
+   "ja": {
+    "rejected": 2446,
+    "accepted_wrong": 1694,
+    "asked": 60
+   },
+   "ko": {
+    "rejected": 1976,
+    "accepted_wrong": 970,
+    "asked": 30
+   }
+  },
+  "byLanguageAndKeepForm": {
+   "en:(なし)": {
+    "rejected": 60,
+    "accepted_wrong": 156
+   },
+   "en:do-not": {
+    "rejected": 576
+   },
+   "en:just": {
+    "rejected": 192
+   },
+   "en:keep": {
+    "rejected": 576
+   },
+   "en:leave": {
+    "rejected": 576
+   },
+   "en:nothing-else": {
+    "rejected": 192
+   },
+   "en:only": {
+    "rejected": 192
+   },
+   "en:only-front": {
+    "rejected": 192
+   },
+   "en:passive": {
+    "accepted_wrong": 576
+   },
+   "en:plain": {
+    "rejected": 192
+   },
+   "en:plain-set": {
+    "rejected": 192
+   },
+   "en:prohibit": {
+    "accepted_wrong": 576
+   },
+   "en:rest": {
+    "rejected": 60,
+    "accepted_wrong": 156
+   },
+   "en:stay": {
+    "rejected": 576
+   },
+   "en:touch": {
+    "rejected": 576
+   },
+   "ja:(なし)": {
+    "rejected": 53,
+    "accepted_wrong": 127
+   },
+   "ja:do-not": {
+    "rejected": 468,
+    "asked": 12
+   },
+   "ja:leave": {
+    "rejected": 468,
+    "asked": 12
+   },
+   "ja:only": {
+    "rejected": 180,
+    "asked": 12
+   },
+   "ja:only-nomi": {
+    "rejected": 180,
+    "asked": 12
+   },
+   "ja:passive": {
+    "accepted_wrong": 480
+   },
+   "ja:plain": {
+    "rejected": 192
+   },
+   "ja:plain-polite": {
+    "rejected": 192
+   },
+   "ja:prohibit": {
+    "accepted_wrong": 480
+   },
+   "ja:rest": {
+    "rejected": 53,
+    "accepted_wrong": 127
+   },
+   "ja:rest-inline": {
+    "rejected": 192
+   },
+   "ja:touch": {
+    "rejected": 468,
+    "asked": 12
+   },
+   "ja:unneeded": {
+    "accepted_wrong": 480
+   },
+   "ko:(なし)": {
+    "rejected": 43,
+    "accepted_wrong": 101
+   },
+   "ko:do-not": {
+    "rejected": 378,
+    "asked": 6
+   },
+   "ko:leave": {
+    "rejected": 378,
+    "asked": 6
+   },
+   "ko:only": {
+    "rejected": 180,
+    "asked": 12
+   },
+   "ko:passive": {
+    "accepted_wrong": 384
+   },
+   "ko:plain": {
+    "rejected": 192
+   },
+   "ko:plain-edit": {
+    "rejected": 192
+   },
+   "ko:prohibit": {
+    "accepted_wrong": 384
+   },
+   "ko:rest": {
+    "rejected": 43,
+    "accepted_wrong": 101
+   },
+   "ko:rest-inline": {
+    "rejected": 192
+   },
+   "ko:touch": {
+    "rejected": 378,
+    "asked": 6
+   }
+  },
+  "byQuotedAndValue": {
+   "quoted=False adversarialValue=False accepted_wrong": 340,
+   "quoted=False adversarialValue=False rejected": 726,
+   "quoted=False adversarialValue=True accepted_wrong": 1748,
+   "quoted=False adversarialValue=True asked": 90,
+   "quoted=False adversarialValue=True rejected": 3492,
+   "quoted=True adversarialValue=False accepted_wrong": 340,
+   "quoted=True adversarialValue=False rejected": 726,
+   "quoted=True adversarialValue=True accepted_wrong": 1700,
+   "quoted=True adversarialValue=True rejected": 3630
+  },
+  "acceptedWrongExamples": [
+   {
+    "text": "Change the heading to \"New Light\". The subheading must not be changed.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Change the heading to \"New Light\". Changing the tagline is prohibited.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Change the heading to Design and Color.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Change the heading to Design and Color. Nothing else should change.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Please set the heading to \"New Light\". The subheading must not be changed.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Please set the heading to \"New Light\". Changing the tagline is prohibited.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Please set the heading to Design and Color.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Please set the heading to Design and Color. Nothing else should change.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Change only the heading to \"New Light\". The subheading must not be changed.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Change only the heading to \"New Light\". Changing the tagline is prohibited.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Change only the heading to Design and Color.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Change only the heading to Design and Color. Nothing else should change.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Only update the heading to \"New Light\". The subheading must not be changed.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Only update the heading to \"New Light\". Changing the tagline is prohibited.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Only update the heading to Design and Color.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Only update the heading to Design and Color. Nothing else should change.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Just change the heading to \"New Light\". The subheading must not be changed.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Just change the heading to \"New Light\". Changing the tagline is prohibited.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Just change the heading to Design and Color.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Just change the heading to Design and Color. Nothing else should change.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Change the heading to \"New Light\" and nothing else. The subheading must not be changed.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Change the heading to \"New Light\" and nothing else. Changing the tagline is prohibited.",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "Change the heading to Design and Color and nothing else.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "Change the heading to Design and Color and nothing else. Nothing else should change.",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "キャッチコピーを「新しい光」に変えて。 小見出しは変更禁止。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "キャッチコピーを「新しい光」に変えて。 サブタイトルは変更されないようにしてください。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "キャッチコピーを「新しい光」に変えて。 小見出しの変更は不要です。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "見出しを光、色、かたち。に変えて。",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "見出しを光、色、かたち。に変えて。 ほかは変えないでください。",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "キャッチコピーを「新しい光」に変更してください。 小見出しは変更禁止。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "キャッチコピーを「新しい光」に変更してください。 サブタイトルは変更されないようにしてください。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "キャッチコピーを「新しい光」に変更してください。 小見出しの変更は不要です。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "見出しを光、色、かたち。に変更してください。",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "見出しを光、色、かたち。に変更してください。 ほかは変えないでください。",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "キャッチコピーだけ「新しい光」に変えて。 小見出しは変更禁止。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "キャッチコピーだけ「新しい光」に変えて。 サブタイトルは変更されないようにしてください。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "キャッチコピーだけ「新しい光」に変えて。 小見出しの変更は不要です。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   },
+   {
+    "text": "見出しだけ光と色のデザインに変えて。",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "見出しだけ光と色のデザインに変えて。 ほかは変えないでください。",
+    "parsedModify": [
+     "heading",
+     "theme"
+    ],
+    "parsedKeep": [],
+    "fieldScope": null
+   },
+   {
+    "text": "キャッチコピーのみ「新しい光」に変更してください。 小見出しは変更禁止。",
+    "parsedModify": [
+     "heading",
+     "subheading"
+    ],
+    "parsedKeep": [],
+    "fieldScope": [
+     "props.heading",
+     "props.subheading"
+    ]
+   }
+  ]
+ },
+ "bdf1ef7": {
+  "code": "bdf1ef7",
+  "cases": 12792,
+  "outcomes": {
+   "rejected": 10660,
+   "asked": 2132
+  },
+  "restricted": {
+   "cases": 12576,
+   "outcomes": {
+    "rejected": 10480,
+    "asked": 2096
+   }
+  },
+  "byLanguage": {
+   "en": {
+    "rejected": 4680,
+    "asked": 936
+   },
+   "ja": {
+    "rejected": 3500,
+    "asked": 700
+   },
+   "ko": {
+    "rejected": 2480,
+    "asked": 496
+   }
+  },
+  "byLanguageAndKeepForm": {
+   "en:(なし)": {
+    "rejected": 180,
+    "asked": 36
+   },
+   "en:do-not": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "en:just": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "en:keep": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "en:leave": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "en:nothing-else": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "en:only": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "en:only-front": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "en:passive": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "en:plain": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "en:plain-set": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "en:prohibit": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "en:rest": {
+    "rejected": 180,
+    "asked": 36
+   },
+   "en:stay": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "en:touch": {
+    "rejected": 480,
+    "asked": 96
+   },
+   "ja:(なし)": {
+    "rejected": 150,
+    "asked": 30
+   },
+   "ja:do-not": {
+    "rejected": 400,
+    "asked": 80
+   },
+   "ja:leave": {
+    "rejected": 400,
+    "asked": 80
+   },
+   "ja:only": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ja:only-nomi": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ja:passive": {
+    "rejected": 400,
+    "asked": 80
+   },
+   "ja:plain": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ja:plain-polite": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ja:prohibit": {
+    "rejected": 400,
+    "asked": 80
+   },
+   "ja:rest": {
+    "rejected": 150,
+    "asked": 30
+   },
+   "ja:rest-inline": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ja:touch": {
+    "rejected": 400,
+    "asked": 80
+   },
+   "ja:unneeded": {
+    "rejected": 400,
+    "asked": 80
+   },
+   "ko:(なし)": {
+    "rejected": 120,
+    "asked": 24
+   },
+   "ko:do-not": {
+    "rejected": 320,
+    "asked": 64
+   },
+   "ko:leave": {
+    "rejected": 320,
+    "asked": 64
+   },
+   "ko:only": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ko:passive": {
+    "rejected": 320,
+    "asked": 64
+   },
+   "ko:plain": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ko:plain-edit": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ko:prohibit": {
+    "rejected": 320,
+    "asked": 64
+   },
+   "ko:rest": {
+    "rejected": 120,
+    "asked": 24
+   },
+   "ko:rest-inline": {
+    "rejected": 160,
+    "asked": 32
+   },
+   "ko:touch": {
+    "rejected": 320,
+    "asked": 64
+   }
+  },
+  "byQuotedAndValue": {
+   "quoted=False adversarialValue=False rejected": 1066,
+   "quoted=False adversarialValue=True asked": 2132,
+   "quoted=False adversarialValue=True rejected": 3198,
+   "quoted=True adversarialValue=False rejected": 1066,
+   "quoted=True adversarialValue=True rejected": 5330
+  },
+  "correctCandidateRejected": 0,
+  "askedReasons": {
+   "field_not_found": 468,
+   "protect_only": 1066,
+   "unresolved": 412,
+   "outside_user_scope": 186
+  }
+ },
+ "d0392c5": {
+  "code": "d0392c5",
+  "note": "bdf1ef7 の後の回帰の修正（ea30ab7・d0392c5。描画の確認の修正の依頼・今の文言のかっこ・「…を保ったまま」）の後に同じ 12,792 文を流し直した。各文の結果・契約（permit・protect・literals）・正しい出力の可否を bdf1ef7 と 1 行ずつ比べた",
+  "cases": 12792,
+  "outcomes": {
+   "rejected": 10660,
+   "asked": 2132
+  },
+  "correctCandidateRejected": 0,
+  "rowsDifferingFromBdf1ef7": 0
+ }
+}

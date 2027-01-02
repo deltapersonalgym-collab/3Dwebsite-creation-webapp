@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { getConfig } from './config';
 import { openSecret, sealSecret } from './crypto/secrets';
 import { getDb, type Database } from './db/client';
+import { listMigrations } from './db/migrations';
 import { platformState } from './db/schema';
 import { withSystem } from './db/tenant';
 import { getStorage } from './storage';
@@ -14,6 +15,7 @@ export interface HealthReport {
   env: string;
   checks: {
     database: CheckState;
+    /** The database has every migration of this version. A newer version may have added more */
     migrations: CheckState;
     storage: CheckState;
     /** 接続ロールが行単位セキュリティを迂回できない（superuser / BYPASSRLS でない）こと */
@@ -33,8 +35,8 @@ async function check(fn: () => Promise<unknown>): Promise<CheckState> {
   }
 }
 
-const KEY_CHECK = 'encryption_key_check';
-const KEY_CHECK_PLAIN = 'mirai:encryption-key-check:v1';
+export const KEY_CHECK = 'encryption_key_check';
+export const KEY_CHECK_PLAIN = 'mirai:encryption-key-check:v1';
 
 /**
  * 保存済みの秘密の見本のうち1件でも今の鍵で復号できれば true（見本がなければ true）。
@@ -83,15 +85,45 @@ export async function checkEncryptionKey(db: Database): Promise<void> {
     .onConflictDoNothing();
 }
 
+/** Outside the image the folder can be missing (`next start` in a build). Then any migration will do */
+function neededMigrations(): number[] {
+  try {
+    return listMigrations().map((m) => m.when);
+  } catch {
+    return [];
+  }
+}
+
+/** A check writes to the storage and asks the database, and anybody may call it */
+const REMEMBER_MS = 5_000;
+let last: { until: number; report: Promise<HealthReport> } | undefined;
+
+/** The state for `/api/health`: one check at a time, and its answer for the next seconds */
+export function healthReport(): Promise<HealthReport> {
+  if (!last || Date.now() > last.until) {
+    const mine = { until: Infinity, report: checkHealth() };
+    const done = () => {
+      mine.until = Date.now() + REMEMBER_MS;
+    };
+    mine.report.then(done, done);
+    last = mine;
+  }
+  return last.report;
+}
+
 /** 稼働確認。外部へは状態のみ返し、エラーの詳細（接続先など）は返さない。 */
-export async function healthReport(): Promise<HealthReport> {
+export async function checkHealth(): Promise<HealthReport> {
   const config = getConfig();
   const db = getDb();
   const [database, migrations, storage, tenantIsolation, encryptionKey] = await Promise.all([
     check(() => db.execute(sql`select 1`)),
     check(async () => {
-      const r = await db.execute(sql`select count(*)::int as n from drizzle.__drizzle_migrations`);
-      if (!r.rows[0] || Number(r.rows[0].n) < 1) throw new Error('no migrations');
+      const { rows } = await db.execute<{ at: string }>(
+        sql`select created_at as at from drizzle.__drizzle_migrations`,
+      );
+      const applied = new Set(rows.map((r) => Number(r.at)));
+      if (applied.size === 0 || !neededMigrations().every((when) => applied.has(when)))
+        throw new Error('missing migrations');
     }),
     check(() => getStorage().check()),
     check(async () => {

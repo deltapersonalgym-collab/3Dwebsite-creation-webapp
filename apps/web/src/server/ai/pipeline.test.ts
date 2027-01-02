@@ -1,4 +1,4 @@
-import { SiteDocument, validateDocument } from '@mirai/site-schema';
+import { ID_PREFIXES, SiteDocument, validateDocument } from '@mirai/site-schema';
 import { describe, expect, it } from 'vitest';
 import { findUnsupportedClaims, flattenTexts } from './fact-guard';
 import { editFixtureDoc, lightingFacts } from './fixtures';
@@ -318,5 +318,80 @@ describe('裏付けのない価格・実績の検出', () => {
     expect(check('消費電力24W・直径45cm')).toEqual([]);
     expect(check('初回相談は無料です')).toEqual(['無料']);
     expect(check('調光・調色に対応しています')).toEqual([]);
+  });
+});
+
+describe('an ID or an address is no claim', () => {
+  const facts = lightingFacts();
+  /** The page of the product, its scene and its first section with IDs as they can come out by chance */
+  const chance = () => {
+    const doc = editFixtureDoc();
+    const ids = [
+      ...new Set(JSON.stringify(doc).match(/\b(?:pg|sec|scn|itm|nav|fld)_[a-z0-9]{6,24}\b/g)),
+    ];
+    const text = ids.reduce(
+      (t, id, i) => t.replaceAll(id, `${id.split('_')[0]}_no1x${i}abcd`),
+      JSON.stringify(doc),
+    );
+    return SiteDocument.parse(JSON.parse(text));
+  };
+  const edit = (doc: SiteDocument, ops: unknown[], targets: string[]) =>
+    runEdit({
+      provider: scripted(JSON.stringify({ status: 'ok', targets, ops, summary: 'x' })),
+      doc,
+      facts,
+      instruction: '製品だけ半分の速さで回して',
+      scope: null,
+      maxRepairs: 0,
+      ...base,
+    });
+
+  it('every kind of ID passes, and a wording like it does not', () => {
+    for (const p of Object.values(ID_PREFIXES))
+      expect(findUnsupportedClaims([{ path: 'x', text: `${p}_no1abcdefg` }], facts)).toEqual([]);
+    expect(findUnsupportedClaims([{ path: 'x', text: 'no1 lamp' }], facts)).toHaveLength(1);
+  });
+
+  it('a page, a scene and a section whose ID has "no1" in it can be edited', async () => {
+    const doc = chance();
+    const page = doc.pages.find((p) => p.scene)!;
+    const r = await edit(
+      doc,
+      [{ op: 'update_scene', pageId: page.id, changes: { motion: { rotateSpeed: 1 } } }],
+      [`scene:${page.id}`],
+    );
+    expect(r.status).toBe('applied');
+    const first = page.sections[0]!.id;
+    const moved = await edit(
+      doc,
+      [{ op: 'move_section', pageId: page.id, sectionId: first, toIndex: 1 }],
+      [`page:${page.id}`],
+    );
+    expect(moved.status).toBe('applied');
+  });
+
+  it('a link may lead to an address with such a word, and its label may not say it', async () => {
+    const doc = chance();
+    const page = doc.pages[0]!;
+    const hero = page.sections.find((s) => s.type === 'hero')!;
+    const cta = (label: string) => [
+      {
+        op: 'update_section',
+        pageId: page.id,
+        sectionId: hero.id,
+        changes: {
+          props: {
+            primaryCta: { label, action: { type: 'url', href: 'https://example.com/no1' } },
+          },
+        },
+      },
+    ];
+    const r = await edit(doc, cta('見てみる'), [`section:${hero.id}`]);
+    expect(r.status === 'applied' && JSON.stringify(r.document)).toContain(
+      'https://example.com/no1',
+    );
+    await expect(edit(doc, cta('業界No.1'), [`section:${hero.id}`])).rejects.toMatchObject({
+      code: 'ai_unverified_claims',
+    });
   });
 });

@@ -1,0 +1,79 @@
+/* The field where a new site begins (BriefField.tsx) */
+.vx-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px;
+  background: var(--vx-panel);
+  border: 1px solid var(--vx-line-strong);
+  border-radius: 14px;
+  transition: border-color 0.12s linear;
+}
+.vx-brief:focus-within {
+  border-color: var(--vx-text-2);
+}
+.vx-brief textarea {
+  width: 100%;
+  min-height: 52px;
+  max-height: 240px;
+  padding: 2px 4px;
+  color: var(--vx-text);
+  background: none;
+  border: 0;
+  outline: 0;
+  /* Below 16 px phones zoom in on the field */
+  font: 400 16px/1.65 var(--font-sans);
+  resize: none;
+  field-sizing: content;
+}
+.vx-brief textarea::placeholder {
+  color: var(--vx-text-3);
+  opacity: 1;
+}
+.vx-brief__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+  color: var(--vx-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.vx-brief__foot > span {
+  padding-left: 4px;
+}
+.vx-brief__foot > button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 18px;
+  color: var(--vx-on-action);
+  background: var(--vx-action);
+  border: 0;
+  border-radius: var(--vx-radius);
+  font: 600 14px/1.4 var(--font-sans);
+  cursor: pointer;
+  transition: background 0.12s var(--vx-ease);
+}
+.vx-brief__foot > button:disabled {
+  color: var(--vx-text-3);
+  background: var(--vx-raised);
+  cursor: default;
+}
+@media (hover: hover) {
+  .vx-brief__foot > button:not(:disabled):hover {
+    background: var(--vx-action-hover);
+  }
+}
+.vx-brief__foot > button:not(:disabled):active {
+  background: var(--vx-action-press);
+}
+@media (pointer: coarse) {
+  .vx-brief__foot > button {
+    min-height: 44px;
+  }
+  .vx-brief__foot a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

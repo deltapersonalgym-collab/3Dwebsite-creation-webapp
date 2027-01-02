@@ -1,0 +1,34 @@
+E2E database ready: mirai_e2e
+[WebServer] fake stripe on http://127.0.0.1:12111
+[WebServer] fake dns on 127.0.0.1:5391 (control 5392)
+[WebServer] {"level":"info","msg":"config ok","env":"test","version":"dev"}
+
+Running 22 tests using 1 worker
+
+[WebServer] {"time":"2026-12-11T11:57:45.710Z","level":"warn","msg":"job failed","jobId":"f68558ff-b4b3-4cb5-b02f-6c13366260c7","type":"ai.run","attempt":1,"orgId":"c88d9597-25dd-47a2-be37-e74f608e33a6","outcome":"failed","code":"ai_invalid_output","message":"AIの出力が設計データの形式に合わなかったため、変更を保存しませんでした"}
+  ✓   1 [desktop] › e2e/ai.spec.ts:90:1 › 文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる (14.3s)
+  ✓   2 [desktop] › e2e/i18n.spec.ts:96:1 › 韓国語の管理画面で、英語だけのサイトを新規に作る（説明は韓国語、サイトは英語） (3.9s)
+  ✓   3 [desktop] › e2e/i18n.spec.ts:185:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語版を追加し、日本語の指示で韓国語の見出しだけを短くする。日本語版・3D・公開版は変わらない (6.7s)
+  ✓   4 [desktop] › e2e/i18n.spec.ts:255:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語の入力（IME）：変換中は確定・自動保存しない。確定 → 保存 → 取り消し → 再読込 (5.3s)
+  ✓   5 [desktop] › e2e/i18n.spec.ts:299:3 › 既存の日本語サイトに韓国語版・英語版を足す › 日本語・韓国語だけ公開し、英語は下書き：URL・言語の切り替え・lang・hreflang・サイトマップ (7.6s)
+  ✓   6 [desktop] › e2e/i18n.spec.ts:362:1 › 管理画面を3言語で開き、辞書にないキー・ほかの言語の混入・はみ出しがない (14.3s)
+  ✓   7 [desktop] › e2e/p1-render-review.spec.ts:14:1 › 長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥をなくす (8.6s)
+  ✓   8 [desktop] › e2e/visual-editor.spec.ts:85:1 › 既存サイトで、見出しの直接編集 → CTA の並べ替え → 3D の回転だけ AI で半分 → 取り消し → 再読込 → プレビュー・公開版と一致 (11.4s)
+  ✓   9 [desktop] › e2e/visual-editor.spec.ts:256:1 › AI の提案を待つ間も手で編集でき、手の変更は消えない。後で手を入れた項目への古い提案は適用しない (7.9s)
+  ✓  10 [desktop] › e2e/visual-editor.spec.ts:324:1 › メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動かす。1回の操作で版は1つ。PC とスマホは別の位置 (6.3s)
+  ✓  11 [desktop] › e2e/visual-editor.spec.ts:399:1 › 閲覧のみの利用者はキャンバスでも API でも編集できない (583ms)
+[WebServer] {"time":"2026-12-11T11:59:18.105Z","level":"warn","msg":"job failed","jobId":"5efdf72d-8620-44c6-9882-46e7ca81f611","type":"ai.run","attempt":1,"orgId":"5294090a-0bdc-48e0-ab2d-15cbc43c7629","outcome":"failed","code":"ai_invalid_output","message":"AIの出力が設計データの形式に合わなかったため、変更を保存しませんでした"}
+  ✓  12 [mobile-390] › e2e/ai.spec.ts:90:1 › 文章だけで初稿を作り、製品の回転だけを半分にして、取り消せる (12.9s)
+  ✓  13 [mobile-390] › e2e/i18n.spec.ts:96:1 › 韓国語の管理画面で、英語だけのサイトを新規に作る（説明は韓国語、サイトは英語） (3.7s)
+  -  14 [mobile-390] › e2e/i18n.spec.ts:185:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語版を追加し、日本語の指示で韓国語の見出しだけを短くする。日本語版・3D・公開版は変わらない
+  -  15 [mobile-390] › e2e/i18n.spec.ts:255:3 › 既存の日本語サイトに韓国語版・英語版を足す › 韓国語の入力（IME）：変換中は確定・自動保存しない。確定 → 保存 → 取り消し → 再読込
+  -  16 [mobile-390] › e2e/i18n.spec.ts:299:3 › 既存の日本語サイトに韓国語版・英語版を足す › 日本語・韓国語だけ公開し、英語は下書き：URL・言語の切り替え・lang・hreflang・サイトマップ
+  ✓  17 [mobile-390] › e2e/i18n.spec.ts:362:1 › 管理画面を3言語で開き、辞書にないキー・ほかの言語の混入・はみ出しがない (14.2s)
+  -  18 [mobile-390] › e2e/p1-render-review.spec.ts:14:1 › 長い見出し・折り返す主ボタンを見つけ、その項目だけを直して欠陥をなくす
+  ✓  19 [mobile-390] › e2e/visual-editor.spec.ts:85:1 › 既存サイトで、見出しの直接編集 → CTA の並べ替え → 3D の回転だけ AI で半分 → 取り消し → 再読込 → プレビュー・公開版と一致 (10.2s)
+  ✓  20 [mobile-390] › e2e/visual-editor.spec.ts:256:1 › AI の提案を待つ間も手で編集でき、手の変更は消えない。後で手を入れた項目への古い提案は適用しない (7.3s)
+  ✓  21 [mobile-390] › e2e/visual-editor.spec.ts:324:1 › メインビジュアルの重ね要素：領域の中でドラッグ・キーボードで動かす。1回の操作で版は1つ。PC とスマホは別の位置 (4.8s)
+  -  22 [mobile-390] › e2e/visual-editor.spec.ts:399:1 › 閲覧のみの利用者はキャンバスでも API でも編集できない
+
+  5 skipped
+  17 passed (2.5m)

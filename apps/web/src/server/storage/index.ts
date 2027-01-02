@@ -25,9 +25,9 @@ export function createStorage(config: AppConfig): ObjectStorage {
   );
 }
 
-const globalForStorage = globalThis as unknown as { __miraiStorage?: ObjectStorage };
+const globalForStorage = globalThis as unknown as { __voxigonStorage?: ObjectStorage };
 
 export function getStorage(): ObjectStorage {
-  globalForStorage.__miraiStorage ??= createStorage(getConfig());
-  return globalForStorage.__miraiStorage;
+  globalForStorage.__voxigonStorage ??= createStorage(getConfig());
+  return globalForStorage.__voxigonStorage;
 }

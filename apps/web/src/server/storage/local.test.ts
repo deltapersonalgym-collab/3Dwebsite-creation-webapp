@@ -36,6 +36,16 @@ describe('LocalStorage', () => {
     }
   });
 
+  it('lists the files of a folder and below', async () => {
+    for (const key of ['org/1/a', 'org/1/b/c', 'org/12/a'])
+      await storage.put(key, Buffer.from('x'), 'text/plain');
+    const listed = await storage.list('org/1/');
+    expect(listed.map((f) => f.key).sort()).toEqual(['org/1/a', 'org/1/b/c']);
+    expect(Date.now() - listed[0]!.at.getTime()).toBeLessThan(10_000);
+    expect(await storage.list('org/2/')).toEqual([]);
+    await expect(storage.list('org/1')).rejects.toThrow();
+  });
+
   it('稼働確認が通る', async () => {
     await expect(storage.check()).resolves.toBeUndefined();
   });

@@ -12,7 +12,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     // Next の経路処理と同じく、書き換え先を setHeader で載せてから本文を返す
     res.setHeader('x-middleware-rewrite', '/site-host/shop.example.com/secret?x=1');
-    res.setHeader('x-mirai-publication', '3');
+    res.setHeader('x-voxigon-publication', '3');
     if (req.url === '/implicit') {
       res.end('implicit'); // writeHead を呼ばない（Node が内部で呼ぶ）
       return;
@@ -32,7 +32,7 @@ describe('内部ヘッダーを外へ出さない（P0-07）', () => {
       for (const method of ['GET', 'HEAD']) {
         const res = await fetch(`${base}${path}`, { method });
         expect(res.headers.get('x-middleware-rewrite')).toBeNull();
-        expect(res.headers.get('x-mirai-publication')).toBe('3');
+        expect(res.headers.get('x-voxigon-publication')).toBe('3');
         expect(res.status).toBe(200);
       }
     },

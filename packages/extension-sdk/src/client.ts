@@ -10,7 +10,7 @@ export interface ClientOptions {
   /** プラットフォームの URL（例 https://app.example.jp） */
   baseUrl: string;
   extensionId: string;
-  /** 登録時に表示された秘密鍵（mxs_…）。環境変数などの秘密の保存場所に置く */
+  /** 登録時に表示された秘密鍵（vxs_…）。環境変数などの秘密の保存場所に置く */
   secret: string;
   installationId: string;
   /** 試験用に差し替える fetch */

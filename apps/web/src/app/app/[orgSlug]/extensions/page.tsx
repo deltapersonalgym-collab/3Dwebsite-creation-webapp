@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { withParts } from '@/components/withParts';
 import { getT } from '@/i18n/server';
 import { can } from '@/server/authz';
 import { pageOrg } from '@/server/page-auth';
@@ -19,17 +21,21 @@ export default async function DeveloperExtensionsPage({
   const { my, user } = await pageOrg(orgSlug, `/app/${orgSlug}/extensions`);
   const { t } = await getT(user);
   return (
-    <main className="adm-main adm-stack">
-      <h1 className="adm-h1" style={{ margin: 0 }}>
-        {t('extend.developer.title')}
-      </h1>
-      <p className="adm-muted">{t('extend.developer.lead')}</p>
+    <main className="adm-main">
+      <div className="adm-pagehead">
+        <div>
+          <h1 className="adm-h1">{t('extend.developer.title')}</h1>
+          <p className="adm-muted">
+            {withParts(t('extend.developer.lead'), {
+              support: <Link href={`/app/${orgSlug}/support`}>{t('org.support.title')}</Link>,
+            })}
+          </p>
+        </div>
+      </div>
       {can(my.role, 'extensions.develop') ? (
         <DeveloperClient orgId={my.org.id} apiBase={extensionApiBase()} />
       ) : (
-        <div role="alert" className="adm-alert adm-alert--warn">
-          {t('extend.developer.forbidden')}
-        </div>
+        <p>{t('extend.developer.forbidden')}</p>
       )}
     </main>
   );

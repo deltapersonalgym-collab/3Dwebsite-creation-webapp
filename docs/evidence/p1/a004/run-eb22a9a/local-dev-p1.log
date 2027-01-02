@@ -1,0 +1,27 @@
+> mirai-cms@ ai:eval /home/user/3Dwebsite-creation-webapp
+> pnpm --filter @mirai/web ai:eval --suite dev --pipeline p1 --label local-real-model --only E01,E02,E03,E04,E05,E06,E07,E08,E09,E10,E11,E12,E13,DE14,DE15,DE16,DE17 --docs-dir out/docs --transcript out/local-dev-p1.transcript.jsonl --out out/local-dev-edits-p1.md --json out/local-dev-edits-p1.json
+> @mirai/web@0.1.0 ai:eval /home/user/3Dwebsite-creation-webapp/apps/web
+> tsx scripts/ai-eval.ts --suite dev --pipeline p1 --label local-real-model --only E01,E02,E03,E04,E05,E06,E07,E08,E09,E10,E11,E12,E13,DE14,DE15,DE16,DE17 --docs-dir out/docs --transcript out/local-dev-p1.transcript.jsonl --out out/local-dev-edits-p1.md --json out/local-dev-edits-p1.json
+評価: openai_compatible / Qwen3-1.7B-Q8_0 @ 90862c4b9d2787eaed51d12237eafdfe7c5f6077
+注意：dev-2026-12-09.2 は R03 の判定に使えない（開発用の課題（調整に使う。R03 の判定に使わない））
+不合格 E01#1 118289ms fulfillment: 変更しなかった（refused）
+不合格 E02#1 102401ms fulfillment: エラー: ai_out_of_scope
+不合格 E03#1 90818ms fulfillment: 変更しなかった（refused）
+不合格 E04#1 66961ms fulfillment: 変更しなかった（needs_input）
+不合格 E05#1 94838ms fulfillment: 変更しなかった（needs_input）
+合格 E06#1 59079ms 
+合格 E07#1 73407ms 
+合格 E08#1 117595ms 
+合格 E09#1 57731ms 
+合格 E10#1 83204ms 
+合格 E11#1 215768ms 
+合格 E12#1 225038ms 
+合格 E13#1 31861ms 
+不合格 DE14#1 57442ms fulfillment: 変更しなかった（refused）
+合格 DE15#1 24129ms 
+不合格 DE16#1 36342ms fulfillment: 変更しなかった（needs_input）
+合格 DE17#1 115590ms 
+出力: out/local-dev-edits-p1.md
+出力: out/local-dev-edits-p1.json
+未達: 初稿の指示達成 90% 以上、部分編集の指示達成 90% 以上
+exit=0

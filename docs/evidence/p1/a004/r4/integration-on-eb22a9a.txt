@@ -1,0 +1,404 @@
+
+ RUN  v4.1.12 <repo>/apps/web
+
+ ❯ src/server/services/ai-p1-contract.test.ts (61 tests | 38 failed) 10156ms
+     × '監査 1（英語・only と must not be changed）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 350ms
+     × '監査 2（日本語・だけ と 変更禁止）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 234ms
+     × '監査 3（韓国語・만 と 수정 금지）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 193ms
+     × '監査 4（英語・新しい文言の中の Color）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 203ms
+     × '監査 5（英語・ボタンの文言だけ）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない 207ms
+     × '監査 1（英語・only と must not be changed）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 175ms
+     × '監査 2（日本語・だけ と 変更禁止）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 180ms
+     × '監査 3（韓国語・만 と 수정 금지）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 200ms
+     × '監査 4（英語・新しい文言の中の Color）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 181ms
+     × '監査 5（英語・ボタンの文言だけ）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 175ms
+     × Change the headline to "Design and Color". The tagline must not be changed. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 152ms
+     × Change the headline to New Light. Changing the tagline is prohibited. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 149ms
+     × Change the tagline to "Design and Color". Nothing else should change. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 153ms
+     × キャッチコピーを「光と色のデザイン」に変えて。 サブタイトルは変更されないようにしてください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 138ms
+     × 見出しを新しい光に変えて。 小見出しは変更禁止。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 146ms
+     × サブタイトルを「光と色のデザイン」に変えて。 ほかは変えないでください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 166ms
+     × 제목을 "빛과 색의 디자인"로 바꿔 주세요. 부제목은 변경되지 않아야 합니다. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 154ms
+     × 헤드라인을 새로운 빛으로 바꿔 주세요. 소제목은 수정 금지입니다. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 143ms
+     × 부제목을 "빛과 색의 디자인"로 바꿔 주세요. 나머지는 바꾸지 마세요. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る 156ms
+     × Change the headline to "Design and Color". The tagline must not be changed. → 直しても頼まれていない項目を変えたままなら、保存しない 141ms
+     × Change the headline to New Light. Changing the tagline is prohibited. → 直しても頼まれていない項目を変えたままなら、保存しない 126ms
+     × Change the tagline to "Design and Color". Nothing else should change. → 直しても頼まれていない項目を変えたままなら、保存しない 102ms
+     × キャッチコピーを「光と色のデザイン」に変えて。 サブタイトルは変更されないようにしてください。 → 直しても頼まれていない項目を変えたままなら、保存しない 145ms
+     × 見出しを新しい光に変えて。 小見出しは変更禁止。 → 直しても頼まれていない項目を変えたままなら、保存しない 170ms
+     × サブタイトルを「光と色のデザイン」に変えて。 ほかは変えないでください。 → 直しても頼まれていない項目を変えたままなら、保存しない 169ms
+     × 제목을 "빛과 색의 디자인"로 바꿔 주세요. 부제목은 변경되지 않아야 합니다. → 直しても頼まれていない項目を変えたままなら、保存しない 123ms
+     × 헤드라인을 새로운 빛으로 바꿔 주세요. 소제목은 수정 금지입니다. → 直しても頼まれていない項目を変えたままなら、保存しない 143ms
+     × 부제목을 "빛과 색의 디자인"로 바꿔 주세요. 나머지는 바꾸지 마세요. → 直しても頼まれていない項目を変えたままなら、保存しない 117ms
+     × ボタンのリンク先だけ（文言は変えない）：文言も変えた出力は直させ、リンク先だけを保存する 143ms
+     × 変えてよい項目の指定（見出し・小見出し・ボタン）より狭い依頼の提案：見出しも変えた出力は直させ、小見出しだけを提案する。適用まで版を作らない 140ms
+     × 部品の削除は名指しした部品だけ：ほかの部品を消した出力は直させ、名指しした部品の削除だけを保存する 132ms
+     × かっこの新しい文言と違う値は直させ、文言どおりになれば保存する。直らなければ保存しない 153ms
+     × 対象が決まらない本文：「本文を短くして」→ 確かめの質問だけ 110ms
+     × 範囲にない項目（価格）：「Change only the price to "¥12,000"」→ 確かめの質問だけ 170ms
+     × 「だけ」と、その外の項目の変更：「見出しだけ変えて、ボタンの文言も「見る」にして」→ 確かめの質問だけ 158ms
+     × 「変える」と「変えない」の両方：「ボタンの文言を変えて。ボタンは変えないで」→ 確かめの質問だけ 184ms
+     × 変えない指示だけ：「버튼은 바꾸지 마세요.」→ 確かめの質問だけ 181ms
+     × 向きの読めない限定した依頼：「The heading, only.」→ 確かめの質問だけ 172ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 38 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：直しても頼まれていない項目を変えたままなら、保存せず版も提案も作らない
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:324:68
+    322|       const run = await edit({ instruction: c.instruction });
+    323|       // 実際に保存された変更を、状態と一緒に比べる（失敗のときに保存された変更が出る）
+    324|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    325|         status: 'failed',
+    326|         saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 1（英語・only と must not be changed）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 2（日本語・だけ と 変更禁止）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 3（韓国語・만 と 수정 금지）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 4（英語・新しい文言の中の Color）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
+      "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:339:68
+    337|       scripted = [heroOut({ ...props(c), ...c.other }), heroOut(props(…
+    338|       const run = await edit({ instruction: c.instruction });
+    339|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    340|         status: 'succeeded',
+    341|         saved: [c.path],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：監査で示された文の再現（ページを選んだ直接保存） > '監査 5（英語・ボタンの文言だけ）'：頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
+      "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:339:68
+    337|       scripted = [heroOut({ ...props(c), ...c.other }), heroOut(props(…
+    338|       const run = await edit({ instruction: c.instruction });
+    339|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    340|         status: 'succeeded',
+    341|         saved: [c.path],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to "Design and Color". The tagline must not be changed. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to New Light. Changing the tagline is prohibited. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > キャッチコピーを「光と色のデザイン」に変えて。 サブタイトルは変更されないようにしてください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 見出しを新しい光に変えて。 小見出しは変更禁止。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
+      "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.subheading",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:421:77
+    419|       ];
+    420|       const run = await edit(bodyOf(c));
+    421|       expect({ status: run.status, saved: (await savedDelta(was)).sort…
+       |                                                                             ^
+    422|         status: 'succeeded',
+    423|         saved: savedPaths(c),
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the tagline to "Design and Color". Nothing else should change. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > サブタイトルを「光と色のデザイン」に変えて。 ほかは変えないでください。 → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
+      "pages[pg_home000001].sections[sec_hero000001].props.subheading",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:421:77
+    419|       ];
+    420|       const run = await edit(bodyOf(c));
+    421|       expect({ status: run.status, saved: (await savedDelta(was)).sort…
+       |                                                                             ^
+    422|         status: 'succeeded',
+    423|         saved: savedPaths(c),
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 제목을 "빛과 색의 디자인"로 바꿔 주세요. 부제목은 변경되지 않아야 합니다. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 헤드라인을 새로운 빛으로 바꿔 주세요. 소제목은 수정 금지입니다. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { Object (status, saved) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
+      "translations.ko.section:sec_hero000001.props.heading.s",
+      "translations.ko.section:sec_hero000001.props.heading.v",
++     "translations.ko.section:sec_hero000001.props.subheading.s",
++     "translations.ko.section:sec_hero000001.props.subheading.v",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:421:77
+    419|       ];
+    420|       const run = await edit(bodyOf(c));
+    421|       expect({ status: run.status, saved: (await savedDelta(was)).sort…
+       |                                                                             ^
+    422|         status: 'succeeded',
+    423|         saved: savedPaths(c),
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 부제목을 "빛과 색의 디자인"로 바꿔 주세요. 나머지는 바꾸지 마세요. → 頼まれていない項目も変えた出力は直させ、頼まれた項目だけの出力で版を 1 つ作る
+AssertionError: expected { Object (status, saved) } to deeply equal { Object (status, saved) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
++     "translations.ko.section:sec_hero000001.props.heading.s",
++     "translations.ko.section:sec_hero000001.props.heading.v",
+      "translations.ko.section:sec_hero000001.props.subheading.s",
+      "translations.ko.section:sec_hero000001.props.subheading.v",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:421:77
+    419|       ];
+    420|       const run = await edit(bodyOf(c));
+    421|       expect({ status: run.status, saved: (await savedDelta(was)).sort…
+       |                                                                             ^
+    422|         status: 'succeeded',
+    423|         saved: savedPaths(c),
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to "Design and Color". The tagline must not be changed. → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the headline to New Light. Changing the tagline is prohibited. → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > Change the tagline to "Design and Color". Nothing else should change. → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > キャッチコピーを「光と色のデザイン」に変えて。 サブタイトルは変更されないようにしてください。 → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 見出しを新しい光に変えて。 小見出しは変更禁止。 → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > サブタイトルを「光と色のデザイン」に変えて。 ほかは変えないでください。 → 直しても頼まれていない項目を変えたままなら、保存しない
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.heading",
++     "pages[pg_home000001].sections[sec_hero000001].props.subheading",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:438:68
+    436|       scripted = [wrong, wrong];
+    437|       const run = await edit(bodyOf(c));
+    438|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    439|         status: 'failed',
+    440|         saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 제목을 "빛과 색의 디자인"로 바꿔 주세요. 부제목은 변경되지 않아야 합니다. → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 헤드라인을 새로운 빛으로 바꿔 주세요. 소제목은 수정 금지입니다. → 直しても頼まれていない項目を変えたままなら、保存しない
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：言い方の組み合わせの見本（実際のジョブと PostgreSQL） > 부제목을 "빛과 색의 디자인"로 바꿔 주세요. 나머지는 바꾸지 마세요. → 直しても頼まれていない項目を変えたままなら、保存しない
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'failed', saved: [] }
+
+- Expected
++ Received
+
+  {
+-   "saved": [],
+-   "status": "failed",
++   "saved": [
++     "translations.ko.section:sec_hero000001.props.heading.v",
++     "translations.ko.section:sec_hero000001.props.heading.s",
++     "translations.ko.section:sec_hero000001.props.subheading.v",
++     "translations.ko.section:sec_hero000001.props.subheading.s",
++   ],
++   "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:438:68
+    436|       scripted = [wrong, wrong];
+    437|       const run = await edit(bodyOf(c));
+    438|       expect({ status: run.status, saved: await savedDelta(was) }).toE…
+       |                                                                    ^
+    439|         status: 'failed',
+    440|         saved: [],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > ボタンのリンク先だけ（文言は変えない）：文言も変えた出力は直させ、リンク先だけを保存する
+AssertionError: expected { Object (status, saved) } to deeply equal { status: 'succeeded', …(1) }
+
+- Expected
++ Received
+
+  {
+    "saved": [
++     "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.label",
+      "pages[pg_home000001].sections[sec_hero000001].props.primaryCta.action.pageId",
+    ],
+    "status": "succeeded",
+  }
+
+ ❯ src/server/services/ai-p1-contract.test.ts:459:66
+    457|       instruction: 'ボタンのリンク先を製品ページに変えて。文言は変えないで。',
+    458|     });
+    459|     expect({ status: run.status, saved: await savedDelta(was) }).toEqu…
+       |                                                                  ^
+    460|       status: 'succeeded',
+    461|       saved: [P('props.primaryCta.action.pageId')],
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 変えてよい項目の指定（見出し・小見出し・ボタン）より狭い依頼の提案：見出しも変えた出力は直させ、小見出しだけを提案する。適用まで版を作らない
+AssertionError: expected '出力に次の問題がありました。問題を直し、同じ形式の JSON だけを出力し…' to match /見出し・ボタンの文言・ボタンのリンク先は変えないように頼まれています/
+
+- Expected:
+/見出し・ボタンの文言・ボタンのリンク先は変えないように頼まれています/
+
++ Received:
+"出力に次の問題がありました。問題を直し、同じ形式の JSON だけを出力し直してください。
+- 依頼で変えないように頼まれた項目（見出し）が変わっています（section:sec_hero000001.props.heading）。その項目は今の値のまま残し、頼まれた項目だけを変えてください"
+
+ ❯ src/server/services/ai-p1-contract.test.ts:482:35
+    480|     });
+    481|     expect(run.status).toBe('succeeded');
+    482|     expect(repairOf(requests[1])).toMatch(
+       |                                   ^
+    483|       /見出し・ボタンの文言・ボタンのリンク先は変えないように頼まれています/,
+    484|     );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：ほかの単一の項目・提案・複数の項目・部品の単位の変更 > 部品の削除は名指しした部品だけ：ほかの部品を消した出力は直させ、名指しした部品の削除だけを保存する
+AssertionError: expected [ 'sec_hero000001', 'sec_text000001' ] to deeply equal [ 'sec_hero000001', 'sec_feat000001' ]
+
+- Expected
++ Received
+
+  [
+    "sec_hero000001",
+-   "sec_feat000001",
++   "sec_text000001",
+  ]
+
+ ❯ src/server/services/ai-p1-contract.test.ts:540:55
+    538|     expect(run.status).toBe('succeeded');
+    539|     const after = (await getDraft(owner.ctx, siteId)).document;
+    540|     expect(after.pages[0]!.sections.map((s) => s.id)).toEqual([HERO, '…
+       |                                                       ^
+    541|     // 消した部品の訳（韓国語）のほかは同じ
+    542|     expect(
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：新しい文言と、モデルの宣言した対象 > かっこの新しい文言と違う値は直させ、文言どおりになれば保存する。直らなければ保存しない
+AssertionError: expected '' to match /依頼の新しい文言は「新しい光」です/
+
+- Expected:
+/依頼の新しい文言は「新しい光」です/
+
++ Received:
+""
+
+ ❯ src/server/services/ai-p1-contract.test.ts:560:35
+    558|       saved: [P('props.heading')],
+    559|     });
+    560|     expect(repairOf(requests[1])).toMatch(/依頼の新しい文言は「新しい光」です/);
+       |                                   ^
+    561|     requests.length = 0;
+    562|     was = await snapshot();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/38]⎯
+
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 対象が決まらない本文：「本文を短くして」→ 確かめの質問だけ
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 範囲にない項目（価格）：「Change only the price to "¥12,000"」→ 確かめの質問だけ
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 「だけ」と、その外の項目の変更：「見出しだけ変えて、ボタンの文言も「見る」にして」→ 確かめの質問だけ
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 「変える」と「変えない」の両方：「ボタンの文言を変えて。ボタンは変えないで」→ 確かめの質問だけ
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 変えない指示だけ：「버튼은 바꾸지 마세요.」→ 確かめの質問だけ
+ FAIL  src/server/services/ai-p1-contract.test.ts > P1-A-004（4 回目）：決まらない依頼・食い違う依頼・権限（推論しない・版を作らない） > 向きの読めない限定した依頼：「The heading, only.」→ 確かめの質問だけ
+AssertionError: expected 'queued' to be 'needs_input' // Object.is equality
+
+Expected: "needs_input"
+Received: "queued"
+
+ ❯ src/server/services/ai-p1-contract.test.ts:620:24
+    618|     scripted = [];
+    619|     const run = await edit({ instruction, responseLocale: lang });
+    620|     expect(run.status).toBe('needs_input');
+       |                        ^
+    621|     expect(run.questions![0]).toMatch(question);
+    622|     expect(requests).toHaveLength(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/38]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  38 failed | 23 passed (61)
+   Start at  07:59:20
+   Duration  14.05s (transform 1.27s, setup 103ms, import 2.20s, tests 10.16s, environment 0ms)
+

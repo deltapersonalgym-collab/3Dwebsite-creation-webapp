@@ -2,7 +2,7 @@
  * 営業カレンダーの拡張のサーバー。
  *
  *   POST /hooks             プラットフォームからのイベント（署名を確かめ、同じイベントの再送は1回だけ処理する）
- *   GET  /blocks/calendar   公開ページの枠（?mx= の署名した文脈を確かめて、カレンダーを返す）
+ *   GET  /blocks/calendar   公開ページの枠（?vx= の署名した文脈を確かめて、カレンダーを返す）
  *   GET  /static/block.js   枠の中のスクリプト（SDK の notifyBlockReady で表示できたことを知らせる）
  *   GET  /status            導入ごとの状態（STATUS_TOKEN を指定したときだけ。動作確認用）
  *   GET  /healthz
@@ -16,7 +16,7 @@ import {
   verifyBlockContext,
   verifyWebhook,
   type ExtensionEvent,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { escapeHtml, parseHolidays, renderCalendar, type CalendarOptions } from './calendar';
 import { Store } from './store';
 
@@ -25,7 +25,7 @@ export interface AppConfig {
   platformUrl: string;
   /** manifest の id（API のアクセスの鍵を受け取るときの利用者名） */
   extensionId: string;
-  /** 登録したときに一度だけ表示された秘密鍵（mxs_…） */
+  /** 登録したときに一度だけ表示された秘密鍵（vxs_…） */
   secret: string;
   store?: Store;
   /** 動作確認用の GET /status の鍵（未指定なら /status は 404） */
@@ -221,7 +221,7 @@ export function createApp(config: AppConfig) {
   function block(url: URL, res: ServerResponse) {
     let ctx;
     try {
-      ctx = verifyBlockContext(config.secret, url.searchParams.get('mx'), {
+      ctx = verifyBlockContext(config.secret, url.searchParams.get('vx'), {
         now: now().getTime(),
       });
     } catch (err) {

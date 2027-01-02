@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>見本 3：経理代行 その書類の山、預かります</title>
+    <meta
+      name="claude:search"
+      content="A sample website for a bookkeeping service for small companies. A mountain shaped like Mount Fuji is made of thousands of invoices, receipts and pay slips; scrolling lets the sheets fly off into three trays until the desk is clear, and the last sheet is the enquiry form, which gets a red stamp when it is handed in."
+    />
+    <meta
+      name="description"
+      content="中小企業の経理を代行します。請求書の発行から給与計算まで、まとめて引き受けます。"
+    />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#last">相談の用紙へ</a>
+    <header class="bar">
+      <a class="mark" href="#top"><i aria-hidden="true">済</i>中小企業の経理代行</a
+      ><a class="go" href="#last">相談する</a>
+    </header>
+    <main>
+      <section class="story" id="top">
+        <div class="pin">
+          <canvas
+            id="c"
+            role="img"
+            aria-label="請求書や領収書でできた富士山。頂上で社長が白旗を振っている。スクロールすると紙が飛び立ち、三つの箱に片づいていく"
+          ></canvas>
+          <h1 class="beat t" data-a="-1" data-z=".13">
+            <span>その書類の山、</span><span>預かります。</span>
+          </h1>
+          <p class="beat s" data-a="-1" data-z=".13">
+            中小企業の経理を、<br />まるごと代わります。
+          </p>
+          <p class="beat v l" data-a=".20" data-z=".42">請求書の発行から</p>
+          <p class="beat v r" data-a=".42" data-z=".66">給与計算まで</p>
+          <p class="beat h" data-a=".74" data-z="2">
+            <span>まとめて、</span><span>引き受けます。</span>
+          </p>
+        </div>
+      </section>
+      <section class="last" id="last">
+        <div class="desk">
+          <div class="word">
+            <h2>書いていただく<br />書類は、<br />この一枚だけ。</h2>
+            <p>いま手元で止まっている書類のことを、教えてください。</p>
+          </div>
+          <form id="form" novalidate>
+            <p class="title">経理のご相談</p>
+            <label>会社名<input id="co" autocomplete="organization" required /></label>
+            <label>お名前<input id="name" autocomplete="name" required /></label>
+            <label
+              >メールアドレス<input id="mail" type="email" autocomplete="email" required
+            /></label>
+            <fieldset>
+              <legend>山になっているもの</legend>
+              <label><input type="checkbox" id="k1" name="k" value="請求書" />請求書</label
+              ><label><input type="checkbox" id="k2" name="k" value="領収書" />領収書</label
+              ><label><input type="checkbox" id="k3" name="k" value="給与計算" />給与計算</label
+              ><label><input type="checkbox" id="k4" name="k" value="ぜんぶ" />ぜんぶ</label>
+            </fieldset>
+            <label class="big">困っていること<textarea id="text" rows="3"></textarea></label>
+            <button>この一枚を渡す</button>
+            <p id="note" role="status"></p>
+            <canvas id="stamp" width="520" height="520" aria-hidden="true"></canvas>
+          </form>
+        </div>
+        <footer><span>中小企業の経理代行</span><a href="#top">山を見にもどる</a></footer>
+      </section>
+    </main>
+    <script type="module" src="main.js"></script>
+    <script type="module">
+      const h = self.claude?.hot,
+        $ = (i) => document.getElementById(i),
+        v = (e) => (/checkbox|radio/.test(e.type) ? e.checked : e.value),
+        was = {},
+        t = {},
+        L = new Promise((r) => addEventListener('DOMContentLoaded', r)).then(() =>
+          document.querySelectorAll('input,textarea,select').forEach((e) => {
+            if (
+              /^[cr]|-o/.test(e.type) ||
+              !/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(
+                [
+                  '',
+                  e.type,
+                  e.id,
+                  e.name,
+                  e.autocomplete,
+                  e.ariaLabel,
+                  e.placeholder,
+                  e.labels?.[0]?.textContent,
+                  '',
+                ]
+                  .join()
+                  .replace(/[A-Z]+/g, (c) => ' ' + c),
+              )
+            )
+              was[e.id] = v(e);
+          }),
+        );
+      let n = 0;
+      for (const x of ['keydown', 'pointerdown'])
+        addEventListener(x, (e) => e.isTrusted && (n = 0), true);
+      addEventListener(
+        'input',
+        (e) => {
+          t[e.target.id] = 1;
+          h?.snapshot(() => ({
+            _: Object.keys(t)
+              .filter((i) => i in was && $(i))
+              .map((i) => [i, was[i], v($(i))]),
+            n: n + 1,
+          }));
+        },
+        true,
+      );
+      h?.ready(async (d) => {
+        await L;
+        if ((n = d.n | 0) < 9)
+          d._?.forEach(([i, a, b]) => {
+            const e = $(i),
+              c = e && v(e);
+            if (e && was[i] === a && c !== b)
+              if (b === !!b) e.click();
+              else if (((e.value = b), e.value !== b)) e.value = c;
+              else
+                for (const x of ['input', 'change'])
+                  e.dispatchEvent(new Event(x, { bubbles: true }));
+          });
+      });
+    </script>
+  </body>
+</html>

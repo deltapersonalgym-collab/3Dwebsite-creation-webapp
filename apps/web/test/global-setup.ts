@@ -8,10 +8,15 @@ import type { TestProject } from 'vitest/node';
 import { loadEnv } from '../src/server/env-loader';
 import { runMigrations } from '../src/server/db/migrate';
 import { dropDatabase } from './drop-database';
+import { neonLikeDatabase } from './neon-roles';
+import { pooled } from './pooled';
 
 declare module 'vitest' {
   export interface ProvidedContext {
+    /** The app's connection. Through PgBouncer when TEST_DATABASE_POOL_URL is set */
     databaseUrl: string;
+    /** Always a direct connection: migrations, fault injection, checks on the server itself */
+    databaseDirectUrl: string;
     siteRuntimeDir: string;
   }
 }
@@ -24,18 +29,32 @@ export default async function setup(project: TestProject) {
   loadEnv();
   const adminUrl =
     process.env.TEST_DATABASE_ADMIN_URL ?? 'postgres://mirai:mirai@localhost:5432/postgres';
-  const dbName = `mirai_test_${Date.now()}_${randomBytes(3).toString('hex')}`;
+  const suffix = randomBytes(3).toString('hex');
+  const dbName = `mirai_test_${Date.now()}_${suffix}`;
 
-  const admin = new pg.Client({ connectionString: adminUrl });
-  await admin.connect();
-  await admin.query(`create database "${dbName}"`);
-  await admin.end();
-
-  const url = new URL(adminUrl);
-  url.pathname = `/${dbName}`;
-  const databaseUrl = url.toString();
-  await runMigrations(databaseUrl);
-  project.provide('databaseUrl', databaseUrl);
+  let drop: () => Promise<void>;
+  let directUrl: string;
+  let appUrl: string;
+  if (process.env.TEST_DATABASE_ROLES === 'neon') {
+    // The tables belong to voxigon_owner and the app is voxigon_app (infra/db/neon-setup.sql)
+    const superuserUrl = process.env.TEST_DATABASE_SUPERUSER_URL;
+    if (!superuserUrl) throw new Error('TEST_DATABASE_SUPERUSER_URL が必要です');
+    const neon = neonLikeDatabase(superuserUrl, dbName, `_${suffix}`);
+    await neon.create();
+    [directUrl, appUrl, drop] = [neon.ownerUrl, neon.appUrl, neon.drop];
+  } else {
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query(`create database "${dbName}"`);
+    await admin.end();
+    const url = new URL(adminUrl);
+    url.pathname = `/${dbName}`;
+    directUrl = appUrl = url.toString();
+    drop = () => dropDatabase(adminUrl, dbName);
+  }
+  await runMigrations(directUrl);
+  project.provide('databaseDirectUrl', directUrl);
+  project.provide('databaseUrl', pooled(appUrl));
 
   // 公開ビルドの試験用に、公開版の実行ファイルを作る（本番と同じスクリプト）
   const runtimeDir = path.join(os.tmpdir(), `mirai-test-runtime-${dbName}`);
@@ -47,6 +66,6 @@ export default async function setup(project: TestProject) {
   return async () => {
     rmSync(runtimeDir, { recursive: true, force: true });
     if (process.env.TEST_KEEP_DB === '1') return;
-    await dropDatabase(adminUrl, dbName);
+    await drop();
   };
 }

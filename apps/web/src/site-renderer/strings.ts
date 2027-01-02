@@ -8,6 +8,8 @@ export interface SiteStrings {
   skip: string;
   siteNav: string;
   langNav: string;
+  openMenu: string;
+  closeMenu: string;
   illustrative: string;
   select: string;
   required: string;
@@ -19,8 +21,18 @@ export interface SiteStrings {
   scene: SceneStrings;
 }
 export interface SceneStrings {
+  /** Name of a scene that has no description of its own. */
+  scene: string;
   badge: string;
   hotspots: string;
+  /** Starts the 3D on devices that show its picture until then. */
+  start: string;
+  /** The same button after the 3D has failed. */
+  again: string;
+  /** Only a screen reader says these. */
+  loading: string;
+  failed: string;
+  shown: string;
   pause: string;
   resume: string;
   prev: string;
@@ -36,6 +48,8 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
     skip: '本文へ移動',
     siteNav: 'サイト内',
     langNav: '言語',
+    openMenu: 'メニューを開く',
+    closeMenu: 'メニューを閉じる',
     illustrative: '※画像はイメージです',
     select: '選択してください',
     required: '（必須）',
@@ -47,8 +61,14 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       `拡張のブロック「${name}」：公開ページでは拡張の表示になります。拡張が使えないとき（未導入・無効・停止・読み込めない）は次の内容を表示します。`,
     copyright: (name) => `© ${name}`,
     scene: {
+      scene: '3D表示',
       badge: 'イメージ',
       hotspots: '注目点',
+      start: '3Dで表示',
+      again: 'もう一度3Dで表示',
+      loading: '3Dを読み込んでいます。',
+      failed: '3Dを表示できませんでした。',
+      shown: '3Dを表示しています。',
       pause: '動きを止める',
       resume: '動きを再開',
       prev: '前へ',
@@ -63,6 +83,8 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
     skip: 'Skip to content',
     siteNav: 'Site',
     langNav: 'Language',
+    openMenu: 'Open menu',
+    closeMenu: 'Close menu',
     illustrative: '*Image for illustration purposes',
     select: 'Please select',
     required: ' (required)',
@@ -74,8 +96,14 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       `Extension block “${name}”: the published page shows the extension. When the extension is unavailable (not installed, disabled, suspended or failed to load), the content below is shown.`,
     copyright: (name) => `© ${name}`,
     scene: {
+      scene: '3D view',
       badge: 'Illustration',
       hotspots: 'Points of interest',
+      start: 'Show in 3D',
+      again: 'Show in 3D again',
+      loading: 'Loading the 3D.',
+      failed: 'The 3D could not be shown.',
+      shown: 'The 3D is shown.',
       pause: 'Pause motion',
       resume: 'Resume motion',
       prev: 'Previous',
@@ -90,6 +118,8 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
     skip: '본문으로 이동',
     siteNav: '사이트 메뉴',
     langNav: '언어',
+    openMenu: '메뉴 열기',
+    closeMenu: '메뉴 닫기',
     illustrative: '※이미지는 연출된 예시입니다',
     select: '선택해 주세요',
     required: '(필수)',
@@ -101,8 +131,14 @@ export const SITE_STRINGS: Record<SiteLang, SiteStrings> = {
       `확장 블록 “${name}”: 공개 페이지에서는 확장이 표시됩니다. 확장을 사용할 수 없을 때(미설치·사용 안 함·중지·불러오기 실패)는 아래 내용을 표시합니다.`,
     copyright: (name) => `© ${name}`,
     scene: {
+      scene: '3D 보기',
       badge: '예시 이미지',
       hotspots: '주목 포인트',
+      start: '3D로 보기',
+      again: '3D로 다시 보기',
+      loading: '3D를 불러오고 있습니다.',
+      failed: '3D를 표시하지 못했습니다.',
+      shown: '3D를 표시하고 있습니다.',
       pause: '움직임 멈추기',
       resume: '움직임 다시 시작',
       prev: '이전',

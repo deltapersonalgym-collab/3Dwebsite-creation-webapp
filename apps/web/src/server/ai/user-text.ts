@@ -55,6 +55,16 @@ export const AI_TEXT = {
     en: (n: number) => `${n} items could not be translated and were left untranslated`,
     ko: (n: number) => `${n}항목은 번역하지 못해 미번역으로 남겼습니다`,
   },
+  brandPartKept: {
+    ja: 'ブランド（色・書体・ロゴ・アイコン）は固定されているため、その部分は変更しませんでした',
+    en: 'The brand (colors, typefaces, logo and icon) is locked, so that part was left as it is',
+    ko: '브랜드(색상·글꼴·로고·아이콘)가 고정되어 있어 그 부분은 변경하지 않았습니다',
+  },
+  brandKept: {
+    ja: 'このサイトのブランド（色・書体・ロゴ・アイコン）は固定されているため、変更しませんでした。変更するには、管理者が固定を解除してください',
+    en: 'Nothing was changed because the brand of this site (colors, typefaces, logo and icon) is locked. An admin can unlock it.',
+    ko: '이 사이트의 브랜드(색상·글꼴·로고·아이콘)가 고정되어 있어 변경하지 않았습니다. 변경하려면 관리자가 고정을 해제해 주세요.',
+  },
   listSeparator: { ja: '、', en: ', ', ko: ', ' },
 } as const;
 

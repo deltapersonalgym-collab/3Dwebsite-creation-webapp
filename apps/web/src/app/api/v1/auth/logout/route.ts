@@ -1,9 +1,9 @@
 import { getDb } from '@/server/db/client';
-import { api, clearSessionCookie, sessionToken } from '@/server/http';
-import { revokeSession } from '@/server/services/accounts';
+import { api, clearSessionCookie, readAuthCookie } from '@/server/http';
+import { revokeSession } from '@/server/services/sessions';
 
 export const POST = api(async () => {
-  const token = await sessionToken();
+  const token = await readAuthCookie('session');
   if (token) await revokeSession(getDb(), token);
   await clearSessionCookie();
   return { ok: true };

@@ -1,9 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { billingManaged } from '@/server/billing/connection';
 import { verifyStripeSignature } from '@/server/billing/stripe';
+import { readTextLimited } from '@/server/body-limit';
 import { getConfig } from '@/server/config';
 import { getDb } from '@/server/db/client';
+import { AppError } from '@/server/errors';
 import { log } from '@/server/log';
-import { billingManaged, receiveStripeEvent, type IncomingEvent } from '@/server/services/billing';
+import { receiveStripeEvent, type IncomingEvent } from '@/server/services/billing';
+
+/** Events of the payment service are a few kilobytes */
+const MAX_BYTES = 1_000_000;
 
 /**
  * 決済サービスからの通知（Webhook）。署名を検証して記録し、処理はジョブで行う（すぐに 200 を返す）。
@@ -13,9 +19,13 @@ export async function POST(req: NextRequest) {
   const config = getConfig();
   if (!billingManaged(config) || !config.STRIPE_WEBHOOK_SECRET)
     return NextResponse.json({ error: { code: 'billing_disabled' } }, { status: 404 });
-  const raw = await req.text();
-  if (raw.length > 1_000_000)
-    return NextResponse.json({ error: { code: 'too_large' } }, { status: 413 });
+  let raw: string;
+  try {
+    raw = await readTextLimited(req, MAX_BYTES);
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    return NextResponse.json({ error: { code: err.code } }, { status: err.status });
+  }
   const v = verifyStripeSignature(
     raw,
     req.headers.get('stripe-signature'),

@@ -8,9 +8,10 @@ import {
   EXTENSION_PERMISSIONS,
   isCompatibleEngine,
   type ExtensionPermission,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { getConfig, operatorsNeedTwoFactor } from '../config';
 import type { Database } from '../db/client';
 import {
   extensionInstallations,
@@ -28,6 +29,7 @@ import { withSystem, type Tx } from '../db/tenant';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../errors';
 import { readableManifest } from '../extensions/platform';
 import { queueEmail } from '../mail';
+import { memberMail, type Reader } from '../mail/members';
 import { recordAudit } from './audit';
 import { ensureOfficialExtensions, type VersionView } from './extensions';
 
@@ -36,9 +38,19 @@ export interface OperatorContext {
   user: User;
 }
 
-export function requireOperator(db: Database, user: User | null): OperatorContext {
+/** `user` comes from currentUser(). A user read in another way counts as one without two-factor login */
+export function requireOperator(
+  db: Database,
+  user: (User & { twoFactorEnabled?: boolean }) | null,
+): OperatorContext {
   if (!user || user.platformRole !== 'operator' || user.disabledAt)
     throw forbidden('運営者だけが行える操作です');
+  if (operatorsNeedTwoFactor(getConfig()) && !user.twoFactorEnabled)
+    throw new AppError(
+      403,
+      'two_factor_required',
+      '運営者の操作には、2段階認証の設定が必要です。アカウントの画面で設定してください',
+    );
   return { db, user };
 }
 
@@ -46,7 +58,9 @@ const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 export interface ReviewVersionView extends VersionView {
   manifest: Record<string, unknown>;
-  /** 直前に承認された版から増えた権限 */
+  /** 直前に承認された版。初めての版には無い */
+  comparedWith: string | null;
+  /** その版から増えた権限（比べる版が無ければ、求める権限のすべて） */
   addedPermissions: { key: string; label: string }[];
   installs: number;
   /** 保存済みの manifest が読めない（承認できない。停止はできる） */
@@ -72,6 +86,7 @@ function reviewVersion(
   // 読めない manifest（保存後の不具合）でも、運営者が一覧で見て停止できるようにする
   const m = readableManifest(v.manifest);
   const before = (prevApproved && readableManifest(prevApproved.manifest)?.permissions) || [];
+  const comparedWith = prevApproved?.version ?? null;
   if (!m)
     return {
       id: v.id,
@@ -87,6 +102,7 @@ function reviewVersion(
       events: [],
       blocks: [],
       manifest: v.manifest,
+      comparedWith,
       addedPermissions: [],
       installs,
       unreadable: true,
@@ -105,6 +121,7 @@ function reviewVersion(
     events: m.webhook?.events ?? [],
     blocks: m.blocks.map((b) => ({ id: b.id, name: b.name })),
     manifest: v.manifest,
+    comparedWith,
     addedPermissions: m.permissions
       .filter((p) => !before.includes(p))
       .map((p) => ({ key: p, label: EXTENSION_PERMISSIONS[p as ExtensionPermission].label })),
@@ -171,12 +188,22 @@ async function loadVersion(tx: Tx, versionId: string) {
 }
 
 /** 組織の所有者・管理者のメールアドレス */
-async function orgAdmins(tx: Tx, orgIds: string[]): Promise<{ orgId: string; email: string }[]> {
+async function orgAdmins(
+  tx: Tx,
+  orgIds: string[],
+): Promise<(Reader & { orgId: string; org: string; email: string })[]> {
   if (orgIds.length === 0) return [];
   return tx
-    .select({ orgId: memberships.orgId, email: users.email })
+    .select({
+      orgId: memberships.orgId,
+      org: organizations.name,
+      email: users.email,
+      name: users.displayName,
+      uiLocale: users.uiLocale,
+    })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
+    .innerJoin(organizations, eq(organizations.id, memberships.orgId))
     .where(and(inArray(memberships.orgId, orgIds), inArray(memberships.role, ['owner', 'admin'])));
 }
 
@@ -203,7 +230,7 @@ export async function reviewExtensionVersion(op: OperatorContext, versionId: str
       throw new AppError(
         422,
         'incompatible_engine',
-        'この版はこのプラットフォームの拡張 API と互換ではないため承認できません',
+        'この版はこのプラットフォームの拡張APIと互換ではないため承認できません',
       );
     const status = input.decision === 'approve' ? 'approved' : 'rejected';
     const now = new Date();
@@ -229,15 +256,12 @@ export async function reviewExtensionVersion(op: OperatorContext, versionId: str
       await queueEmail(tx, {
         kind: 'extension_review',
         to: a.email,
-        subject: `拡張「${m.name}」${v.version} の審査が${status === 'approved' ? '承認' : '却下'}されました`,
-        text: [
-          `拡張「${m.name}」（${ext.slug}）の版 ${v.version} の審査結果：${status === 'approved' ? '承認' : '却下'}`,
-          input.note ? `\n運営者からの連絡：\n${input.note}` : '',
-          '',
-          status === 'approved'
-            ? 'カタログに掲載され、サイトの運営者が導入・更新できるようになりました。'
-            : '内容を直して、新しい版として提出してください。',
-        ].join('\n'),
+        ...memberMail(
+          status === 'approved' ? 'extension.approved' : 'extension.rejected',
+          a,
+          a.org,
+          { name: m.name, version: v.version, note: input.note || null },
+        ),
       });
     }
     return { status };
@@ -285,15 +309,12 @@ export async function suspendExtensionVersion(
       await queueEmail(tx, {
         kind: 'extension_suspended',
         to: a.email,
-        subject: `拡張「${m.name}」の版 ${v.version} が停止されました`,
-        text: [
-          `運営者が拡張「${m.name}」の版 ${v.version} を停止しました。`,
-          `理由：${reason}`,
-          '',
-          `導入しているサイト：${names.join('、')}`,
-          'この版のブロックは公開ページで代わりの表示になり、イベントと API も止まっています。',
-          'サイトの「拡張」の画面から、動く版へ戻してください。',
-        ].join('\n'),
+        ...memberMail('extension.stopped', a, a.org, {
+          name: m.name,
+          version: v.version,
+          reason,
+          sites: names,
+        }),
       });
     }
     if (ext.orgId) {
@@ -301,8 +322,11 @@ export async function suspendExtensionVersion(
         await queueEmail(tx, {
           kind: 'extension_suspended',
           to: a.email,
-          subject: `拡張「${m.name}」の版 ${v.version} を停止しました（運営者）`,
-          text: `理由：${reason}\n\n直した版を新しい版として提出してください。`,
+          ...memberMail('extension.stopped.developer', a, a.org, {
+            name: m.name,
+            version: v.version,
+            reason,
+          }),
         });
       }
     }

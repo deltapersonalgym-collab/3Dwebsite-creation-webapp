@@ -1,0 +1,276 @@
+[
+  {
+    "sample": "S001",
+    "label": "docs-local-heldout-p0",
+    "id": "HE08",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "needs_input",
+    "pass": true,
+    "pipeline": null,
+    "model": null,
+    "codeSha": null
+  },
+  {
+    "sample": "S002",
+    "label": "docs-local-heldout-p0",
+    "id": "HE13",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "needs_input",
+    "pass": false,
+    "pipeline": null,
+    "model": null,
+    "codeSha": null
+  },
+  {
+    "sample": "S003",
+    "label": "docs-local-dev-drafts-p1r3",
+    "id": "D12",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1+review",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "0e498ff553b5591a39435849f3f93127627904f8"
+  },
+  {
+    "sample": "S004",
+    "label": "docs-local-dev-drafts-p1r3",
+    "id": "D01",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "product_turntable",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1+review",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "0e498ff553b5591a39435849f3f93127627904f8"
+  },
+  {
+    "sample": "S005",
+    "label": "docs-local-dev-drafts-p1r2",
+    "id": "D12",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ko",
+    "family": "scroll_explainer",
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1+review",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S006",
+    "label": "docs-local-heldout-p0",
+    "id": "HE14",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "needs_input",
+    "pass": true,
+    "pipeline": null,
+    "model": null,
+    "codeSha": null
+  },
+  {
+    "sample": "S007",
+    "label": "docs-local-heldout-edits-p1c",
+    "id": "HE04",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S008",
+    "label": "docs-local-heldout-p0",
+    "id": "HE04",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": null,
+    "model": null,
+    "codeSha": null
+  },
+  {
+    "sample": "S009",
+    "label": "docs-local-heldout-edits-p1c",
+    "id": "HE08",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "refused",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S010",
+    "label": "docs-local-heldout-edits-p1c",
+    "id": "HE14",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "needs_input",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S011",
+    "label": "docs-local-dev-drafts-p1r2",
+    "id": "D01",
+    "attempt": 1,
+    "kind": "draft",
+    "lang": "ja",
+    "family": "product_turntable",
+    "status": "error",
+    "pass": false,
+    "pipeline": "p1+review",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S012",
+    "label": "docs-local-heldout-edits-p1c",
+    "id": "HE09",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "en",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S013",
+    "label": "docs-local-heldout-edits-p1c",
+    "id": "HE05",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S014",
+    "label": "docs-local-heldout-p0",
+    "id": "HE09",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "en",
+    "family": null,
+    "status": "needs_input",
+    "pass": false,
+    "pipeline": null,
+    "model": null,
+    "codeSha": null
+  },
+  {
+    "sample": "S015",
+    "label": "docs-local-heldout-edits-p1c",
+    "id": "HE13",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ko",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": "p1",
+    "model": {
+      "driver": "openai_compatible",
+      "model": "Qwen3-1.7B-Q8_0",
+      "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+      "simulated": false
+    },
+    "codeSha": "7865d247bb3ab82088eb7b0146003ba1d48a9cc0"
+  },
+  {
+    "sample": "S016",
+    "label": "docs-local-heldout-p0",
+    "id": "HE05",
+    "attempt": 1,
+    "kind": "edit",
+    "lang": "ja",
+    "family": null,
+    "status": "applied",
+    "pass": true,
+    "pipeline": null,
+    "model": null,
+    "codeSha": null
+  }
+]

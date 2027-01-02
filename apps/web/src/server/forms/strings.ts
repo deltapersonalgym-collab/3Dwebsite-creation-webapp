@@ -1,11 +1,16 @@
 import type { SiteLang } from '@mirai/site-schema';
 
-/** 公開サイトのフォームの応答（送信後・誤りの案内）の文言。訪問者が見ていたページの言語で出す */
+/** 公開サイトのフォームの応答（送信後・誤りの案内、資料のリンク）の文言。訪問者が見ていたページの言語で出す */
 export const FORM_STRINGS: Record<
   SiteLang,
   {
     notFoundTitle: string;
     notFoundBody: string;
+    noDocumentTitle: string;
+    noDocumentBody: string;
+    goneTitle: string;
+    expiredTitle: string;
+    requestAgain: string;
     toTop: string;
     back: string;
     sentTitle: string;
@@ -27,6 +32,11 @@ export const FORM_STRINGS: Record<
   ja: {
     notFoundTitle: 'フォームが見つかりません',
     notFoundBody: 'ページを読み込み直してください。',
+    noDocumentTitle: '資料が見つかりません',
+    noDocumentBody: 'リンクが正しいかご確認ください。',
+    goneTitle: 'この資料はご覧いただけなくなりました',
+    expiredTitle: 'リンクの有効期限が切れました',
+    requestAgain: 'お手数ですが、もう一度資料請求のフォームからお申し込みください。',
     toTop: 'トップページへ',
     back: 'ページに戻る',
     sentTitle: '送信しました',
@@ -47,6 +57,11 @@ export const FORM_STRINGS: Record<
   en: {
     notFoundTitle: 'Form not found',
     notFoundBody: 'Please reload the page.',
+    noDocumentTitle: 'Document not found',
+    noDocumentBody: 'Please check that the link is correct.',
+    goneTitle: 'This document is no longer available',
+    expiredTitle: 'This link has expired',
+    requestAgain: 'Please request the document again with the form.',
     toTop: 'Go to the home page',
     back: 'Back to the page',
     sentTitle: 'Sent',
@@ -67,6 +82,11 @@ export const FORM_STRINGS: Record<
   ko: {
     notFoundTitle: '양식을 찾을 수 없습니다',
     notFoundBody: '페이지를 다시 불러와 주세요.',
+    noDocumentTitle: '자료를 찾을 수 없습니다',
+    noDocumentBody: '링크가 맞는지 확인해 주세요.',
+    goneTitle: '이 자료는 더 이상 제공되지 않습니다',
+    expiredTitle: '링크의 유효 기간이 지났습니다',
+    requestAgain: '양식에서 자료를 다시 요청해 주세요.',
     toTop: '홈페이지로',
     back: '페이지로 돌아가기',
     sentTitle: '전송했습니다',

@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/i18n/client';
 import { apiFetch } from '@/lib/api-client';
-import { LOGO_SRC, PRODUCT_NAME } from '@/lib/brand';
+import { PRODUCT_NAME } from '@/lib/brand';
+import { Logo } from './Brand';
 import { Icon, type IconName } from './Icon';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
@@ -18,8 +19,8 @@ interface NavLink {
 }
 
 /**
- * 管理画面の共通シェル。日々の制作（サイト・素材）と、組織の管理（承認・メンバー・監査・設定・契約・問い合わせ・拡張の開発）を
- * 分けて並べる。制作スタジオ（/sites/<id>）ではナビゲーションを隠し、キャンバスに面積を割く。
+ * The frame around every workspace screen. Daily work (sites, assets) comes first, running the
+ * organization below it. The studio (/sites/<id>) hides the navigation to give the canvas the room.
  */
 export function AdminShell({
   orgSlug,
@@ -33,9 +34,9 @@ export function AdminShell({
   orgSlug: string;
   orgs: { slug: string; name: string }[];
   userName: string;
-  /** 監査履歴を見られる（所有者・管理者） */
+  /** Owners and administrators can read the audit log */
   canViewAudit?: boolean;
-  /** 承認待ちの件数（M09） */
+  /** Changes waiting for this organization's approval */
   pendingReviews?: number;
   banner?: ReactNode;
   children: ReactNode;
@@ -44,6 +45,28 @@ export function AdminShell({
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
+  // The router shows a page one comes back to as it was when it was left. What it lists may have
+  // changed since, often by what was done on the page in between
+  const router = useRouter();
+  const wentBack = useRef(false);
+  useEffect(() => {
+    const back = () => void (wentBack.current = true);
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  useEffect(() => {
+    if (!wentBack.current) return;
+    wentBack.current = false;
+    router.refresh();
+  }, [path, router]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   const base = `/app/${orgSlug}`;
   const studio = /^\/app\/[^/]+\/sites\/[^/]+\/?$/.test(path);
   const work: NavLink[] = [
@@ -51,7 +74,7 @@ export function AdminShell({
       href: base,
       label: t('nav.sites'),
       icon: 'sites',
-      match: (p) => p === base || p.startsWith(`${base}/sites`),
+      match: (p) => p === base || p === `${base}/new` || p.startsWith(`${base}/sites`),
     },
     {
       href: `${base}/assets`,
@@ -111,19 +134,19 @@ export function AdminShell({
   ];
   const links = (list: NavLink[]) =>
     list.map((l) => (
-      <a key={l.href} href={l.href} aria-current={l.match(path) ? 'page' : undefined}>
-        <Icon name={l.icon} size={17} />
+      <Link key={l.href} href={l.href} aria-current={l.match(path) ? 'page' : undefined}>
+        <Icon name={l.icon} size={16} />
         <span>{l.label}</span>
         {!!l.count && (
           <span className="adm-side__count" aria-label={t('nav.reviewsCount', { count: l.count })}>
             {l.count}
           </span>
         )}
-      </a>
+      </Link>
     ));
   return (
     <div className="adm" data-mode={studio ? 'studio' : 'page'}>
-      <div className="adm-mobilebar">
+      <header className="adm-mobilebar">
         <button
           type="button"
           className="adm-btn adm-btn--ghost adm-btn--icon"
@@ -135,20 +158,17 @@ export function AdminShell({
           <Icon name="menu" />
         </button>
         <Link href="/app" aria-label={PRODUCT_NAME}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={LOGO_SRC} alt={PRODUCT_NAME} width={60} height={20} />
+          <Logo height={18} aria-hidden="true" />
         </Link>
-      </div>
+      </header>
       {open && <div className="adm-scrim" onClick={() => setOpen(false)} />}
       <aside className="adm-side" id="adm-side" data-open={open}>
         <Link className="adm-side__brand" href="/app" aria-label={PRODUCT_NAME}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={LOGO_SRC} alt={PRODUCT_NAME} width={66} height={22} />
+          <Logo height={18} aria-hidden="true" />
         </Link>
         <label className="adm-side__org">
           <span className="vx-visually-hidden">{t('nav.switchOrg')}</span>
           <select
-            className="adm-input"
             value={orgSlug}
             onChange={(e) => window.location.assign(`/app/${e.target.value}`)}
           >
@@ -158,16 +178,10 @@ export function AdminShell({
               </option>
             ))}
           </select>
+          <Icon name="chevronDown" size={14} />
         </label>
-        <div className="adm-side__group" id="nav-work">
-          {t('nav.workspace')}
-        </div>
-        <nav aria-labelledby="nav-work" aria-label={t('nav.mainMenu')}>
-          {links(work)}
-        </nav>
-        <div className="adm-side__group" id="nav-admin">
-          {t('nav.admin')}
-        </div>
+        <nav aria-label={t('nav.mainMenu')}>{links(work)}</nav>
+        <div className="adm-side__group">{t('nav.admin')}</div>
         <nav aria-label={t('nav.adminMenu')}>{links(admin)}</nav>
         <div className="adm-side__foot">
           <LanguageSwitcher compact />
@@ -177,13 +191,15 @@ export function AdminShell({
             </Link>
             <button
               type="button"
-              className="adm-btn adm-btn--small"
+              className="adm-btn adm-btn--ghost adm-btn--small adm-btn--icon"
+              aria-label={t('auth.logout')}
+              title={t('auth.logout')}
               onClick={async () => {
                 await apiFetch('/api/v1/auth/logout', { method: 'POST', body: {} });
                 window.location.assign('/login');
               }}
             >
-              {t('auth.logout')}
+              <Icon name="logout" size={16} />
             </button>
           </div>
         </div>

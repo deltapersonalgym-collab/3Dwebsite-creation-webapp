@@ -1,0 +1,50 @@
+/* Buttons that are only an icon. Their name goes into aria-label */
+.vx-iconbtn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--vx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  cursor: pointer;
+  transition:
+    color 0.12s var(--vx-ease),
+    background 0.12s var(--vx-ease);
+}
+.vx-iconbtn--s {
+  width: 24px;
+  height: 24px;
+}
+/* Fingers get more room around the same button */
+@media (pointer: coarse) {
+  .vx-iconbtn {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box;
+    border-radius: 12px;
+  }
+}
+.vx-iconbtn[aria-expanded='true'] {
+  color: var(--vx-text);
+  background: var(--vx-raised);
+}
+@media (hover: hover) {
+  .vx-iconbtn:not(:disabled):hover {
+    color: var(--vx-text);
+    background: var(--vx-raised);
+  }
+}
+.vx-iconbtn:not(:disabled):active {
+  color: var(--vx-text);
+  background-color: var(--vx-line);
+}
+.vx-iconbtn[aria-pressed='true'],
+.vx-iconbtn[aria-checked='true'] {
+  color: var(--vx-text);
+  background: var(--vx-raised);
+}

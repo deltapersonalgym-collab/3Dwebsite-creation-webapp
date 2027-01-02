@@ -1,0 +1,318 @@
+{
+ "description": "守る値の組み合わせ（14 種類 × 3 言語 × 3 つの言い方 × 34 の変異 = 4284）。protectedValueChanged は操作の後の文書を試験が独立に読んだ結果、contractProtectedViolation は contractViolations の protected の違反。missed = 値が変わったのに違反なし、falsePositive = 値が変わらないのに違反あり。unclear は向きの読めない名指し（14 種類 × 3 言語 × 2 = 84）で、ask = 確かめ、acceptsChange = その項目の値を変える変異のどれかを違反なしで通す契約",
+ "test": "apps/web/src/server/ai/p1/contract.protect.test.ts",
+ "d0392c5": {
+  "rows": 4284,
+  "total": {
+   "detected": 306,
+   "missed": 297,
+   "falsePositive": 0,
+   "unchangedPass": 3681
+  },
+  "byCategory": {
+   "heading": {
+    "detected": 27,
+    "missed": 54,
+    "falsePositive": 0,
+    "unchangedPass": 225
+   },
+   "subheading": {
+    "detected": 18,
+    "missed": 18,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "body": {
+    "detected": 27,
+    "missed": 18,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "ctaLabel": {
+    "detected": 36,
+    "missed": 45,
+    "falsePositive": 0,
+    "unchangedPass": 225
+   },
+   "ctaAction": {
+    "detected": 27,
+    "missed": 27,
+    "falsePositive": 0,
+    "unchangedPass": 252
+   },
+   "items": {
+    "detected": 27,
+    "missed": 18,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "image": {
+    "detected": 18,
+    "missed": 27,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "theme": {
+    "detected": 18,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 288
+   },
+   "layout": {
+    "detected": 9,
+    "missed": 9,
+    "falsePositive": 0,
+    "unchangedPass": 288
+   },
+   "scene": {
+    "detected": 18,
+    "missed": 18,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "form": {
+    "detected": 0,
+    "missed": 45,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "pageTitle": {
+    "detected": 9,
+    "missed": 9,
+    "falsePositive": 0,
+    "unchangedPass": 288
+   },
+   "navigation": {
+    "detected": 27,
+    "missed": 9,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "features": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   }
+  },
+  "byMutationKind": {
+   "leaf": {
+    "detected": 135,
+    "missed": 27,
+    "falsePositive": 0,
+    "unchangedPass": 1602
+   },
+   "parent": {
+    "detected": 81,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 297
+   },
+   "section-remove": {
+    "detected": 9,
+    "missed": 99,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "hide": {
+    "detected": 9,
+    "missed": 54,
+    "falsePositive": 0,
+    "unchangedPass": 63
+   },
+   "order": {
+    "detected": 0,
+    "missed": 9,
+    "falsePositive": 0,
+    "unchangedPass": 117
+   },
+   "other-component": {
+    "detected": 18,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 108
+   },
+   "collection": {
+    "detected": 45,
+    "missed": 9,
+    "falsePositive": 0,
+    "unchangedPass": 576
+   },
+   "page-remove": {
+    "detected": 9,
+    "missed": 54,
+    "falsePositive": 0,
+    "unchangedPass": 63
+   },
+   "other-locale": {
+    "detected": 0,
+    "missed": 45,
+    "falsePositive": 0,
+    "unchangedPass": 585
+   }
+  },
+  "unclear": {
+   "rows": 84,
+   "ask": 0,
+   "acceptsChange": 84,
+   "rejectsAll": 0
+  }
+ },
+ "7c18811": {
+  "rows": 4284,
+  "total": {
+   "detected": 603,
+   "missed": 0,
+   "falsePositive": 0,
+   "unchangedPass": 3681
+  },
+  "byCategory": {
+   "heading": {
+    "detected": 81,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 225
+   },
+   "subheading": {
+    "detected": 36,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "body": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "ctaLabel": {
+    "detected": 81,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 225
+   },
+   "ctaAction": {
+    "detected": 54,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 252
+   },
+   "items": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "image": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "theme": {
+    "detected": 18,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 288
+   },
+   "layout": {
+    "detected": 18,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 288
+   },
+   "scene": {
+    "detected": 36,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "form": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   },
+   "pageTitle": {
+    "detected": 18,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 288
+   },
+   "navigation": {
+    "detected": 36,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "features": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 261
+   }
+  },
+  "byMutationKind": {
+   "leaf": {
+    "detected": 162,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 1602
+   },
+   "parent": {
+    "detected": 81,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 297
+   },
+   "section-remove": {
+    "detected": 108,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 270
+   },
+   "hide": {
+    "detected": 63,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 63
+   },
+   "order": {
+    "detected": 9,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 117
+   },
+   "other-component": {
+    "detected": 18,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 108
+   },
+   "collection": {
+    "detected": 54,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 576
+   },
+   "page-remove": {
+    "detected": 63,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 63
+   },
+   "other-locale": {
+    "detected": 45,
+    "missed": 0,
+    "falsePositive": 0,
+    "unchangedPass": 585
+   }
+  },
+  "unclear": {
+   "rows": 84,
+   "ask": 84,
+   "acceptsChange": 0,
+   "rejectsAll": 0
+  }
+ }
+}

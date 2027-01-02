@@ -9,7 +9,8 @@ export const GET = api<P>(async (_req, { orgId, siteId }) => {
   return getDraft(ctx, siteId);
 });
 
+/** The name needs another permission than archiving: `updateSite` asks for the one of each */
 export const PATCH = api<P>(async (req, { orgId, siteId }) => {
-  const ctx = await requireOrg(orgId, 'site.edit');
+  const ctx = await requireOrg(orgId, 'site.view');
   return { site: await updateSite(ctx, siteId, await readJson(req)) };
 });

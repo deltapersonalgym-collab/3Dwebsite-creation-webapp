@@ -9,7 +9,7 @@ import {
   EXTENSION_PERMISSIONS,
   type ExtensionPermission,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gte, gt, lt } from 'drizzle-orm';
 import { z } from 'zod';
@@ -31,9 +31,11 @@ import {
 } from '../db/schema';
 import { withOrg, withSystem } from '../db/tenant';
 import { AppError, notFound, tooManyRequests } from '../errors';
+import { refusal } from '../i18n-errors';
 import { sitePublicOrigin } from '../services/domains';
 import { FactKey } from '../services/facts';
 import { recordAudit } from '../services/audit';
+import { lockSite } from '../services/context';
 
 const TOKEN_PURPOSE = 'ext-access';
 export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -72,14 +74,9 @@ async function loadInstallation(db: Database, installationId: string) {
 }
 
 function assertUsable(row: { installation: ExtensionInstallation; version: ExtensionVersion }) {
-  if (row.installation.status !== 'active')
-    throw new AppError(403, 'installation_disabled', 'この導入は無効になっています');
+  if (row.installation.status !== 'active') throw refusal(403, 'installation_disabled');
   if (row.version.status === 'suspended')
-    throw new AppError(
-      403,
-      'version_suspended',
-      `版 ${row.version.version} は運営者により停止されています`,
-    );
+    throw refusal(403, 'version_suspended', { version: row.version.version });
 }
 
 /** POST /token：拡張の秘密鍵で、導入ごとのアクセスの鍵を発行する */
@@ -90,21 +87,22 @@ export async function issueAccessToken(db: Database, authorization: string | nul
   const slug = i > 0 ? decoded.slice(0, i) : '';
   const secret = i > 0 ? decoded.slice(i + 1) : '';
   if (!slug || !secret)
-    throw unauthorized('invalid_client', 'Authorization: Basic <拡張の id:秘密鍵> が必要です');
-  const limit = await consumeRateLimit(db, `ext-token:${slug}`, 300, 60);
-  if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);
+    throw unauthorized('invalid_client', 'Authorization: Basic <拡張のid:秘密鍵> が必要です');
   const { installationId } = z.object({ installationId: z.string() }).parse(raw);
   const [ext] = await withSystem(db, (tx) =>
     tx.select().from(extensions).where(eq(extensions.slug, slug)),
   );
   if (!ext?.secretEnc || !safeEqual(openSecret(ext.secretEnc), secret))
-    throw unauthorized('invalid_client', '拡張の id か秘密鍵が正しくありません');
+    throw unauthorized('invalid_client', '拡張のidか秘密鍵が正しくありません');
+  // 鍵が正しい要求だけを数える（id は公開なので、先に数えると他人が拡張を止められる）
+  const limit = await consumeRateLimit(db, `ext-token:${slug}`, 300, 60);
+  if (!limit.allowed) throw tooManyRequests(limit.retryAfterSeconds);
   const row = await loadInstallation(db, installationId);
   if (!row || row.extension.id !== ext.id) throw notFound('導入');
   assertUsable(row);
   const expiresAt = Date.now() + ACCESS_TOKEN_TTL_MS;
   return {
-    accessToken: `mxa_${signToken(TOKEN_PURPOSE, { i: row.installation.id, e: ext.id, x: expiresAt })}`,
+    accessToken: `vxa_${signToken(TOKEN_PURPOSE, { i: row.installation.id, e: ext.id, x: expiresAt })}`,
     expiresAt: new Date(expiresAt).toISOString(),
     permissions: row.installation.permissions,
   };
@@ -115,7 +113,7 @@ export async function authenticateExtension(
   db: Database,
   authorization: string | null,
 ): Promise<ExtApiContext> {
-  const m = /^Bearer\s+mxa_(.+)$/i.exec(authorization ?? '');
+  const m = /^Bearer\s+vxa_(.+)$/i.exec(authorization ?? '');
   if (!m) throw unauthorized('unauthorized', 'Authorization: Bearer <アクセスの鍵> が必要です');
   const t = verifyToken<{ i: string; e: string; x: number }>(TOKEN_PURPOSE, m[1]!);
   if (!t) throw unauthorized('unauthorized', 'アクセスの鍵が正しくありません');
@@ -136,6 +134,7 @@ export function requireExtPermission(ctx: ExtApiContext, p: ExtensionPermission)
       403,
       'permission_denied',
       `この導入には「${EXTENSION_PERMISSIONS[p].label}」（${p}）の権限が許可されていません`,
+      { permission: p },
     );
 }
 
@@ -233,6 +232,7 @@ export async function putFactFromExtension(ctx: ExtApiContext, key: string, raw:
     .object({ label: z.string().trim().min(1).max(100), value: z.string().trim().max(5000) })
     .parse(raw);
   return inSite(ctx, async (tx) => {
+    await lockSite(tx, ctx.installation, ctx.installation.siteId);
     const [cur] = await tx
       .select()
       .from(businessFacts)

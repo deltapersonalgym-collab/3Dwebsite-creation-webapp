@@ -1,0 +1,100 @@
+/*
+ * A site made without an account, above the templates. It stands on their columns (templates.css): the
+ * page takes two of them where there are three.
+ */
+.vx-kept {
+  container-type: inline-size;
+  margin-bottom: 56px;
+}
+.vx-kept__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+  gap: 16px 24px;
+}
+@container (min-width: 1008px) {
+  .vx-kept__grid > .vx-sitethumb {
+    grid-column: span 2;
+  }
+}
+.vx-kept form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.vx-kept form p {
+  margin: 0;
+}
+.vx-kept .adm-h2 {
+  margin: 0;
+}
+/* It can name a file */
+.vx-kept .adm-alert {
+  overflow-wrap: anywhere;
+}
+.vx-kept .adm-alert p + p {
+  margin-top: 4px;
+}
+.vx-kept__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vx-kept p[role='status']:empty {
+  display: none;
+}
+.vx-kept__others {
+  padding-top: 16px;
+  border-top: 1px solid var(--vx-line);
+}
+.vx-kept__others h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--vx-text-2);
+}
+.vx-kept__others ul {
+  list-style: none;
+  margin: 0 -8px;
+  padding: 0;
+}
+.vx-kept__others button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px;
+  font: inherit;
+  color: var(--vx-text);
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: var(--vx-radius-s);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .vx-kept__others button:hover:not(:disabled) {
+    background: var(--vx-raised);
+  }
+}
+.vx-kept__others button:focus-visible {
+  outline: 2px solid var(--vx-select);
+}
+.vx-kept__others time {
+  flex: none;
+  font-size: 12px;
+  color: var(--vx-text-2);
+}
+@media (pointer: coarse) {
+  .vx-kept :is(input, select) {
+    min-height: 44px;
+    /* Smaller text makes iOS zoom into the field */
+    font-size: 16px;
+  }
+  .vx-kept :is(.adm-btn, .vx-kept__others button) {
+    min-height: 44px;
+  }
+}

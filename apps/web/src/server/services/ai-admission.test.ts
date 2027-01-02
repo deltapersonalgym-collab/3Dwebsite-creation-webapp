@@ -47,8 +47,8 @@ const ENV = {
   BILLING_DRIVER: 'stripe',
   STRIPE_SECRET_KEY: 'sk_test_unused',
   STRIPE_WEBHOOK_SECRET: 'whsec_unused',
-  STRIPE_PRICE_STARTER: 'price_s',
-  STRIPE_PRICE_BUSINESS: 'price_b',
+  STRIPE_PRICE_PERSONAL_MONTHLY: 'price_s',
+  STRIPE_PRICE_TEAM_MONTHLY: 'price_b',
   AI_FREE_ALLOWANCE_YEN: String(FREE_ALLOWANCE_YEN),
   AI_FREE_RUN_MAX_YEN: String(RESERVE_YEN),
   AI_PRICE_INPUT_YEN_PER_MTOK: '1000',
@@ -116,7 +116,7 @@ async function grantBusiness(orgId: string) {
     await tx.insert(billingAccounts).values({ orgId }).onConflictDoNothing();
     await tx
       .update(billingAccounts)
-      .set({ source: 'manual', plan: 'business' })
+      .set({ source: 'manual', plan: 'team' })
       .where(eq(billingAccounts.orgId, orgId));
   });
 }

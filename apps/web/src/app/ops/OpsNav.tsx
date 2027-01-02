@@ -1,22 +1,12 @@
-'use client';
-
-import { usePathname } from 'next/navigation';
+import { PageTabs } from '@/components/PageTabs';
 
 const LINKS = [
   { href: '/ops/customers', label: '顧客管理' },
   { href: '/ops/support', label: '問い合わせ対応' },
+  { href: '/ops/inquiries', label: 'Enterpriseの相談' },
   { href: '/ops/extensions', label: '拡張の審査' },
 ];
 
 export function OpsNav() {
-  const path = usePathname();
-  return (
-    <nav aria-label="運営メニュー">
-      {LINKS.map((l) => (
-        <a key={l.href} href={l.href} aria-current={path.startsWith(l.href) ? 'page' : undefined}>
-          {l.label}
-        </a>
-      ))}
-    </nav>
-  );
+  return <PageTabs label="運営メニュー" links={LINKS} className="ops-nav" />;
 }

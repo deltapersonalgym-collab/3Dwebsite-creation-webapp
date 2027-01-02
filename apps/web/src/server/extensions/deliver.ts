@@ -12,7 +12,7 @@ import {
   signWebhook,
   type ExtensionEvent,
   type SettingValues,
-} from '@mirai/extension-sdk';
+} from '@voxigon/extension-sdk';
 import { and, eq } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { openSecret } from '../crypto/secrets';
@@ -35,6 +35,10 @@ import { EXTENSION_DELIVER_JOB } from './events';
 import { officialByBuiltin, storedManifest, type BuiltinKind } from './platform';
 
 const pagePath = (slug: string) => (slug ? `/${slug}` : '/');
+
+/** Slack reads `<!channel>` as a call to everybody, and `<address|text>` as a link that hides where it leads */
+const slackText = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** 公式の拡張の送り先と本文 */
 function builtinRequest(
@@ -68,12 +72,14 @@ function builtinRequest(
   if (kind === 'slack_notify') {
     const url = String(secrets.webhookUrl ?? '');
     if (!url) return null;
+    // Visitors and customers write all of this, also the path of the page
+    const t = slackText;
     const lines = [
-      `*${siteName}* のフォーム「${d.formHeading}」（${d.pagePath}）に送信がありました。`,
+      `*${t(siteName)}* のフォーム「${t(d.formHeading)}」（${t(d.pagePath)}）に送信がありました。`,
       `受付番号：${d.submissionId.slice(0, 8)}`,
     ];
     if (settings.includeFields === true) {
-      lines.push('', ...d.fields.map((f) => `• ${f.label}：${f.value || '（未入力）'}`));
+      lines.push('', ...d.fields.map((f) => `• ${t(f.label)}：${t(f.value) || '（未入力）'}`));
     } else {
       lines.push('内容は管理画面のサイトの「フォーム」で確認してください。');
     }
@@ -114,7 +120,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
           return { ext, version };
         });
         const [site] = await tx
-          .select({ name: sites.name })
+          .select({ name: sites.name, archivedAt: sites.archivedAt })
           .from(sites)
           .where(eq(sites.id, delivery.siteId));
         return {
@@ -123,10 +129,11 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
           ext: ext ?? null,
           version: version ?? null,
           siteName: site?.name ?? '',
+          archived: !!site?.archivedAt,
         };
       });
       if (!loaded) return { skipped: 'not_found' };
-      const { delivery, inst, ext, version, siteName } = loaded;
+      const { delivery, inst, ext, version, siteName, archived } = loaded;
       if (delivery.status === 'sent' || delivery.status === 'skipped')
         return { status: delivery.status };
 
@@ -143,13 +150,13 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         code: string,
         message: string,
         retryable: boolean,
-        httpStatus?: number,
+        response?: { httpStatus: number; answer?: string },
       ): Promise<never> => {
         const willRetry = retryable && job.attempts < job.maxAttempts;
         await update({
           status: willRetry ? 'retrying' : 'failed',
           attempts: delivery.attempts + 1,
-          lastError: { code, message, ...(httpStatus ? { httpStatus } : {}) },
+          lastError: { code, message, ...response },
         });
         log.warn('extension.delivery_failed', {
           deliveryId: delivery.id,
@@ -165,13 +172,14 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
       const isDeleted = delivery.eventType === 'installation.deleted';
       if (!inst && !isDeleted) return skip('uninstalled', '拡張は削除されました');
       if (version.status === 'suspended')
-        return skip('version_suspended', `版 ${version.version} は運営者により停止されています`);
+        return skip('version_suspended', `版${version.version}は運営者により停止されています`);
       // 導入の状態の知らせ（installation.*）は無効の間も送る（拡張が導入の状態を正しく持てるように）。
-      // サイトのイベントは無効の間は送らない
+      // サイトのイベントは、無効の間もサイトのアーカイブ中も送らない
       const isSiteEvent =
         delivery.eventType === 'site.published' || delivery.eventType === 'form.submitted';
       if (inst?.status === 'disabled' && isSiteEvent)
         return skip('disabled', '拡張は無効になっています');
+      if (archived && isSiteEvent) return skip('site_archived', 'サイトはアーカイブ中です');
 
       // 本文（送るときの状態から作る）
       const base = {
@@ -186,7 +194,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
       if (isSiteEvent) {
         const need = delivery.eventType === 'form.submitted' ? 'forms.read' : 'site.read';
         if (!inst!.permissions.includes(need))
-          return skip('permission_revoked', `${need} の権限が許可されていません`);
+          return skip('permission_revoked', `${need}の権限が許可されていません`);
         const built = await withOrg(db, orgId, async (tx) => {
           if (delivery.eventType === 'form.submitted') {
             const [s] = await tx
@@ -274,10 +282,10 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         url = manifest.webhook.url;
         body = JSON.stringify(event);
         headers = {
-          'x-mirai-event': event.type,
-          'x-mirai-delivery': delivery.id,
+          'x-voxigon-event': event.type,
+          'x-voxigon-delivery': delivery.id,
           'idempotency-key': delivery.eventId,
-          'x-mirai-signature': signWebhook(openSecret(ext.secretEnc), body),
+          'x-voxigon-signature': signWebhook(openSecret(ext.secretEnc), body),
         };
       }
 
@@ -289,7 +297,7 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         return fail(
           e?.code ?? 'network',
           `${target}に接続できませんでした：${e?.message ?? String(err)}`,
-          e?.code !== 'webhook_url_invalid',
+          e?.code !== 'webhook_url_invalid' && e?.code !== 'webhook_private',
         );
       }
       if (res.status >= 200 && res.status < 300) {
@@ -302,11 +310,12 @@ export function createExtensionDeliverHandler(opts: { send?: WebhookSender } = {
         return { sent: true, httpStatus: res.status };
       }
       const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
+      const answer = res.body.slice(0, 200);
       return fail(
         'http_error',
-        `${target}が ${res.status} を返しました${res.body ? `：${res.body.slice(0, 200)}` : ''}`,
+        `${target}が${res.status}を返しました${answer ? `：${answer}` : ''}`,
         retryable,
-        res.status,
+        { httpStatus: res.status, ...(answer ? { answer } : {}) },
       );
     },
   };

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import type { Database } from '../db/client';
+import { hideQueryValues } from '../db/query-error';
 import type { Job } from '../db/schema';
 import { log } from '../log';
 import { claimNextJob, completeJob, failJob, heartbeatJob, type JobFailure } from './queue';
@@ -44,6 +45,8 @@ export interface WorkerOptions {
   orgIds?: string[];
   /** 再試行の上限に達して失敗したときに呼ぶ（運営者への知らせ。失敗してもジョブの記録には影響しない） */
   onJobFailed?: (job: Job, failure: JobFailure) => Promise<unknown>;
+  /** An attempt has failed, and another one follows. Errors in it do not matter to the job either */
+  onJobRetry?: (job: Job, failure: JobFailure) => Promise<unknown>;
 }
 
 function toFailure(err: unknown, signal: AbortSignal): JobFailure {
@@ -52,6 +55,8 @@ function toFailure(err: unknown, signal: AbortSignal): JobFailure {
   if (source instanceof JobError) {
     return { message: source.message, code: source.code, retryable: source.retryable };
   }
+  // 記録した理由は、運営者へのメールと画面に出る
+  hideQueryValues(source);
   const message = source instanceof Error ? source.message : String(source);
   // 未分類のエラーは一時障害とみなし、上限回数まで再試行する。
   return { message, code: 'unexpected', retryable: true };
@@ -66,6 +71,7 @@ export class JobWorker {
   private readonly leaseMs: number;
   private readonly orgIds: string[] | undefined;
   private readonly onJobFailed: WorkerOptions['onJobFailed'];
+  private readonly onJobRetry: WorkerOptions['onJobRetry'];
   private running = false;
   private readonly inFlight = new Set<Promise<void>>();
   private wakeUp: (() => void) | null = null;
@@ -79,6 +85,7 @@ export class JobWorker {
     this.leaseMs = opts.leaseMs ?? 30_000;
     this.orgIds = opts.orgIds;
     this.onJobFailed = opts.onJobFailed;
+    this.onJobRetry = opts.onJobRetry;
   }
 
   /** 稼働状況（ワーカーの稼働確認に使う） */
@@ -202,11 +209,12 @@ export class JobWorker {
         return 'lost' as const;
       });
       log.warn('job failed', { ...fields, outcome, code: failure.code, message: failure.message });
-      if (outcome === 'failed' && this.onJobFailed) {
-        await this.onJobFailed(job, failure).catch((e) =>
-          log.error('job failure hook failed', { ...fields, err: String(e) }),
-        );
-      }
+      let hook: WorkerOptions['onJobFailed'];
+      if (outcome === 'failed') hook = this.onJobFailed;
+      if (outcome === 'retry') hook = this.onJobRetry;
+      await hook?.(job, failure).catch((e) =>
+        log.error('job failure hook failed', { ...fields, err: String(e) }),
+      );
     } finally {
       clearTimeout(timeout);
       clearInterval(heartbeat);

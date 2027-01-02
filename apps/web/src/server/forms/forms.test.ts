@@ -1,41 +1,77 @@
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeCrm } from '../../../test/fake-crm';
-import { createOwner } from '../../../test/factories';
+import { createOwner, tokenFrom, uniqueEmail, verifyEmailOf } from '../../../test/factories';
 import { testDb } from '../../../test/db';
 import { editFixtureDoc } from '../ai/fixtures';
 import { openSecret, sealSecret, signToken, verifyToken } from '../crypto/secrets';
 import {
+  assets,
+  assetVersions,
+  auditEvents,
   emailOutbox,
   formDeliveries,
   type Job,
+  jobs,
   formSubmissions,
+  notificationAddresses,
   siteFormSettings,
   siteRevisions,
   sites,
+  users,
 } from '../db/schema';
 import { withOrg } from '../db/tenant';
+import { allHandlers } from '../jobs/handlers';
 import { JobWorker } from '../jobs/worker';
-import { emailSendHandler, setMailDriverForTests } from '../mail';
+import { createEmailSendHandler, setMailDriverForTests } from '../mail';
 import { resetServeCacheForTests, serveSite } from '../publish/serve';
 import { getStorage } from '../storage';
 import type { OrgContext } from '../services/context';
+import { acceptInvitation, inviteMember, removeMember } from '../services/members';
 import {
+  addRecipient,
+  askRecipient,
   deleteSubmission,
   getFormSettings,
   listSubmissions,
+  removeRecipient,
   retryDelivery,
   rotateWebhookSecret,
   setWebhookPaused,
   updateFormSettings,
 } from '../services/forms';
-import { deleteAsset, uploadAsset } from '../services/assets';
-import { checkDraftForPublish, requestPublish } from '../services/publications';
+import {
+  deleteAsset,
+  deleteVersions,
+  getAsset,
+  replaceAsset,
+  uploadAsset,
+} from '../services/assets';
+import {
+  checkDraftForPublish,
+  listPublications,
+  requestPublish,
+  restorePublication,
+} from '../services/publications';
 import { createPublishHandler } from '../services/publish-build';
 import { getInsights } from '../services/insights';
-import { createSite, getDraft } from '../services/sites';
-import { createFormDeliverHandler, DOCUMENT_TOKEN, webhookSignature } from './deliver';
+import { applyEdit, createSite, getDraft, updateSite } from '../services/sites';
+import { disableAccount, enableAccount } from '../services/suspension';
+import {
+  addressLink,
+  answerAddress,
+  ASKS_PER_ADDRESS,
+  ASKS_PER_DAY,
+  openAddress,
+} from './addresses';
+import {
+  createFormDeliverHandler,
+  DOCUMENT_TOKEN,
+  webhookSignature,
+  type DocumentToken,
+} from './deliver';
+import { formPage } from './submit';
 import { isPrivateAddress, webhookUrlProblem } from './webhook';
 
 const { db, close } = testDb();
@@ -77,10 +113,22 @@ const deps = () => ({
   now: Date.now,
 });
 
-async function get(path: string, h = host) {
+async function get(path: string, h = host, headers: Record<string, string> = {}) {
   resetServeCacheForTests();
-  const res = await serveSite(new Request(`http://${h}${path}`), h, path, deps());
+  const req = new Request(`http://${h}${path}`, { headers });
+  const res = await serveSite(req, h, path.split('?')[0]!, deps());
   return res;
+}
+/** A page that the server writes itself, opened with a browser in this language */
+async function notice(path: string, browser?: string) {
+  const res = await get(path, host, browser ? { 'accept-language': browser } : {});
+  const html = await res.text();
+  return [
+    res.status,
+    /<html lang="(\w+)"/.exec(html)![1],
+    /<h1>(.*?)<\/h1><p>(.*?)<\/p>/.exec(html)!.slice(1).join(' / '),
+    />([^<]+)<\/a>/.exec(html)![1],
+  ];
 }
 
 /** 公開ページのフォームから送る（訪問者ごとに IP を変えて、回数制限を試験ごとに分ける） */
@@ -101,8 +149,9 @@ async function submit(
   return serveSite(req, host, path, deps());
 }
 
-async function seedDoc() {
+async function seedDoc(edit: (doc: ReturnType<typeof editFixtureDoc>) => void = () => undefined) {
   const doc = editFixtureDoc();
+  edit(doc);
   await withOrg(db, owner.ctx.orgId, async (tx) => {
     const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
     const number = site!.draftRevisionNumber + 1;
@@ -143,6 +192,21 @@ async function runJobs(types: string[], send?: Parameters<typeof createFormDeliv
   }
 }
 
+/** Changes the draft, without publishing it */
+async function editForm(op: 'inquiry' | 'remove') {
+  const { document, revision } = await getDraft(owner.ctx, siteId);
+  const page = document.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+  const at = { pageId: page.id, sectionId: FORM };
+  await applyEdit(owner.ctx, siteId, {
+    baseRevisionId: revision.id,
+    ops: [
+      op === 'remove'
+        ? { op: 'remove_section', ...at }
+        : { op: 'update_section', ...at, changes: { props: { purpose: op } } },
+    ],
+  });
+}
+
 async function publishDraft() {
   const draft = await getDraft(owner.ctx, siteId);
   await requestPublish(owner.ctx, siteId, {
@@ -176,12 +240,31 @@ async function uploadPdf(name = '製品カタログ.pdf') {
   return up.asset.id;
 }
 
+/** Saves the settings; the owners of the addresses agree */
 async function configure(opts: { emails?: string[]; webhook?: boolean; document?: string } = {}) {
-  return updateFormSettings(owner.ctx, siteId, {
+  const saved = await updateFormSettings(owner.ctx, siteId, {
     notifyEmails: opts.emails ?? [],
-    webhookUrl: opts.webhook ? `${crm.url}/hooks/mirai` : null,
+    webhookUrl: opts.webhook ? `${crm.url}/hooks/voxigon` : null,
     documents: opts.document ? { [FORM]: opts.document } : {},
   });
+  for (const r of saved.settings.recipients)
+    if (r.state === 'waiting') await answerAddress(db, tokenOf(r.id), true, 'ja');
+  return saved;
+}
+
+/** What the link in the mails to an address carries */
+const tokenOf = (addressId: string, orgId = owner.ctx.orgId) =>
+  new URL(addressLink(orgId, addressId)).searchParams.get('token')!;
+/** With another signature for certain. The last letter of one also holds bits that do not count. */
+const forged = (token: string) =>
+  token.replace(/\.(.)/, (_, first: string) => (first === 'A' ? '.B' : '.A'));
+
+async function mailsTo(email: string, kind: string) {
+  return db
+    .select()
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.toAddress, email), eq(emailOutbox.kind, kind)))
+    .orderBy(desc(emailOutbox.createdAt));
 }
 
 const visitor = (n = 1) => ({ name: `山田 ${n}`, email: `visitor${n}@example.com` });
@@ -257,6 +340,31 @@ describe('公開ページのフォームの受付', () => {
     expect(row!.fields.map((f) => f.name)).toEqual(['name', 'email']);
   });
 
+  it('DB に保存できない文字（NUL）は除いて受け付け、大きすぎる送信は読み切らずに断る', async () => {
+    const res = await submit({ ...visitor(5), name: '山田\u0000 5' });
+    expect(res.status).toBe(303);
+    expect((await submissions())[0]!.fields[0]).toMatchObject({ name: 'name', value: '山田 5' });
+
+    let sent = 0;
+    const path = `/_m/f/${FORM}`;
+    const endless = new Request(`http://${host}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      // content-length がない（分割して送る）
+      body: new ReadableStream({
+        pull(c) {
+          sent += 1;
+          if (sent > 200) c.close();
+          else c.enqueue(new Uint8Array(16 * 1024).fill(97));
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    expect((await serveSite(endless, host, path, deps())).status).toBe(400);
+    expect(sent).toBeLessThan(20);
+    expect(await submissions()).toHaveLength(1);
+  });
+
   it('人に見えない確認欄が埋まった送信（自動送信）は登録せず、同じ応答を返す', async () => {
     const res = await submit({ ...visitor(4), _hp: 'http://spam.example' });
     expect(res.status).toBe(303);
@@ -307,11 +415,11 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     // CRM
     expect(crm.requests).toHaveLength(1);
     const req = crm.requests[0]!;
-    expect(req.path).toBe('/hooks/mirai');
+    expect(req.path).toBe('/hooks/voxigon');
     const [sub] = await submissions();
     expect(req.headers['idempotency-key']).toBe(sub!.id);
-    expect(req.headers['x-mirai-event']).toBe('form.submitted');
-    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-mirai-signature'] ?? '');
+    expect(req.headers['x-voxigon-event']).toBe('form.submitted');
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-voxigon-signature'] ?? '');
     expect(m).not.toBeNull();
     expect(m![2]).toBe(webhookSignature(webhookSecret!, Number(m![1]), req.body));
     const payload = JSON.parse(req.body);
@@ -322,7 +430,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       fields: { name: '山田 10', email: 'visitor10@example.com' },
     });
 
-    // 通知メールと資料のメール
+    // 通知メールと資料のメール。通知への返信は、送信した人に届く
     const mails = await db
       .select()
       .from(emailOutbox)
@@ -335,6 +443,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       'support@example.co.jp',
     ]);
     expect(notify[0]!.bodyText).toContain('お名前：山田 10');
+    expect(notify[0]!.replyTo).toBe('visitor10@example.com');
     const docMail = mails.find((x) => x.kind === 'form_document');
     expect(docMail?.toAddress).toBe('visitor10@example.com');
     const link = /http:\/\/[^\s]+\/_m\/d\/([A-Za-z0-9_.-]+)/.exec(docMail!.bodyText);
@@ -346,6 +455,14 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect(dl.headers.get('content-type')).toBe('application/pdf');
     expect(dl.headers.get('content-disposition')).toContain('attachment');
     expect(Buffer.from(await dl.arrayBuffer()).equals(PDF)).toBe(true);
+    // The mail is not sent any more once its link has run out
+    const [mailJob] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.idempotencyKey, `email:${docMail!.id}`));
+    expect(Date.parse(String(mailJob!.payload.until))).toBe(
+      verifyToken<DocumentToken>(DOCUMENT_TOKEN, link![1]!)!.e * 1000,
+    );
 
     // 一覧：配送ごとの状態
     const list = await listSubmissions(owner.ctx, siteId);
@@ -380,7 +497,8 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
       e: Math.floor(Date.now() / 1000) - 1,
     });
     expect((await get(`/_m/d/${expired}`)).status).toBe(410);
-    expect((await get(`/_m/d/${valid.slice(0, -2)}xx`)).status).toBe(404);
+    expect((await get(`/_m/d/${forged(valid)}`)).status).toBe(404);
+    expect((await get('/_m/d/%zz')).status).toBe(404);
     const otherPurpose = signToken('share', { s: sub!.id, a: docId, v: 1, e: 9e9 });
     expect((await get(`/_m/d/${otherPurpose}`)).status).toBe(404);
 
@@ -394,6 +512,8 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     expect((await get(`/_m/d/${valid}`, otherHost)).status).toBe(404);
     siteId = prevSite;
 
+    // A form that sends it holds it. The links that it has sent do not
+    await configure();
     await deleteAsset(owner.ctx, docId);
     expect((await get(`/_m/d/${valid}`)).status).toBe(404);
   });
@@ -495,7 +615,7 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
     const outboxIds = (await deliveries()).map((d) => d.outboxId!);
     expect(outboxIds).toHaveLength(2);
     const sendJob = (outboxId: string, attempts: number) =>
-      emailSendHandler.run({
+      createEmailSendHandler().run({
         db,
         job: {
           id: randomUUID(),
@@ -513,33 +633,56 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
         .where(eq(emailOutbox.id, id))
         .then((r) => r[0]!);
 
+    const unreachable = 'connect ECONNREFUSED 192.0.2.25:587';
     setMailDriverForTests({
       simulated: false,
-      async send() {
-        throw new Error('connect ECONNREFUSED 192.0.2.25:587');
+      async send(mail) {
+        if (mail.to === 'sales@example.co.jp') throw new Error(unreachable);
+        // What the library reports when the server does not know the address
+        throw Object.assign(new Error(`all recipients were rejected: 550 5.1.1 (${unreachable})`), {
+          command: 'RCPT TO',
+          responseCode: 550,
+        });
       },
     });
+    const outboxOf = async (channel: string) =>
+      (await deliveries()).find((d) => d.channel === channel)!.outboxId!;
+    const [notify, document] = [await outboxOf('notify_email'), await outboxOf('document_email')];
     try {
-      for (const id of outboxIds) {
-        await expect(sendJob(id, 1)).rejects.toThrow('ECONNREFUSED');
-        // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
-        expect(await outbox(id)).toMatchObject({
-          status: 'pending',
-          error: expect.stringContaining('ECONNREFUSED'),
-        });
-        await expect(sendJob(id, 5)).rejects.toThrow('ECONNREFUSED');
-        expect((await outbox(id)).status).toBe('failed');
-      }
+      await expect(sendJob(notify, 1)).rejects.toThrow('ECONNREFUSED');
+      // 途中の失敗は理由を残して送信待ちのまま（ジョブが送り直す）
+      expect(await outbox(notify)).toMatchObject({
+        status: 'pending',
+        error: expect.stringContaining('ECONNREFUSED'),
+      });
+      // It waits: neither arrived nor failed, and nobody has to send it again
+      const [waiting] = (
+        await listSubmissions(owner.ctx, siteId)
+      ).submissions[0]!.deliveries.filter((d) => d.channel === 'notify_email');
+      expect(waiting).toMatchObject({
+        mail: { status: 'pending', simulated: false, problem: null },
+        canRetry: false,
+      });
+      await expect(retryDelivery(owner.ctx, siteId, waiting!.id)).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(sendJob(notify, 5)).rejects.toThrow('ECONNREFUSED');
+      expect((await outbox(notify)).status).toBe('failed');
+      // An address that does not exist is not tried again
+      await expect(sendJob(document, 1)).rejects.toThrow('ECONNREFUSED');
+      expect((await outbox(document)).status).toBe('failed');
     } finally {
       setMailDriverForTests(null);
     }
 
     const list = await listSubmissions(owner.ctx, siteId);
     const shown = list.submissions[0]!.deliveries;
-    expect(shown.map((d) => [d.channel, d.mail?.status, d.canRetry]).sort()).toEqual([
-      ['document_email', 'failed', true],
-      ['notify_email', 'failed', true],
+    expect(shown.map((d) => [d.channel, d.mail, d.canRetry]).sort()).toEqual([
+      ['document_email', { status: 'failed', simulated: false, problem: 'refused' }, true],
+      ['notify_email', { status: 'failed', simulated: false, problem: 'unsent' }, true],
     ]);
+    // The words of the mail system name our own servers
+    expect(JSON.stringify(list)).not.toContain('192.0.2.25');
     // 成果画面の「到達」は実際の送信の結果で数える
     let insights = await getInsights(owner.ctx, siteId, 7);
     expect(insights.forms.deliveries).toMatchObject({ total: 2, sent: 0, failed: 2, waiting: 0 });
@@ -562,12 +705,285 @@ describe('受信の配送（通知メール・CRM・資料）', () => {
   });
 });
 
+describe('a document that is gone although a form is to send it', () => {
+  /** Nobody can delete it while the form is there. It may have been deleted before that rule, or before the form came back */
+  const lose = (assetId: string, what: 'the asset' | 'the version') =>
+    withOrg(db, owner.ctx.orgId, (tx) =>
+      what === 'the asset'
+        ? tx.update(assets).set({ deletedAt: new Date() }).where(eq(assets.id, assetId))
+        : tx
+            .update(assetVersions)
+            .set({ deletedAt: new Date() })
+            .where(eq(assetVersions.assetId, assetId)),
+    );
+
+  it.each(['the asset', 'the version'] as const)(
+    'is not promised to anybody, and can be sent later (%s)',
+    async (what) => {
+      const docId = await uploadPdf();
+      await configure({ document: docId });
+      const email = uniqueEmail('visitor');
+      await submit({ name: 'Visitor', email });
+      await lose(docId, what);
+      await runJobs(['form.deliver']);
+      expect(await mailsTo(email, 'form_document')).toEqual([]);
+      const received = async () =>
+        (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+      const [delivery] = await received();
+      expect(delivery).toMatchObject({
+        channel: 'document_email',
+        status: 'failed',
+        lastError: { code: 'document_missing' },
+        sentAt: null,
+        canRetry: true,
+      });
+      const [document] = (await getFormSettings(owner.ctx, siteId)).documents;
+      expect(document).toMatchObject({ assetId: docId, missing: true });
+
+      await configure({ document: await uploadPdf('new.pdf') });
+      await retryDelivery(owner.ctx, siteId, delivery!.id);
+      await runJobs(['form.deliver']);
+      expect(await received()).toMatchObject([{ status: 'sent', lastError: null }]);
+      const [mail] = await mailsTo(email, 'form_document');
+      const link = /\/_m\/d\/\S+/.exec(mail!.bodyText)![0];
+      expect((await get(link)).status).toBe(200);
+    },
+  );
+
+  it.each(['the asset', 'the version'] as const)(
+    'is named before the site is published (%s)',
+    async (what) => {
+      const docId = await uploadPdf();
+      await configure({ document: docId });
+      const codes = async () =>
+        (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+      expect(await codes()).not.toContain('form_document_missing');
+      await lose(docId, what);
+      expect(await codes()).toContain('form_document_missing');
+    },
+  );
+
+  it('does not keep the documents of the other forms from being chosen', async () => {
+    const OTHER = 'sec_form000002';
+    await seedDoc((doc) => {
+      const { sections } = doc.pages.find((p) => p.sections.some((s) => s.id === FORM))!;
+      const form = JSON.stringify(sections.find((s) => s.id === FORM));
+      // The fields have IDs of their own
+      sections.push(JSON.parse(form.replaceAll('000001', '000002')));
+    });
+    /** Like the page, which names the documents of the other forms too: a form that is not named sends nothing */
+    const choose = async (sectionId: string, assetId: string | null) => {
+      const { documents } = await getFormSettings(owner.ctx, siteId);
+      const chosen = Object.fromEntries(documents.map((d) => [d.sectionId, d.assetId]));
+      if (assetId) chosen[sectionId] = assetId;
+      else delete chosen[sectionId];
+      const { settings } = await updateFormSettings(owner.ctx, siteId, { documents: chosen });
+      return Object.fromEntries(
+        settings.documents.map((d) => [d.sectionId, d.missing ? 'missing' : d.assetId]),
+      );
+    };
+    const [first, second, next] = [await uploadPdf(), await uploadPdf(), await uploadPdf()];
+    await choose(FORM, first);
+    await choose(OTHER, second);
+
+    await lose(first, 'the asset');
+    expect(await choose(OTHER, next)).toEqual({ [FORM]: 'missing', [OTHER]: next });
+    await lose(next, 'the asset');
+    expect(await choose(OTHER, null)).toEqual({ [FORM]: 'missing' });
+    // A file that is not there cannot be chosen anew
+    await expect(choose(OTHER, next)).rejects.toMatchObject({ code: 'not_found' });
+    expect(await choose(OTHER, second)).toEqual({ [FORM]: 'missing', [OTHER]: second });
+    expect(await choose(FORM, second)).toEqual({ [FORM]: second, [OTHER]: second });
+  });
+
+  it('is replaced by the current version if only the version is gone and the file is chosen again', async () => {
+    const docId = await uploadPdf();
+    await configure({ document: docId });
+    await replaceAsset(owner.ctx, docId, { bytes: PDF, filename: 'new.pdf' });
+    const again = async () => (await configure({ document: docId })).settings.documents;
+    // Somebody who changes something else does not send the new version by that
+    expect(await again()).toMatchObject([{ version: 1, latestVersion: 2, missing: false }]);
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx
+        .update(assetVersions)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(assetVersions.assetId, docId), eq(assetVersions.version, 1))),
+    );
+    expect((await getFormSettings(owner.ctx, siteId)).documents).toMatchObject([
+      { version: 1, missing: true },
+    ]);
+    expect(await again()).toMatchObject([{ version: 2, latestVersion: null, missing: false }]);
+  });
+
+  it('cannot come about while the form is online, even if the draft has lost it', async () => {
+    const docId = await uploadPdf();
+    await configure({ document: docId });
+    await editForm('inquiry');
+    expect((await getAsset(owner.ctx, docId)).usage).toMatchObject([
+      { siteId, location: '公開中のフォームで送る資料', form: '資料請求', version: 1 },
+    ]);
+    await expect(deleteAsset(owner.ctx, docId)).rejects.toMatchObject({ code: 'asset_in_form' });
+    await publishDraft();
+    await deleteAsset(owner.ctx, docId);
+  });
+});
+
+describe('a form that is online and not in the draft any more', () => {
+  const live = async () =>
+    (await listPublications(owner.ctx, siteId)).publications.find((p) => p.live)!;
+  const goBackTo = async (publicationId: string) =>
+    (await restorePublication(owner.ctx, siteId, { publicationId, requestId: randomUUID() }))
+      .publication;
+  const missing = (p: { checks: { code: string; message: string }[] }) =>
+    p.checks.filter((c) => c.code === 'form_document_missing').map((c) => c.message);
+  const save = async (documents: Record<string, string | null>) =>
+    (await updateFormSettings(owner.ctx, siteId, { documents })).settings;
+
+  it('says so when its document was deleted before somebody went back to it, and can be given another one', async () => {
+    const deleted = await uploadPdf();
+    await configure({ document: deleted });
+    await publishDraft();
+    const before = await live();
+    expect(missing(before)).toEqual([]);
+    await editForm('remove');
+    await publishDraft();
+    await deleteAsset(owner.ctx, deleted);
+
+    const NO_DOCUMENT = [
+      '「資料請求｜ヒカリ照明（架空）」の資料請求フォームで送る資料がありません。申込は受け付けますが、資料は自動で送りません',
+    ];
+    expect(missing(await goBackTo(before.id))).toEqual(NO_DOCUMENT);
+    expect(missing(await live())).toEqual(NO_DOCUMENT);
+    const email = uniqueEmail('visitor');
+    await submit({ name: 'Visitor', email });
+    await runJobs(['form.deliver']);
+    const received = async () =>
+      (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+    const [delivery] = await received();
+    expect(delivery).toMatchObject({ status: 'failed', lastError: { code: 'document_missing' } });
+
+    const settings = await getFormSettings(owner.ctx, siteId);
+    expect(settings.forms).toEqual([
+      expect.objectContaining({
+        sectionId: FORM,
+        heading: '資料請求',
+        pageTitle: '資料請求｜ヒカリ照明（架空）',
+        purpose: 'document_request',
+        hasRequiredEmail: true,
+        onlineOnly: true,
+      }),
+    ]);
+    expect(settings.documents).toMatchObject([{ sectionId: FORM, missing: true }]);
+
+    const next = await uploadPdf('new.pdf');
+    expect((await save({ [FORM]: next })).documents).toMatchObject([
+      { sectionId: FORM, assetId: next, missing: false },
+    ]);
+    expect(missing(await live())).toEqual([]);
+    await expect(deleteAsset(owner.ctx, next)).rejects.toMatchObject({ code: 'asset_in_form' });
+    await retryDelivery(owner.ctx, siteId, delivery!.id);
+    await runJobs(['form.deliver']);
+    expect(await received()).toMatchObject([{ status: 'sent' }]);
+  });
+
+  it('is not said to lack a document that somebody has chosen since', async () => {
+    const before = await live();
+    expect(missing(before)).toHaveLength(1);
+    await configure({ document: await uploadPdf() });
+    await editForm('remove');
+    await publishDraft();
+    expect(missing(await goBackTo(before.id))).toEqual([]);
+    expect(missing(await live())).toEqual([]);
+  });
+
+  it('goes on sending its document until somebody turns that off', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    await publishDraft();
+    await editForm('remove');
+    // Whoever does not know about it does not name it
+    expect((await save({})).documents).toMatchObject([{ assetId: document }]);
+    await updateSite(owner.ctx, siteId, { archived: true });
+    expect((await save({ [FORM]: null })).documents).toEqual([]);
+    await deleteAsset(owner.ctx, document);
+    await updateSite(owner.ctx, siteId, { archived: false });
+
+    // Once it is not online either, there is nothing to choose a document for
+    await publishDraft();
+    expect((await getFormSettings(owner.ctx, siteId)).forms).toEqual([]);
+    await expect(save({ [FORM]: await uploadPdf() })).rejects.toMatchObject({
+      code: 'form_not_found',
+    });
+  });
+
+  it('can have become another form in the draft, whose document does not keep others from being chosen', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    const forms = async () =>
+      (await getFormSettings(owner.ctx, siteId)).forms.map((f) => [f.purpose, !!f.onlineOnly]);
+    expect(await forms()).toEqual([['document_request', false]]);
+    await editForm('inquiry');
+    expect(await forms()).toEqual([
+      ['inquiry', false],
+      ['document_request', true],
+    ]);
+    const next = await uploadPdf();
+    expect((await save({ [FORM]: next })).documents).toMatchObject([{ assetId: next }]);
+    await publishDraft();
+    expect(await forms()).toEqual([['inquiry', false]]);
+    // The page may still name it
+    expect((await save({ [FORM]: next })).documents).toMatchObject([{ assetId: next }]);
+    await expect(save({ [FORM]: document })).rejects.toMatchObject({ code: 'form_not_found' });
+  });
+});
+
+describe('受信一覧の続き', () => {
+  it('同じミリ秒に届いた受信も、続きの表示で抜けない', async () => {
+    const values = [456, 457, 458].map((micros) => ({
+      orgId: owner.ctx.orgId,
+      siteId,
+      sectionId: FORM,
+      pageSlug: '',
+      formHeading: '-',
+      purpose: 'inquiry' as const,
+      fields: [],
+      dedupeKey: String(micros),
+      createdAt: sql`${`2026-01-01T00:00:00.123${micros}Z`}::timestamptz`,
+    }));
+    const saved = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.insert(formSubmissions).values(values).returning({ id: formSubmissions.id }),
+    );
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const page = await listSubmissions(owner.ctx, siteId, { limit: 1, before });
+      seen.push(...page.submissions.map((s) => s.id));
+      before = page.nextBefore;
+    } while (before && seen.length < 10);
+    expect(seen).toEqual(saved.map((s) => s.id).reverse());
+    await expect(listSubmissions(owner.ctx, siteId, { before: 'きのう' })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
+
 describe('受信設定と公開前検査', () => {
   it('通知先・資料がないことを公開前検査で知らせ、設定すると消える', async () => {
     let checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
     expect(checks).toContain('form_no_notification');
     expect(checks).toContain('form_document_missing');
     expect(checks).not.toContain('form_not_connected');
+
+    // 持ち主の承諾を待っている宛先だけのときは、そう知らせる
+    const { settings } = await updateFormSettings(owner.ctx, siteId, {
+      notifyEmails: [uniqueEmail('desk')],
+    });
+    checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+    expect(checks).toContain('form_notification_waiting');
+    expect(checks).not.toContain('form_no_notification');
+    await answerAddress(db, tokenOf(settings.recipients[0]!.id), true, 'ja');
+    checks = (await checkDraftForPublish(owner.ctx, siteId)).checks.map((c) => c.code);
+    expect(checks).not.toContain('form_notification_waiting');
 
     const docId = await uploadPdf();
     await configure({ emails: ['sales@example.co.jp'], document: docId });
@@ -632,7 +1048,7 @@ describe('受信設定と公開前検査', () => {
     await submit(visitor(60));
     await runJobs(['form.deliver']);
     const req = crm.requests[0]!;
-    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-mirai-signature']!);
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers['x-voxigon-signature']!);
     expect(m![2]).toBe(webhookSignature(rotated.webhookSecret, Number(m![1]), req.body));
 
     // 連携を外すと鍵も消える
@@ -664,6 +1080,650 @@ describe('受信設定と公開前検査', () => {
 
     await deleteSubmission(owner.ctx, siteId, sub!.id);
     expect(await submissions()).toHaveLength(0);
+  });
+
+  it('deletes the mails about a message together with it', async () => {
+    await configure({ emails: ['sales@example.co.jp'], document: await uploadPdf() });
+    await submit(visitor(71));
+    await runJobs(['form.deliver']);
+    const ids = (await deliveries()).map((d) => d.outboxId!);
+    const kept = await db
+      .select()
+      .from(emailOutbox)
+      .where(sql`${emailOutbox.id} = any(${`{${ids.join(',')}}`}::uuid[])`);
+    expect(kept).toHaveLength(2);
+    const [sub] = await submissions();
+    await deleteSubmission(owner.ctx, siteId, sub!.id);
+    const left = await db
+      .select()
+      .from(emailOutbox)
+      .where(sql`${emailOutbox.id} = any(${`{${ids.join(',')}}`}::uuid[])`);
+    expect(left).toEqual([]);
+  });
+
+  it('leaves out of a save what it does not mention', async () => {
+    const docId = await uploadPdf();
+    await configure({ emails: ['sales@example.co.jp'], webhook: true, document: docId });
+    const { settings } = await updateFormSettings(owner.ctx, siteId, {
+      notifyEmails: ['support@example.co.jp'],
+    });
+    expect(settings.notifyEmails).toEqual(['support@example.co.jp']);
+    expect(settings.webhook).toMatchObject({ hasSecret: true });
+    expect(settings.documents).toMatchObject([{ sectionId: FORM, assetId: docId }]);
+    const off = await updateFormSettings(owner.ctx, siteId, { webhookUrl: null });
+    expect(off.settings).toMatchObject({
+      notifyEmails: ['support@example.co.jp'],
+      webhook: null,
+      documents: [{ assetId: docId }],
+    });
+    const none = await updateFormSettings(owner.ctx, siteId, { documents: {} });
+    expect(none.settings.documents).toEqual([]);
+  });
+});
+
+describe('addresses that are told about messages', () => {
+  /** Adds an address through the screen of the settings */
+  const add = async (email: string, ctx: OrgContext = owner.ctx, site = siteId) =>
+    (await addRecipient(ctx, site, { email }, 'ja')).recipients.find((r) => r.email === email)!;
+  const stateOf = async (email: string) =>
+    (await getFormSettings(owner.ctx, siteId)).recipients.find((r) => r.email === email)?.state;
+  /** Messages for an address that are being kept back. They came in one a minute */
+  const keepBack = (count: number, email: string, ctx: OrgContext = owner.ctx, site = siteId) =>
+    withOrg(db, ctx.orgId, async (tx) => {
+      const times = Array.from({ length: count }, (_, i) => new Date(Date.UTC(2026, 0, 1, 0, i)));
+      const subs = await tx
+        .insert(formSubmissions)
+        .values(
+          times.map((createdAt) => ({
+            orgId: ctx.orgId,
+            siteId: site,
+            sectionId: FORM,
+            pageSlug: '',
+            formHeading: '-',
+            purpose: 'inquiry',
+            fields: [],
+            dedupeKey: randomUUID(),
+            createdAt,
+          })),
+        )
+        .returning();
+      const rows = await tx
+        .insert(formDeliveries)
+        .values(
+          subs.map(({ id, createdAt }) => ({
+            orgId: ctx.orgId,
+            siteId: site,
+            submissionId: id,
+            channel: 'notify_email' as const,
+            target: email,
+            status: 'paused' as const,
+            createdAt,
+          })),
+        )
+        .returning({ id: formDeliveries.id });
+      return rows.map((r) => r.id);
+    });
+  const statuses = async () =>
+    (await deliveries())
+      .filter((d) => d.channel === 'notify_email')
+      .map((d) => [d.status, d.lastError?.code ?? null]);
+
+  /** The mail job as the worker has it. Returns what became of the job, and who got something */
+  async function runMail(outboxId: string) {
+    const [job] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.idempotencyKey, `email:${outboxId}`));
+    const mailJob = allHandlers().find((h) => h.type === 'email.send')!;
+    const sent: string[] = [];
+    setMailDriverForTests({ simulated: false, send: async (mail) => void sent.push(mail.to) });
+    try {
+      const signal = new AbortController().signal;
+      return { result: await mailJob.run({ db, job: { ...job!, attempts: 2 }, signal }), sent };
+    } finally {
+      setMailDriverForTests(null);
+    }
+  }
+
+  it('get nothing until their owners agree, and then what was kept back', async () => {
+    const email = uniqueEmail('desk');
+    const added = await add(email);
+    expect(added).toMatchObject({ email, state: 'waiting', canAsk: false });
+    expect(added.askedAt).not.toBeNull();
+
+    // The question names the organization and holds nothing else
+    const [question, ...more] = await mailsTo(email, 'notify_address');
+    expect(more).toEqual([]);
+    expect(question!.subject).toBe('フォームの受信（試験）のフォームの通知を受け取りますか');
+    const token = /notifications\?token=(\S+)/.exec(question!.bodyText)![1]!;
+
+    await submit(visitor(300));
+    await submit(visitor(301));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['paused', 'address_waiting'],
+      ['paused', 'address_waiting'],
+    ]);
+    expect(await mailsTo(email, 'form_notify')).toEqual([]);
+    // This is not a stopped connection to a CRM
+    expect((await getFormSettings(owner.ctx, siteId)).pausedDeliveries).toBe(0);
+
+    // Saving the same address once more does not send a second question
+    await updateFormSettings(owner.ctx, siteId, { notifyEmails: [email] });
+    expect(await mailsTo(email, 'notify_address')).toHaveLength(1);
+
+    // Mail programs open links by themselves, so looking at the page must not count as an answer
+    expect(await openAddress(db, token)).toEqual({
+      email,
+      orgName: 'フォームの受信（試験）',
+      receives: false,
+      asked: true,
+    });
+    expect(await stateOf(email)).toBe('waiting');
+
+    expect(await answerAddress(db, token, true, 'ko')).toMatchObject({ receives: true });
+    expect(await stateOf(email)).toBe('accepted');
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['sent', null],
+      ['sent', null],
+    ]);
+    const mails = await mailsTo(email, 'form_notify');
+    expect(mails).toHaveLength(2);
+    const mail = mails.find((m) => m.bodyText.includes('visitor300@example.com'))!;
+    // In the language in which its owner answered
+    expect(mail.subject).toMatch(/^\[フォームの確認\] 자료 요청이 들어왔습니다: /);
+    expect(mail.bodyText).toContain('페이지 언어: 일본어');
+    expect(mail.replyTo).toBe('visitor300@example.com');
+    // A way to stop the mails, but no way into the app for somebody who is not a member
+    expect(mail.bodyText).toContain(`알림 그만 받기: ${addressLink(owner.ctx.orgId, added.id)}`);
+    expect(mail.bodyText).not.toContain('/app/');
+
+    const audit = await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.select().from(auditEvents).where(eq(auditEvents.targetId, added.id)),
+    );
+    expect(audit.map((a) => [a.action, a.actorUserId])).toEqual([['forms.address_accepted', null]]);
+  });
+
+  it('are left alone after their owners said no, also when somebody adds them again', async () => {
+    const email = uniqueEmail('no');
+    const { id } = await add(email);
+    await submit(visitor(310));
+    await runJobs(['form.deliver']);
+    expect(await answerAddress(db, tokenOf(id), false, 'en')).toMatchObject({
+      receives: false,
+      asked: false,
+    });
+    expect(await statuses()).toEqual([['skipped', 'address_declined']]);
+    await submit(visitor(311));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['skipped', 'address_declined'],
+      ['skipped', 'address_declined'],
+    ]);
+
+    expect((await askRecipient(owner.ctx, siteId, id, 'ja')).recipients[0]).toMatchObject({
+      state: 'declined',
+      canAsk: false,
+    });
+    await removeRecipient(owner.ctx, siteId, id);
+    expect(await add(email)).toMatchObject({ id, state: 'declined' });
+    expect(await mailsTo(email, 'notify_address')).toHaveLength(1);
+    expect(await mailsTo(email, 'form_notify')).toEqual([]);
+
+    // Its owner can still change that, with the same link
+    expect(await answerAddress(db, tokenOf(id), true, 'en')).toMatchObject({ receives: true });
+    await submit(visitor(312));
+    await runJobs(['form.deliver']);
+    expect(await mailsTo(email, 'form_notify')).toHaveLength(1);
+  });
+
+  it('need no question if they belong to members, who are written to in their language', async () => {
+    const [me] = await db.select().from(users).where(eq(users.id, owner.user.id));
+    await db.update(users).set({ uiLocale: 'en' }).where(eq(users.id, me!.id));
+    const added = await add(me!.email);
+    expect(added).toMatchObject({ state: 'member', askedAt: null, canAsk: false });
+    expect(await mailsTo(me!.email, 'notify_address')).toEqual([]);
+    await submit(visitor(320));
+    await runJobs(['form.deliver']);
+    const [mail] = await mailsTo(me!.email, 'form_notify');
+    expect(mail!.subject).toMatch(/^\[フォームの確認\] New document request: /);
+    expect(mail!.bodyText).toContain('Reply to this email to answer visitor320@example.com.');
+    expect(mail!.bodyText).toContain(`/app/${owner.org.slug}/sites/${siteId}/forms`);
+    // Members can stop the mails too
+    expect(await answerAddress(db, tokenOf(added.id), false, 'en')).toMatchObject({
+      receives: false,
+      asked: false,
+    });
+    expect(await stateOf(me!.email)).toBe('declined');
+    await answerAddress(db, tokenOf(added.id), true, 'en');
+    await db.update(users).set({ uiLocale: null }).where(eq(users.id, me!.id));
+  });
+
+  it('of people who join get what was kept back, and nothing more once they have left', async () => {
+    const colleague = await createOwner(db, { email: uniqueEmail('colleague') });
+    const email = colleague.user.email;
+    expect(await add(email)).toMatchObject({ state: 'waiting' });
+    await submit(visitor(330));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+    await inviteMember(owner.ctx, { email, role: 'editor' });
+    const [invitation] = await mailsTo(email, 'invitation');
+    await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+    expect(await stateOf(email)).toBe('member');
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([['sent', null]]);
+
+    // Even with their own yes: it was given as a member
+    const { recipients } = await getFormSettings(owner.ctx, siteId);
+    await answerAddress(db, tokenOf(recipients[0]!.id), true, 'ja');
+    expect(await stateOf(email)).toBe('accepted');
+    await removeMember(owner.ctx, colleague.user.id);
+    expect((await getFormSettings(owner.ctx, siteId)).recipients[0]).toMatchObject({
+      state: 'waiting',
+      askedAt: null,
+      canAsk: true,
+    });
+    await submit(visitor(331));
+    await runJobs(['form.deliver']);
+    expect(await mailsTo(email, 'form_notify')).toHaveLength(1);
+  });
+
+  it('of a member whose account is stopped wait, and get everything once the stop is lifted', async () => {
+    const colleague = await createOwner(db, { email: uniqueEmail('stopped') });
+    const email = colleague.user.email;
+    await inviteMember(owner.ctx, { email, role: 'editor' });
+    const [invitation] = await mailsTo(email, 'invitation');
+    await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+    expect(await add(email)).toMatchObject({ state: 'member' });
+
+    // One mail is waiting for the mail service when the stop comes, the other message comes in during the stop
+    await submit(visitor(335));
+    await runJobs(['form.deliver']);
+    const [first] = await deliveries();
+    const byOperator = { db, user: null };
+    await disableAccount(byOperator, email, 'Phishing');
+    await runMail(first!.outboxId!);
+    await submit(visitor(336));
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['paused', 'address_waiting'],
+      ['paused', 'address_waiting'],
+    ]);
+
+    await enableAccount(byOperator, email);
+    await runJobs(['form.deliver']);
+    expect(await statuses()).toEqual([
+      ['sent', null],
+      ['sent', null],
+    ]);
+    const texts = (await mailsTo(email, 'form_notify')).map((m) => m.bodyText).join();
+    expect(texts).toContain('visitor335@example.com');
+    expect(texts).toContain('visitor336@example.com');
+  });
+
+  it('of members count from the moment in which they are confirmed', async () => {
+    const fresh = await createOwner(db, { email: uniqueEmail('fresh'), verified: false });
+    const email = fresh.user.email;
+    const { site } = await createSite(fresh.ctx, { name: '最初のサイト' });
+    expect(await add(email, fresh.ctx, site.id)).toMatchObject({ state: 'waiting' });
+    const [kept] = await keepBack(1, email, fresh.ctx, site.id);
+    await verifyEmailOf(db, email);
+    expect((await getFormSettings(fresh.ctx, site.id)).recipients).toMatchObject([
+      { state: 'member' },
+    ]);
+    const [delivery] = await withOrg(db, fresh.ctx.orgId, (tx) =>
+      tx.select().from(formDeliveries).where(eq(formDeliveries.id, kept!)),
+    );
+    expect(delivery!.status).toBe('pending');
+  });
+
+  it('are asked again only on request, not too soon and not too often', async () => {
+    const email = uniqueEmail('slow');
+    const { id } = await add(email);
+    const ask = () => askRecipient(owner.ctx, siteId, id, 'en');
+    await expect(ask()).rejects.toMatchObject({ status: 429 });
+    const later = () =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx
+          .update(notificationAddresses)
+          .set({ askedAt: sql`now() - interval '11 minutes'` })
+          .where(eq(notificationAddresses.id, id)),
+      );
+    for (let sent = 1; sent < ASKS_PER_ADDRESS; sent++) {
+      await later();
+      expect((await ask()).recipients.find((r) => r.id === id)).toMatchObject({ canAsk: false });
+    }
+    const mails = await mailsTo(email, 'notify_address');
+    expect(mails).toHaveLength(ASKS_PER_ADDRESS);
+    expect(mails[0]!.subject).toContain('Receive form messages from');
+    await later();
+    await expect(ask()).rejects.toMatchObject({ status: 429 });
+
+    // The limit holds for the address, whoever asks
+    const other = await createOwner(db, { orgName: '別の組織' });
+    const { site } = await createSite(other.ctx, { name: '別のサイト' });
+    expect(await add(email, other.ctx, site.id)).toMatchObject({
+      state: 'waiting',
+      askedAt: null,
+      canAsk: true,
+    });
+    expect(await mailsTo(email, 'notify_address')).toHaveLength(ASKS_PER_ADDRESS);
+
+    // And one organization cannot write to more than a few strangers a day
+    const many = Array.from({ length: 10 }, () => uniqueEmail('many'));
+    for (let sent = 0; sent < ASKS_PER_DAY; sent += many.length)
+      await updateFormSettings(other.ctx, site.id, {
+        notifyEmails: many.map((m) => `${sent}-${m}`),
+      });
+    const [last] = (
+      await updateFormSettings(other.ctx, site.id, { notifyEmails: [uniqueEmail('last')] })
+    ).settings.recipients;
+    expect(last).toMatchObject({ state: 'waiting', askedAt: null });
+    expect(await mailsTo(last!.email, 'notify_address')).toEqual([]);
+  });
+
+  it('that a site does not use any more get nothing, and their links end', async () => {
+    const email = uniqueEmail('gone');
+    const { id } = await add(email);
+    await submit(visitor(340));
+    await runJobs(['form.deliver']);
+    await removeRecipient(owner.ctx, siteId, id);
+    expect(await statuses()).toEqual([['skipped', 'address_removed']]);
+    expect(await openAddress(db, tokenOf(id))).toBeNull();
+    expect(await answerAddress(db, tokenOf(id), true, 'ja')).toBeNull();
+
+    // A message that is on its way at that moment is not sent either
+    const again = await add(email);
+    await answerAddress(db, tokenOf(again.id), true, 'ja');
+    await submit(visitor(341));
+    await removeRecipient(owner.ctx, siteId, again.id);
+    await runJobs(['form.deliver']);
+    expect((await statuses()).map(([, code]) => code)).toEqual([
+      'address_removed',
+      'address_removed',
+    ]);
+    expect(await mailsTo(email, 'form_notify')).toEqual([]);
+
+    // One answer is enough for all sites, so it lasts as long as one of them uses the address
+    const kept = await add(email);
+    await answerAddress(db, tokenOf(kept.id), true, 'ja');
+    const { site } = await createSite(owner.ctx, { name: '二つ目のサイト' });
+    expect(await add(email, owner.ctx, site.id)).toMatchObject({ id: kept.id, state: 'accepted' });
+    await removeRecipient(owner.ctx, siteId, kept.id);
+    expect(await openAddress(db, tokenOf(kept.id))).toMatchObject({ receives: true });
+    await removeRecipient(owner.ctx, site.id, kept.id);
+    expect(await openAddress(db, tokenOf(kept.id))).toBeNull();
+  });
+
+  describe('while a mail to them waits for the mail service', () => {
+    /** One message, whose mail is waiting */
+    async function waitingFor(emails: string[], n: number) {
+      await configure({ emails });
+      await submit(visitor(n));
+      await runJobs(['form.deliver']);
+      const [delivery] = await deliveries();
+      expect(delivery).toMatchObject({ status: 'sent', outboxId: expect.any(String) });
+      return delivery!;
+    }
+    const kept = async (outboxId: string) =>
+      (await db.select().from(emailOutbox).where(eq(emailOutbox.id, outboxId))).length;
+
+    it('get it if nothing has changed', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 350);
+      expect((await runMail(outboxId!)).sent).toEqual([email]);
+      expect(await statuses()).toEqual([['sent', null]]);
+    });
+
+    it('do not get it if the site no longer uses them', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 351);
+      await updateFormSettings(owner.ctx, siteId, { notifyEmails: [] });
+      expect(await runMail(outboxId!)).toEqual({ result: { held: 'address_removed' }, sent: [] });
+      expect(await statuses()).toEqual([['skipped', 'address_removed']]);
+      // It holds what the visitor wrote
+      expect(await kept(outboxId!)).toBe(0);
+      const [shown] = (await listSubmissions(owner.ctx, siteId)).submissions[0]!.deliveries;
+      expect(shown).toMatchObject({ status: 'skipped', sentAt: null, mail: null, canRetry: false });
+    });
+
+    it('do not get it if their owners have said no', async () => {
+      const email = uniqueEmail('desk');
+      const { outboxId } = await waitingFor([email], 352);
+      const { recipients } = await getFormSettings(owner.ctx, siteId);
+      await answerAddress(db, tokenOf(recipients[0]!.id), false, 'ja');
+      expect(await runMail(outboxId!)).toEqual({ result: { held: 'address_declined' }, sent: [] });
+      expect(await statuses()).toEqual([['skipped', 'address_declined']]);
+    });
+
+    it('get it later if they belonged to a member who left, and only if they agree', async () => {
+      const colleague = await createOwner(db, { email: uniqueEmail('leaver') });
+      const email = colleague.user.email;
+      await inviteMember(owner.ctx, { email, role: 'editor' });
+      const [invitation] = await mailsTo(email, 'invitation');
+      await acceptInvitation(db, colleague.user.id, tokenFrom(invitation!.bodyText));
+      const { outboxId } = await waitingFor([email], 353);
+      await removeMember(owner.ctx, colleague.user.id);
+      expect(await runMail(outboxId!)).toEqual({ result: { held: 'address_waiting' }, sent: [] });
+      expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+      const { recipients } = await getFormSettings(owner.ctx, siteId);
+      await answerAddress(db, tokenOf(recipients[0]!.id), true, 'ja');
+      await runJobs(['form.deliver']);
+      const [again] = await deliveries();
+      expect(again!.outboxId).not.toBe(outboxId);
+      expect((await runMail(again!.outboxId!)).sent).toEqual([email]);
+    });
+
+    it('do not get a message that has been deleted with its site, nor does the visitor', async () => {
+      const email = uniqueEmail('desk');
+      await configure({ emails: [email], document: await uploadPdf() });
+      await submit(visitor(354));
+      await runJobs(['form.deliver']);
+      const ids = (await deliveries()).map((d) => d.outboxId!);
+      expect(ids).toHaveLength(2);
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.delete(formDeliveries).where(eq(formDeliveries.siteId, siteId)),
+      );
+      for (const id of ids) {
+        expect(await runMail(id)).toEqual({ result: { held: 'replaced' }, sent: [] });
+        expect(await kept(id)).toBe(0);
+      }
+    });
+  });
+
+  it('belong to one organization: a link does not reach those of another one', async () => {
+    const { id } = await add(uniqueEmail('mine'));
+    const other = await createOwner(db, { orgName: '別の組織' });
+    expect(await openAddress(db, tokenOf(id, other.ctx.orgId))).toBeNull();
+    expect(await answerAddress(db, tokenOf(id, other.ctx.orgId), true, 'ja')).toBeNull();
+    expect(await openAddress(db, forged(tokenOf(id)))).toBeNull();
+    expect(await openAddress(db, signToken('share', { o: owner.ctx.orgId, i: id }))).toBeNull();
+    const editor: OrgContext = { ...owner.ctx, role: 'editor' };
+    for (const attempt of [
+      addRecipient(editor, siteId, { email: uniqueEmail() }, 'ja'),
+      removeRecipient(editor, siteId, id),
+      askRecipient(editor, siteId, id, 'ja'),
+    ])
+      await expect(attempt).rejects.toMatchObject({ status: 403 });
+    await expect(askRecipient(other.ctx, siteId, id, 'ja')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('get the newest fifty of a long wait, in the order in which they came', async () => {
+    const email = uniqueEmail('late');
+    const { id } = await add(email);
+    const [first] = await keepBack(53, email);
+    await answerAddress(db, tokenOf(id), true, 'ja');
+    const all = (await deliveries()).sort((a, b) => +a.createdAt - +b.createdAt);
+    expect(all[0]!.id).toBe(first);
+    expect(all.map((d) => d.status)).toEqual([
+      ...Array.from({ length: 3 }, () => 'skipped'),
+      ...Array.from({ length: 50 }, () => 'pending'),
+    ]);
+    expect(all[0]!.lastError?.code).toBe('address_late');
+  });
+
+  it('do not hold up a connection to a CRM, nor does it send their messages', async () => {
+    const email = uniqueEmail('beside');
+    await configure({ webhook: true });
+    await add(email);
+    await setWebhookPaused(owner.ctx, siteId, true);
+    await submit(visitor(350));
+    await runJobs(['form.deliver']);
+    expect((await getFormSettings(owner.ctx, siteId)).pausedDeliveries).toBe(1);
+    expect((await setWebhookPaused(owner.ctx, siteId, false)).resumed).toBe(1);
+    await runJobs(['form.deliver']);
+    expect(crm.requests).toHaveLength(1);
+    expect(await statuses()).toEqual([['paused', 'address_waiting']]);
+
+    // Without the connection nothing would ever send what waits for it
+    await setWebhookPaused(owner.ctx, siteId, true);
+    await submit(visitor(351));
+    await updateFormSettings(owner.ctx, siteId, { webhookUrl: null });
+    const crmStates = (await deliveries()).filter((d) => d.channel === 'webhook');
+    expect(crmStates.map((d) => [d.status, d.lastError?.code ?? null]).sort()).toEqual([
+      ['sent', null],
+      ['skipped', 'webhook_not_set'],
+    ]);
+  });
+
+  it('visitors get their document in the language of the page', async () => {
+    await configure({ document: await uploadPdf() });
+    for (const [lang, subject] of [
+      ['en', 'Your document from フォームの確認'],
+      ['ko', '[フォームの確認] 요청하신 자료를 보내 드립니다'],
+    ] as const) {
+      const email = uniqueEmail(`visitor-${lang}`);
+      await submit({ name: 'Visitor', email });
+      await withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.update(formSubmissions).set({ lang }).where(eq(formSubmissions.requesterEmail, email)),
+      );
+      await runJobs(['form.deliver']);
+      expect((await mailsTo(email, 'form_document'))[0]!.subject).toBe(subject);
+    }
+    // The language of the page is recorded, also for a site in one language
+    await submit(visitor(360));
+    const [sub] = (await submissions()).filter((s) => s.requesterEmail?.startsWith('visitor360'));
+    expect(sub!.lang).toBe('ja');
+  });
+
+  it('a link to a document that no longer works says so in the language of the request', async () => {
+    const document = await uploadPdf();
+    await configure({ document });
+    await submit(visitor(370));
+    const [sub] = await submissions();
+    const link = (seconds: number, version = 1) =>
+      `/_m/d/${signToken(DOCUMENT_TOKEN, {
+        s: sub!.id,
+        a: document,
+        v: version,
+        e: Math.floor(Date.now() / 1000) + seconds,
+      })}`;
+    const requestedIn = (lang: 'ja' | 'en' | 'ko' | null) =>
+      withOrg(db, owner.ctx.orgId, (tx) =>
+        tx.update(formSubmissions).set({ lang }).where(eq(formSubmissions.id, sub!.id)),
+      );
+    const EXPIRED = {
+      ja: [
+        410,
+        'ja',
+        'リンクの有効期限が切れました / お手数ですが、もう一度資料請求のフォームからお申し込みください。',
+        'トップページへ',
+      ],
+      en: [
+        410,
+        'en',
+        'This link has expired / Please request the document again with the form.',
+        'Go to the home page',
+      ],
+      ko: [
+        410,
+        'ko',
+        '링크의 유효 기간이 지났습니다 / 양식에서 자료를 다시 요청해 주세요.',
+        '홈페이지로',
+      ],
+    };
+    const MISSING = {
+      ja: [404, 'ja', '資料が見つかりません / リンクが正しいかご確認ください。', 'トップページへ'],
+      en: [
+        404,
+        'en',
+        'Document not found / Please check that the link is correct.',
+        'Go to the home page',
+      ],
+      ko: [404, 'ko', '자료를 찾을 수 없습니다 / 링크가 맞는지 확인해 주세요.', '홈페이지로'],
+    };
+    // The link is right, only the file has been deleted
+    const GONE = {
+      ja: [
+        404,
+        'ja',
+        'この資料はご覧いただけなくなりました / お手数ですが、もう一度資料請求のフォームからお申し込みください。',
+        'トップページへ',
+      ],
+      en: [
+        404,
+        'en',
+        'This document is no longer available / Please request the document again with the form.',
+        'Go to the home page',
+      ],
+      ko: [
+        404,
+        'ko',
+        '이 자료는 더 이상 제공되지 않습니다 / 양식에서 자료를 다시 요청해 주세요.',
+        '홈페이지로',
+      ],
+    };
+    // The next version is sent now. The file of the deleted one stays in the storage for a while
+    expect((await get(link(60))).status).toBe(200);
+    await replaceAsset(owner.ctx, document, { bytes: PDF, filename: 'new.pdf' });
+    await configure();
+    await configure({ document });
+    await deleteVersions(owner.ctx, document, [1]);
+    for (const lang of ['ja', 'en', 'ko'] as const) {
+      // Like the mail with the link, whatever the browser prefers
+      const other = lang === 'ko' ? 'en' : 'ko';
+      await requestedIn(lang);
+      expect(await notice(link(-1), other)).toEqual(EXPIRED[lang]);
+      expect(await notice(link(60), other)).toEqual(GONE[lang]);
+      // Nobody knows the request, or it is from before its language was recorded
+      expect(await notice('/_m/d/%zz', lang)).toEqual(MISSING[lang]);
+      expect(await notice(forged(link(60)), lang)).toEqual(MISSING[lang]);
+      await requestedIn(null);
+      expect(await notice(link(-1), lang)).toEqual(EXPIRED[lang]);
+      expect(await notice(link(60), lang)).toEqual(GONE[lang]);
+    }
+    expect((await get(link(60, 2))).status).toBe(200);
+    await configure();
+    await deleteAsset(owner.ctx, document);
+    expect(await notice(link(60, 2), 'ko')).toEqual(GONE.ko);
+    expect(await notice('/_m/d/x')).toEqual(MISSING.ja);
+    await withOrg(db, owner.ctx.orgId, (tx) =>
+      tx.delete(formSubmissions).where(eq(formSubmissions.id, sub!.id)),
+    );
+    expect(await notice(link(-1), 'en-GB')).toEqual(EXPIRED.en);
+    expect(await notice(link(60), 'en-GB')).toEqual(MISSING.en);
+  });
+
+  it('a form that has gone meanwhile answers in the language of the page, else in that of the browser', async () => {
+    const GONE = {
+      ja: [
+        404,
+        'ja',
+        'フォームが見つかりません / ページを読み込み直してください。',
+        'トップページへ',
+      ],
+      en: [404, 'en', 'Form not found / Please reload the page.', 'Go to the home page'],
+      ko: [404, 'ko', '양식을 찾을 수 없습니다 / 페이지를 다시 불러와 주세요.', '홈페이지로'],
+    };
+    expect(await notice('/_m/f/sec_gone0001?l=ko', 'en')).toEqual(GONE.ko);
+    expect(await notice('/_m/f/sec_gone0001', 'en-US,en;q=0.9')).toEqual(GONE.en);
+    expect(await notice('/_m/f/sec_gone0001?l=xx', 'ko')).toEqual(GONE.ko);
+    expect(await notice('/_m/f/sec_gone0001')).toEqual(GONE.ja);
+    // A form that is there has the language of its page
+    expect((await notice(`/_m/f/${FORM}/done?l=ko`, 'ko')).slice(0, 2)).toEqual([200, 'ja']);
   });
 });
 
@@ -716,5 +1776,17 @@ describe('Webhook の宛先の検査と秘密の暗号化', () => {
     const forged = Buffer.from(JSON.stringify({ x: 2 })).toString('base64url');
     expect(verifyToken('a', `${forged}.${mac}`)).toBeNull();
     expect(verifyToken('a', `${body}`)).toBeNull();
+  });
+});
+
+describe('送信の案内のページ', () => {
+  it('サイトの担当者が決めた文は、すべて文字として出す（HTML として扱うのは箇条書きの枠だけ）', async () => {
+    const text = '<ul><img src=x onerror=alert(1)></ul>';
+    const html = await formPage(200, text, [text, [text]], null).text();
+    expect(html).not.toContain('<img');
+    expect(html.match(/<ul>/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<ul><li>&lt;ul&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/ul&gt;</li></ul>',
+    );
   });
 });

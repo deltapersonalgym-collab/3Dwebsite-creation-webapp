@@ -3,9 +3,10 @@ import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { businessFacts, factCategory, factSource, sites } from '../db/schema';
 import type { Tx } from '../db/tenant';
-import { conflict, notFound } from '../errors';
+import { notFound } from '../errors';
+import { refusal, rule } from '../i18n-errors';
 import { recordAudit } from './audit';
-import { inOrg, requirePermission, type OrgContext } from './context';
+import { inOrg, lockSite, requirePermission, type OrgContext } from './context';
 
 export const FACT_CATEGORY_LABELS: Record<(typeof factCategory.enumValues)[number], string> = {
   company: '会社情報',
@@ -21,10 +22,7 @@ export const FACT_CATEGORY_LABELS: Record<(typeof factCategory.enumValues)[numbe
 
 export const FactKey = z
   .string()
-  .regex(
-    /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,5}$/,
-    'キーは半角英小文字・数字・_ をドットで区切ります（例 product.r1.power）',
-  )
+  .regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,5}$/, rule('fact_key_format'))
   .max(120);
 
 const CreateFactInput = z.object({
@@ -72,7 +70,7 @@ export async function createFact(ctx: OrgContext, siteId: string, raw: unknown) 
     input.key ??
     `${input.category}.f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   return inOrg(ctx, async (tx) => {
-    await assertSite(tx, ctx, siteId);
+    await lockSite(tx, ctx, siteId);
     const [fact] = await tx
       .insert(businessFacts)
       .values({
@@ -85,7 +83,7 @@ export async function createFact(ctx: OrgContext, siteId: string, raw: unknown) 
       })
       .onConflictDoNothing({ target: [businessFacts.siteId, businessFacts.key] })
       .returning();
-    if (!fact) throw conflict('fact_key_taken', `同じキーの事業情報があります: ${key}`);
+    if (!fact) throw refusal(409, 'fact_key_taken', { key });
     await recordAudit(tx, {
       orgId: ctx.orgId,
       actorUserId: ctx.userId,
@@ -103,6 +101,7 @@ export async function updateFact(ctx: OrgContext, siteId: string, factId: string
   requirePermission(ctx, 'site.edit');
   const input = UpdateFactInput.parse(raw);
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const [current] = await tx
       .select()
       .from(businessFacts)
@@ -150,6 +149,7 @@ export async function reviewFact(ctx: OrgContext, siteId: string, factId: string
     .object({ status: z.enum(['verified', 'rejected', 'unverified']) })
     .parse(raw);
   return inOrg(ctx, async (tx) => {
+    await lockSite(tx, ctx, siteId);
     const [fact] = await tx
       .update(businessFacts)
       .set({

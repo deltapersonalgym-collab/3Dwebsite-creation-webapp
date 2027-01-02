@@ -32,19 +32,30 @@ export function worstCaseCallMicroYen(req: CompletionRequest, price: Pricing): n
 /** 推論1回の精算の結果 */
 export type Settlement =
   /** 推論サービスの確かな利用量による原価 */
-  | { kind: 'confirmed'; costMicroYen: number; inputTokens: number; outputTokens: number }
+  | {
+      kind: 'confirmed';
+      costMicroYen: number;
+      inputTokens: number;
+      outputTokens: number;
+      providerRequestId?: string;
+    }
   /** 要求が届いていない（原価なし） */
   | { kind: 'not_dispatched' }
-  /** 届いた可能性があり、利用量を確かめられない（押さえた額のまま残す） */
-  | { kind: 'unconfirmed' };
+  /** 届いた可能性があり、利用量を確かめられない（押さえた額のまま残す。推論サービスの記録との照合で精算する） */
+  | { kind: 'unconfirmed'; providerRequestId?: string };
+
+/** 推論サービスの要求の ID があれば精算の結果に添える（照合に使う） */
+const withRequestId = <T extends Settlement>(s: T, id: string | null | undefined): T =>
+  id && s.kind !== 'not_dispatched' ? { ...s, providerRequestId: id } : s;
 
 /**
  * 推論1回ごとの原価の記録（D-13、再監査の指摘 4）。hold は推論の前に最悪の原価を押さえる（上限を超えるなら
  * ai_run_budget で断る。これまでの推論の確かな原価と、確かめられない・未精算の推論の押さえた額を数える）。
+ * price は押さえに使った単価で、記録に残す（後から届いた利用量をこの単価で精算する。P1-A-002）。
  * settle は推論の後の精算。
  */
 export interface CallLedger {
-  hold(worstMicroYen: number): Promise<string>;
+  hold(worstMicroYen: number, price: Pricing): Promise<string>;
   settle(id: string, outcome: Settlement): Promise<void>;
 }
 
@@ -53,12 +64,16 @@ export function settlementOfError(err: unknown, price: Pricing): Settlement {
   if (err instanceof AiError) {
     if (err.dispatched === false) return { kind: 'not_dispatched' };
     if (err.usageConfirmed && err.usage)
-      return {
-        kind: 'confirmed',
-        costMicroYen: costMicroYen(err.usage, price),
-        inputTokens: err.usage.inputTokens,
-        outputTokens: err.usage.outputTokens,
-      };
+      return withRequestId(
+        {
+          kind: 'confirmed',
+          costMicroYen: costMicroYen(err.usage, price),
+          inputTokens: err.usage.inputTokens,
+          outputTokens: err.usage.outputTokens,
+        },
+        err.providerRequestId,
+      );
+    return withRequestId({ kind: 'unconfirmed' }, err.providerRequestId);
   }
   return { kind: 'unconfirmed' };
 }
@@ -90,24 +105,28 @@ export class MeteredProvider implements InferenceProvider {
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
-    const id = await this.ledger.hold(worstCaseCallMicroYen(req, this.price));
+    const id = await this.ledger.hold(worstCaseCallMicroYen(req, this.price), this.price);
     let r: CompletionResult;
     try {
-      r = await this.inner.complete(req);
+      // 記録の ID を要求の ID として送る（推論サービスの利用の記録との照合。P1-D13-5）
+      r = await this.inner.complete({ ...req, clientRequestId: id });
     } catch (err) {
       await this.settle(id, settlementOfError(err, this.price));
       throw err;
     }
     await this.settle(
       id,
-      r.usageConfirmed
-        ? {
-            kind: 'confirmed',
-            costMicroYen: costMicroYen(r.usage, this.price),
-            inputTokens: r.usage.inputTokens,
-            outputTokens: r.usage.outputTokens,
-          }
-        : { kind: 'unconfirmed' },
+      withRequestId(
+        r.usageConfirmed
+          ? {
+              kind: 'confirmed',
+              costMicroYen: costMicroYen(r.usage, this.price),
+              inputTokens: r.usage.inputTokens,
+              outputTokens: r.usage.outputTokens,
+            }
+          : { kind: 'unconfirmed' },
+        r.providerRequestId,
+      ),
     );
     return r;
   }
