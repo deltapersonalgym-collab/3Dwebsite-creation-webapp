@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>見本 2：온음, 나무 케이스 무선 스피커</title>
+    <meta
+      name="claude:search"
+      content="A sample Korean product page for a wireless speaker called 온음 with a wooden case and deep bass. Light passes over a carved wooden front on black, scrolling turns the speaker and takes it apart, pressing the screen plays a low tone that arranges sand into patterns, and dragging turns the product."
+    />
+    <meta name="description" content="나무 케이스와 깊은 저음의 무선 스피커, 온음." />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#ask">문의로 바로 가기</a>
+    <header class="bar">
+      <a class="mark" href="#top">온음</a>
+      <nav aria-label="페이지 안내">
+        <a href="#low">소리 듣기</a><a href="#turn">돌려 보기</a><a href="#ask">문의하기</a>
+      </nav>
+    </header>
+    <main>
+      <section class="film" id="top">
+        <div class="pin">
+          <canvas
+            id="film"
+            role="img"
+            aria-label="물결을 깎아 넣은 나무 스피커. 스크롤하면 돌아가고 분해된다"
+          ></canvas>
+          <div class="beat one" data-from="-1" data-to=".2">
+            <h1>온음</h1>
+            <p>나무 케이스<br />무선 스피커</p>
+          </div>
+          <div class="beat two" data-from=".34" data-to=".6">
+            <p class="line">낮은 소리는 천천히,<br />멀리 퍼집니다.</p>
+          </div>
+          <div class="beat three" data-from=".8" data-to="2">
+            <p class="line">열어 보면<br />나무와 저음뿐.</p>
+          </div>
+          <ul class="parts" id="parts" aria-label="구성">
+            <li data-x=".215" data-y=".145">나무 케이스</li>
+            <li data-x=".545" data-y=".80">저음 유닛</li>
+            <li data-x=".80" data-y=".145">나무 앞판</li>
+          </ul>
+        </div>
+      </section>
+      <section class="near">
+        <img src="img/m-0.webp" alt="나뭇결이 보이는 물결 모양의 앞판과 저음 유닛" loading="lazy" />
+        <p class="line">나무 케이스가<br />울림을 담습니다.</p>
+      </section>
+      <section class="low" id="low">
+        <canvas
+          id="sand"
+          role="button"
+          tabindex="0"
+          aria-label="누르고 있으면 낮은 음이 울리고 모래가 무늬를 만듭니다. 좌우로 움직이면 음높이가 바뀝니다"
+        ></canvas>
+        <p class="tell" id="tell">
+          <b>누르고 계세요</b
+          ><span>낮은 음이 울리면 모래가 움직입니다. 좌우로 움직이면 음높이가 바뀝니다.</span>
+        </p>
+        <p class="hz" id="hz" aria-live="off"></p>
+      </section>
+      <section class="turn" id="turn">
+        <canvas
+          id="round"
+          role="img"
+          tabindex="0"
+          aria-label="온음 스피커. 좌우로 끌면 돌아간다"
+        ></canvas>
+        <div class="cap">
+          <h2>한 바퀴,<br />돌려 보세요.</h2>
+          <p>뒤쪽까지 이어지는 나무 케이스입니다.</p>
+        </div>
+        <div class="track" aria-hidden="true"><i id="dot"></i></div>
+      </section>
+      <section class="ask" id="ask">
+        <img src="img/m-1.webp" alt="나무 케이스 위의 다이얼" loading="lazy" />
+        <form id="form" novalidate>
+          <h2>온음이 궁금하시면<br />남겨 주세요.</h2>
+          <label>이름<input id="name" autocomplete="name" required /></label
+          ><label>이메일<input id="mail" type="email" autocomplete="email" required /></label
+          ><label>궁금한 점<textarea id="text" rows="3" required></textarea></label>
+          <button>문의 보내기</button>
+          <p id="note" role="status"></p>
+        </form>
+      </section>
+    </main>
+    <footer>
+      <p>온음</p>
+      <p>제품 이미지는 예시입니다.</p>
+    </footer>
+    <script src="main.js"></script>
+    <script type="module">
+      const h = self.claude?.hot,
+        $ = (i) => document.getElementById(i),
+        v = (e) => (/checkbox|radio/.test(e.type) ? e.checked : e.value),
+        was = {},
+        t = {},
+        L = new Promise((r) => addEventListener('DOMContentLoaded', r)).then(() =>
+          document.querySelectorAll('input,textarea,select').forEach((e) => {
+            if (
+              /^[cr]|-o/.test(e.type) ||
+              !/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(
+                [
+                  '',
+                  e.type,
+                  e.id,
+                  e.name,
+                  e.autocomplete,
+                  e.ariaLabel,
+                  e.placeholder,
+                  e.labels?.[0]?.textContent,
+                  '',
+                ]
+                  .join()
+                  .replace(/[A-Z]+/g, (c) => ' ' + c),
+              )
+            )
+              was[e.id] = v(e);
+          }),
+        );
+      let n = 0;
+      for (const x of ['keydown', 'pointerdown'])
+        addEventListener(x, (e) => e.isTrusted && (n = 0), true);
+      addEventListener(
+        'input',
+        (e) => {
+          t[e.target.id] = 1;
+          h?.snapshot(() => ({
+            _: Object.keys(t)
+              .filter((i) => i in was && $(i))
+              .map((i) => [i, was[i], v($(i))]),
+            n: n + 1,
+          }));
+        },
+        true,
+      );
+      h?.ready(async (d) => {
+        await L;
+        if ((n = d.n | 0) < 9)
+          d._?.forEach(([i, a, b]) => {
+            const e = $(i),
+              c = e && v(e);
+            if (e && was[i] === a && c !== b)
+              if (b === !!b) e.click();
+              else if (((e.value = b), e.value !== b)) e.value = c;
+              else
+                for (const x of ['input', 'change'])
+                  e.dispatchEvent(new Event(x, { bubbles: true }));
+          });
+      });
+    </script>
+  </body>
+</html>
